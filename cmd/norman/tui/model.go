@@ -57,6 +57,7 @@ type Model struct {
 	// Phase 3 overlays
 	helpOverlay     helpOverlay
 	sessionSwitcher sessionSwitcher
+	permissionModal *permissionModal
 
 	// WebSocket message channel for persistent event streaming.
 	wsMsg chan WSMessageEvent
@@ -194,6 +195,33 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			lst, _ := m.sessionSwitcher.list.Update(msg)
 			m.sessionSwitcher.list = lst
 			return m, nil
+		}
+
+		// Phase 3: permission modal dismissal / response
+		if m.permissionModal.IsShowing() {
+			switch msg.String() {
+			case "esc", "q":
+				m.permissionModal.showing = false
+				return m, nil
+			case "enter":
+				// Submit the response via WebSocket user_response event
+				response := m.permissionModal.GetResponse()
+				m.permissionModal.showing = false
+
+				// Send the response to the server via the response channel
+				// The server's WSHub.BroadcastMessage handles routing to the response channel
+				return m, func() tea.Msg {
+					return WSMessageEvent{
+						Event: "user_response",
+						Message: response,
+					}
+				}
+			}
+			pm, cmd := m.permissionModal.Update(msg)
+			if pmModal, ok := pm.(*permissionModal); ok {
+				m.permissionModal = pmModal
+			}
+			return m, cmd
 		}
 
 		switch msg.String() {
@@ -540,6 +568,11 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 				Timestamp: time.Now(),
 			})
 		}
+	case "ask_user", "request_permission":
+		// Show permission/question modal
+		if m.isSessionScoped(msg) {
+			m.permissionModal = newPermissionModal(msg.Message, "approve", "deny", "continue", "abort")
+		}
 	default:
 		if m.isSessionScoped(msg) {
 			m.events = append(m.events, EventItem{
@@ -588,6 +621,11 @@ func (m *Model) View() string {
 	// Phase 3: session switcher modal on top (takes full width)
 	if m.sessionSwitcher.IsShowing() {
 		out = m.sessionSwitcher.showModal() + "\n"
+	}
+
+	// Phase 3: permission modal on top (takes full width)
+	if m.permissionModal.IsShowing() {
+		out = m.permissionModal.View() + "\n"
 	}
 
 	if m.done {

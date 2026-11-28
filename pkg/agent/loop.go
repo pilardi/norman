@@ -1659,6 +1659,22 @@ func (l *Loop) buildTools() []llm.Tool {
 				"required": []string{"description"},
 			}),
 		})
+
+		// Budget limit tool to ask user whether to continue or abort.
+		tools = append(tools, llm.Tool{
+			Name:        "ask_continue_or_abort",
+			Description: "Ask the connected user whether to continue the task or abort when reaching budget limits. Returns 'continue' or 'abort'.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"message": map[string]interface{}{
+						"type":        "string",
+						"description": "Context message to show the user (e.g., 'Budget limit reached, continue or abort?')",
+					},
+				},
+				"required": []string{"message"},
+			}),
+		})
 	}
 
 	// Remote MCP tools (discoverable at runtime).
@@ -2286,6 +2302,8 @@ func (l *Loop) dispatchToolCall(ctx context.Context, workspaceName string, name 
 		return l.handleNotify(argsRaw)
 	case "request_permission":
 		return l.handleRequestPermission(workspaceName, argsRaw)
+	case "ask_continue_or_abort":
+		return l.handleAskContinueOrAbort(workspaceName, argsRaw)
 	case "file_diff":
 		return l.handleFileDiff(ctx, workspaceName, argsRaw)
 	case "mcp_list_tools":
@@ -2441,6 +2459,42 @@ func (l *Loop) handleRequestPermission(workspaceName string, argsRaw string) (st
 		return fmt.Sprintf("Permission denied for: %s", description), 0, nil
 	default:
 		return fmt.Sprintf("Unclear response '%s' — treating as denied", resp), 0, nil
+	}
+}
+
+// handleAskContinueOrAbort asks the user whether to continue or abort a task when reaching budget limits.
+// Returns "continue" or "abort" as a string response.
+func (l *Loop) handleAskContinueOrAbort(workspaceName string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
+	}
+
+	message, ok := args["message"].(string)
+	if !ok || message == "" {
+		return "", 0, fmt.Errorf("ask_continue_or_abort requires a 'message' field (string)")
+	}
+
+	if l.notifier == nil {
+		return "", 0, fmt.Errorf("ask_continue_or_abort: notifier not configured")
+	}
+
+	// Use AskUserBlocking to wait for the user's continue or abort decision.
+	resp, err := l.notifier.AskUserBlocking(fmt.Sprintf(
+		"Budget limit reached. Continue or abort?\nContext: %s", message))
+	if err != nil {
+		return "", 0, err
+	}
+
+	// Normalize the response to "continue" or "abort".
+	resp = strings.ToLower(strings.TrimSpace(resp))
+	switch resp {
+	case "continue", "yes", "y", "c":
+		return "continue", 0, nil
+	case "abort", "no", "n", "a":
+		return "abort", 0, nil
+	default:
+		return fmt.Sprintf("Unclear response '%s' — treating as abort", resp), 0, nil
 	}
 }
 
