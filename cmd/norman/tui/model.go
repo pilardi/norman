@@ -198,7 +198,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Phase 3: permission modal dismissal / response
-		if m.permissionModal.IsShowing() {
+		if m.permissionModal != nil && m.permissionModal.IsShowing() {
 			switch msg.String() {
 			case "esc", "q":
 				m.permissionModal.showing = false
@@ -624,7 +624,7 @@ func (m *Model) View() string {
 	}
 
 	// Phase 3: permission modal on top (takes full width)
-	if m.permissionModal.IsShowing() {
+	if m.permissionModal != nil && m.permissionModal.IsShowing() {
 		out = m.permissionModal.View() + "\n"
 	}
 
