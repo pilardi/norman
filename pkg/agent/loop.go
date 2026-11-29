@@ -432,9 +432,48 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	var fullOutput strings.Builder
 	var thinkingContentBuilder strings.Builder
 	tokenUsage := &llm.Usage{}
-	completedCleanly := false
 
-	for turn := 0; turn < l.config.System.MaxTurns; turn++ {
+	maxTurnsLimit := l.config.System.MaxTurns
+	for turn := 0; ; turn++ {
+		if turn >= maxTurnsLimit {
+			// Ask user whether to continue or abort
+			if l.notifier == nil {
+				log.Printf("agent: notifier not configured, aborting at max turns (%d)", maxTurnsLimit)
+				// Build response with max turns error message
+				resp := &AgentResponse{
+					SessionID:       sessionID,
+					Response:        fmt.Sprintf("Error: reached max turns (%d) without completing", maxTurnsLimit),
+					ThinkingContent: "",
+					TokenUsage:      tokenUsage,
+				}
+				return resp, nil
+			}
+			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
+			resp, err := l.notifier.AskUserBlocking(askMsg)
+			if err != nil {
+				log.Printf("agent: failed to ask user for continue/abort: %v", err)
+				// Fallback to abort
+				resp = "abort"
+			}
+			resp = strings.ToLower(strings.TrimSpace(resp))
+			if resp == "continue" || resp == "yes" || resp == "y" || resp == "c" {
+				// Extend turns limit
+				maxTurnsLimit += 10
+				log.Printf("agent: user chose to continue, extending max_turns limit to %d", maxTurnsLimit)
+				continue
+			} else {
+				// Abort
+				log.Printf("agent: user chose to abort at max turns (%d)", maxTurnsLimit)
+				// Build response with max turns error message
+				resp := &AgentResponse{
+					SessionID:       sessionID,
+					Response:        fmt.Sprintf("Error: reached max turns (%d) without completing (user aborted)", maxTurnsLimit),
+					ThinkingContent: "",
+					TokenUsage:      tokenUsage,
+				}
+				return resp, nil
+			}
+		}
 		// Log turn progress
 		log.Printf("agent: turn %d used %d tokens (cumulative session: %d)", turn+1, tokenUsage.TotalTokens, tokenUsage.TotalTokens)
 
@@ -645,21 +684,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		}
 
 		// No tool calls — accumulate final text and return full output
-		completedCleanly = true
 		break
-	}
-
-	// Max turns reached without a clean completion
-	if !completedCleanly {
-		log.Printf("agent: reached max turns (%d) without completing", l.config.System.MaxTurns)
-		// Build response with max turns error message
-		resp := &AgentResponse{
-			SessionID:       sessionID,
-			Response:        fmt.Sprintf("Error: reached max turns (%d) without completing", l.config.System.MaxTurns),
-			ThinkingContent: "",
-			TokenUsage:      tokenUsage,
-		}
-		return resp, nil
 	}
 
 	// Build response.
@@ -1040,11 +1065,55 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	// Multi-turn loop: max l.config.System.MaxTurns iterations to prevent infinite loops.
 	// task.Output accumulates both text responses and tool call results.
 	var fullOutput strings.Builder
-	for turn := 0; turn < l.config.System.MaxTurns; turn++ {
+	maxTurnsLimit := l.config.System.MaxTurns
+	for turn := 0; ; turn++ {
+		if turn >= maxTurnsLimit {
+			// Ask user whether to continue or abort
+			if l.notifier == nil {
+				log.Printf("agent: notifier not configured, aborting at max turns (%d)", maxTurnsLimit)
+				task.Status = protocol.TaskStatusFailed
+				task.Error = fmt.Sprintf("reached max turns (%d) without completing", maxTurnsLimit)
+				// Granular event: turn.failed
+				l.emitStored(task.ID, protocol.WebSocketEvent{
+					Event:     protocol.TurnFailed,
+					TaskId:    &task.ID,
+					SessionId: &task.SessionId,
+					Message:   strPtr(fmt.Sprintf("max turns (%d) reached without completion", maxTurnsLimit)),
+				})
+				return task.Output, nil
+			}
+			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
+			resp, err := l.notifier.AskUserBlocking(askMsg)
+			if err != nil {
+				log.Printf("agent: failed to ask user for continue/abort: %v", err)
+				// Fallback to abort
+				resp = "abort"
+			}
+			resp = strings.ToLower(strings.TrimSpace(resp))
+			if resp == "continue" || resp == "yes" || resp == "y" || resp == "c" {
+				// Extend turns limit
+				maxTurnsLimit += 10
+				log.Printf("agent: user chose to continue, extending max_turns limit to %d", maxTurnsLimit)
+				continue
+			} else {
+				// Abort
+				log.Printf("agent: user chose to abort at max turns (%d)", maxTurnsLimit)
+				task.Status = protocol.TaskStatusFailed
+				task.Error = fmt.Sprintf("reached max turns (%d) without completing (user aborted)", maxTurnsLimit)
+				// Granular event: turn.failed
+				l.emitStored(task.ID, protocol.WebSocketEvent{
+					Event:     protocol.TurnFailed,
+					TaskId:    &task.ID,
+					SessionId: &task.SessionId,
+					Message:   strPtr(fmt.Sprintf("max turns (%d) reached without completion (user aborted)", maxTurnsLimit)),
+				})
+				return task.Output, nil
+			}
+		}
 		l.wsHub.BroadcastSession(task.SessionId, protocol.WebSocketEvent{
 			Event:   protocol.AgentStep,
 			TaskId:  &task.ID,
-			Message: strPtr(fmt.Sprintf("LLM turn %d/%d", turn+1, l.config.System.MaxTurns)),
+			Message: strPtr(fmt.Sprintf("LLM turn %d/%d", turn+1, maxTurnsLimit)),
 			Step:    intPtr(6 + turn),
 		})
 
@@ -1349,25 +1418,11 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			Event:     protocol.TurnCompleted,
 			TaskId:    &task.ID,
 			SessionId: &task.SessionId,
-			Message:   strPtr(fmt.Sprintf("turn %d/%d completed with %d bytes output", turn+1, l.config.System.MaxTurns, len(task.Output))),
+			Message:   strPtr(fmt.Sprintf("turn %d/%d completed with %d bytes output", turn+1, maxTurnsLimit, len(task.Output))),
 		}, task.RichOutput)
 
 		return task.Output, nil
 	}
-
-	// Max turns reached without a clean completion
-	if len(task.Output) == 0 {
-		task.Status = protocol.TaskStatusFailed
-		task.Error = fmt.Sprintf("reached max turns (%d) without completing", l.config.System.MaxTurns)
-		// Granular event: turn.failed (stored + pushed via scope=events WebSocket clients)
-		l.emitStored(task.ID, protocol.WebSocketEvent{
-			Event:     protocol.TurnFailed,
-			TaskId:    &task.ID,
-			SessionId: &task.SessionId,
-			Message:   strPtr(fmt.Sprintf("max turns (%d) reached without completion", l.config.System.MaxTurns)),
-		})
-	}
-	return task.Output, nil
 }
 
 // GetTaskEvents returns the granular event log for a task (used by ?type=events REST).
