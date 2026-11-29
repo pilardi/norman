@@ -212,7 +212,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// The server's WSHub.BroadcastMessage handles routing to the response channel
 				return m, func() tea.Msg {
 					return WSMessageEvent{
-						Event: "user_response",
+						Event:   "user_response",
 						Message: response,
 					}
 				}
