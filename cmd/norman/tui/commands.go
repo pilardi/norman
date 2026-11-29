@@ -121,9 +121,13 @@ func compressSession(m *Model) tea.Cmd {
 	m.statusBar.SetConnection("● Compressing session...")
 	m.state = StateCompressingSession
 	return func() tea.Msg {
+		// Use the client.CompressSession function with a timeout context
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
 		// Use the client.CompressSession function
 		escapedID := client.UrlPathEscape(m.sessionID)
-		result, err := client.CompressSession(context.Background(), escapedID, false)
+		result, err := client.CompressSession(ctx, escapedID, false)
 		if err != nil {
 			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("compress failed: %v", err)}
 		}

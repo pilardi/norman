@@ -243,10 +243,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				})
 				return m, nil
 			}
-			if m.state != StateIdle {
-				m.statusBar.SetConnection("Working, please wait...")
-				return m, nil
-			}
+			// Allow quitting even when state is not Idle (e.g., StateCompressingSession, StateLoadingSessions)
 			m.done = true
 			return m, tea.Quit
 		case "tab":
