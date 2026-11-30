@@ -645,7 +645,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					Message: strPtr(fmt.Sprintf("Executing tool: %s (args: %.60s...)", tc.Name, string(tc.Arguments))),
 				})
 
-				output, exitCode, execErr := l.dispatchToolCall(ctx, workspaceID, tc.Name, string(tc.Arguments))
+				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
 				if execErr != nil {
 					log.Printf("agent: tool %s failed (exit %d): %v", tc.Name, exitCode, execErr)
 				} else if exitCode != 0 {
@@ -1328,7 +1328,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 					Message:   strPtr(fmt.Sprintf("tool:%s", tc.Name)),
 				})
 
-				output, exitCode, execErr := l.dispatchToolCall(ctx, task.Workspace, tc.Name, string(tc.Arguments))
+				output, exitCode, execErr := l.dispatchToolCall(ctx, task.SessionId, tc.Name, string(tc.Arguments))
 				if execErr != nil {
 					log.Printf("agent: tool %s failed (exit %d): %v", tc.Name, exitCode, execErr)
 				} else if exitCode != 0 {
@@ -2339,41 +2339,41 @@ func contains(slice []string, val string) bool {
 // Generic tools (bash, read_file, write_file) and host-interaction tools
 // (ask_user, notify) are handled with typed execution; unknown tool names
 // fall back to raw RunCommand (for activated skill tools).
-func (l *Loop) dispatchToolCall(ctx context.Context, workspaceName string, name string, argsRaw string) (string, int, error) {
+func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name string, argsRaw string) (string, int, error) {
 	switch name {
 	case "bash":
-		return l.handleBash(ctx, workspaceName, argsRaw)
+		return l.handleBash(ctx, sessionId, argsRaw)
 	case "read_file":
-		return l.handleReadFile(ctx, workspaceName, argsRaw)
+		return l.handleReadFile(ctx, sessionId, argsRaw)
 	case "write_file":
-		return l.handleWriteFile(ctx, workspaceName, argsRaw)
+		return l.handleWriteFile(ctx, sessionId, argsRaw)
 	case "list_dir":
-		return l.handleListDir(workspaceName, argsRaw)
+		return l.handleListDir(sessionId, argsRaw)
 	case "find_files":
-		return l.handleFindFiles(workspaceName, argsRaw)
+		return l.handleFindFiles(sessionId, argsRaw)
 	case "ask_user":
-		return l.handleAskUser(workspaceName, argsRaw)
+		return l.handleAskUser(sessionId, argsRaw)
 	case "notify":
 		return l.handleNotify(argsRaw)
 	case "request_permission":
-		return l.handleRequestPermission(workspaceName, argsRaw)
+		return l.handleRequestPermission(sessionId, argsRaw)
 	case "ask_continue_or_abort":
-		return l.handleAskContinueOrAbort(workspaceName, argsRaw)
+		return l.handleAskContinueOrAbort(sessionId, argsRaw)
 	case "file_diff":
-		return l.handleFileDiff(ctx, workspaceName, argsRaw)
+		return l.handleFileDiff(ctx, sessionId, argsRaw)
 	case "mcp_list_tools":
-		return l.handleMCPListTools(workspaceName, argsRaw)
+		return l.handleMCPListTools(sessionId, argsRaw)
 	case "mcp_call":
-		return l.handleMCPCall(workspaceName, argsRaw)
+		return l.handleMCPCall(sessionId, argsRaw)
 	default:
 		// Fall back to raw RunCommand for activated skill tools
-		output, exitCode, err := l.Ws.RunCommand(ctx, workspaceName, argsRaw)
+		output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, argsRaw)
 		return output, exitCode, err
 	}
 }
 
 // handleBash executes a shell command inside the workspace.
-func (l *Loop) handleBash(ctx context.Context, workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleBash(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse bash args: %w", err)
@@ -2384,12 +2384,12 @@ func (l *Loop) handleBash(ctx context.Context, workspaceName string, argsRaw str
 		return "", 0, fmt.Errorf("bash requires a 'command' field (string)")
 	}
 
-	output, exitCode, err := l.Ws.RunCommand(ctx, workspaceName, cmd)
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
 	return output, exitCode, err
 }
 
 // handleReadFile reads a file inside the workspace and returns its content.
-func (l *Loop) handleReadFile(ctx context.Context, workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleReadFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse read_file args: %w", err)
@@ -2400,12 +2400,12 @@ func (l *Loop) handleReadFile(ctx context.Context, workspaceName string, argsRaw
 		return "", 0, fmt.Errorf("read_file requires a 'path' field (string)")
 	}
 
-	output, exitCode, err := l.Ws.RunCommand(ctx, workspaceName, "cat "+shellEscape(path))
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
 	return output, exitCode, err
 }
 
 // handleWriteFile writes content to a file inside the workspace.
-func (l *Loop) handleWriteFile(ctx context.Context, workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleWriteFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse write_file args: %w", err)
@@ -2422,13 +2422,13 @@ func (l *Loop) handleWriteFile(ctx context.Context, workspaceName string, argsRa
 	}
 
 	cmd := "printf '%s' '" + shellEscape(content) + "' > " + shellEscape(path)
-	output, exitCode, err := l.Ws.RunCommand(ctx, workspaceName, cmd)
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
 	return output, exitCode, err
 }
 
 // handleAskUser asks the connected user a question and waits for their response.
 // Returns the user's answer as a string (or an error if no response within timeout).
-func (l *Loop) handleAskUser(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleAskUser(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse ask_user args: %w", err)
@@ -2481,7 +2481,7 @@ func (l *Loop) handleNotify(argsRaw string) (string, int, error) {
 
 // handleRequestPermission asks the user to approve or deny a destructive action.
 // Returns "approved" or "denied" as a string response.
-func (l *Loop) handleRequestPermission(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleRequestPermission(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse request_permission args: %w", err)
@@ -2519,7 +2519,7 @@ func (l *Loop) handleRequestPermission(workspaceName string, argsRaw string) (st
 
 // handleAskContinueOrAbort asks the user whether to continue or abort a task when reaching budget limits.
 // Returns "continue" or "abort" as a string response.
-func (l *Loop) handleAskContinueOrAbort(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
@@ -2554,7 +2554,7 @@ func (l *Loop) handleAskContinueOrAbort(workspaceName string, argsRaw string) (s
 }
 
 // handleFileDiff reads a file and returns its current content for comparison.
-func (l *Loop) handleFileDiff(ctx context.Context, workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleFileDiff(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse file_diff args: %w", err)
@@ -2566,7 +2566,7 @@ func (l *Loop) handleFileDiff(ctx context.Context, workspaceName string, argsRaw
 	}
 
 	// Read the file via cat command in the workspace.
-	output, exitCode, err := l.Ws.RunCommand(ctx, workspaceName, "cat "+shellEscape(path))
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
 	if err != nil {
 		return "", exitCode, fmt.Errorf("file_diff read error: %w", err)
 	}
@@ -2575,7 +2575,7 @@ func (l *Loop) handleFileDiff(ctx context.Context, workspaceName string, argsRaw
 }
 
 // handleListDir lists the contents of a directory inside the workspace.
-func (l *Loop) handleListDir(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse list_dir args: %w", err)
@@ -2587,12 +2587,12 @@ func (l *Loop) handleListDir(workspaceName string, argsRaw string) (string, int,
 	}
 
 	cmd := "ls -la " + shellEscape(path)
-	output, exitCode, err := l.Ws.RunCommand(context.Background(), workspaceName, cmd)
+	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
 	return output, exitCode, err
 }
 
 // handleFindFiles searches for files matching a glob pattern inside the workspace.
-func (l *Loop) handleFindFiles(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse find_files args: %w", err)
@@ -2604,12 +2604,12 @@ func (l *Loop) handleFindFiles(workspaceName string, argsRaw string) (string, in
 	}
 
 	cmd := "find . -name '" + pattern + "'"
-	output, exitCode, err := l.Ws.RunCommand(context.Background(), workspaceName, cmd)
+	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
 	return output, exitCode, err
 }
 
 // handleMCPListTools lists available tools from the connected MCP server.
-func (l *Loop) handleMCPListTools(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse mcp_list_tools args: %w", err)
@@ -2634,7 +2634,7 @@ func (l *Loop) handleMCPListTools(workspaceName string, argsRaw string) (string,
 }
 
 // handleMCPCall invokes a tool on the connected MCP server by name with typed arguments.
-func (l *Loop) handleMCPCall(workspaceName string, argsRaw string) (string, int, error) {
+func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return "", 0, fmt.Errorf("parse mcp_call args: %w", err)

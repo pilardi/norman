@@ -203,15 +203,15 @@ func (n *Notifier) AskUser(question string, taskID string, respCh chan string) (
 // single-argument variant of AskUser that manages the response channel internally.
 // Returns an error if no response arrives within the timeout (default 60s).
 func (n *Notifier) AskUserBlocking(question string) (string, error) {
-	notification := Notification{
-		TaskID:    "", // No taskID needed for blocking variant
-		Title:     "Question for you",
-		Body:      question,
-		Severity:  "info",
-		Timestamp: time.Now(),
+	// Broadcast an ask_user event to the TUI client so it shows the permission modal.
+	event := protocol.WebSocketEvent{
+		Event:   "ask_user",
+		Message: strPtr(question),
 	}
 
-	n.pushWS(notification)
+	if n.wsHub != nil {
+		n.wsHub.BroadcastEvent(event)
+	}
 
 	// Register a response channel via the WS hub so incoming client messages
 	// can be routed here. The hub's SendResponse() populates this channel.
