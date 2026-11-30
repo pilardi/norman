@@ -12,7 +12,6 @@ type permissionModal struct {
 	question  string
 	answers   []string // e.g., ["approve", "deny", "continue", "abort"]
 	textInput textinput.Model
-	showing   bool
 }
 
 // newPermissionModal creates a new permission modal with the given question and optional answers.
@@ -25,7 +24,6 @@ func newPermissionModal(question string, answers ...string) *permissionModal {
 		question:  question,
 		answers:   answers,
 		textInput: ti,
-		showing:   true,
 	}
 	return m
 }
@@ -43,12 +41,10 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.Type {
 		case tea.KeyEnter:
-			// Submit the response
-			m.showing = false
+			// Submit the response - state is managed by the parent Model
 			return m, tea.Quit
 		case tea.KeyEsc:
-			// Cancel
-			m.showing = false
+			// Cancel - state is managed by the parent Model
 			return m, tea.Quit
 		}
 	}
@@ -59,10 +55,6 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View implements tea.Model interface.
 func (m *permissionModal) View() string {
-	if !m.showing {
-		return ""
-	}
-
 	var ansStr string
 	if len(m.answers) > 0 {
 		ansStr = fmt.Sprintf("Valid responses: %s\n", fmtJoin(m.answers, ", "))
@@ -80,11 +72,6 @@ func (m *permissionModal) View() string {
 		centerText(ansStr, 38),
 		centerText(m.textInput.View(), 38),
 	)
-}
-
-// IsShowing returns whether the modal is currently visible.
-func (m *permissionModal) IsShowing() bool {
-	return m.showing
 }
 
 // GetResponse returns the user's response from the text input.

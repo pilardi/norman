@@ -9,13 +9,12 @@ import (
 )
 
 type sessionSwitcher struct {
-	list    list.Model
-	showing bool
+	list list.Model
 }
 
 func newSessionSwitcher(items []list.Item) sessionSwitcher {
 	l := list.New(items, list.NewDefaultDelegate(), 20, 15)
-	return sessionSwitcher{list: l, showing: true}
+	return sessionSwitcher{list: l}
 }
 
 func (s *sessionSwitcher) Init() tea.Cmd { return nil }
@@ -28,9 +27,6 @@ func (s *sessionSwitcher) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View implements tea.Model interface.
 func (s *sessionSwitcher) View() string {
-	if !s.showing {
-		return ""
-	}
 	return s.list.View()
 }
 
@@ -38,8 +34,6 @@ func (s *sessionSwitcher) View() string {
 func (s *sessionSwitcher) showModal() string {
 	return s.View()
 }
-
-func (s *sessionSwitcher) IsShowing() bool { return s.showing }
 
 func switchToSession(sessionID string) tea.Cmd {
 	return func() tea.Msg {

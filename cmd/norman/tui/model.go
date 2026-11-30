@@ -24,6 +24,8 @@ const (
 	StateCreatingSession
 	StateCompressingSession
 	StateLoadingSessions
+	StateWaitingForPermission
+	StateShowingSessionSwitcher
 )
 
 // ChatMessage represents a single message in the chat stream.
@@ -180,15 +182,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Phase 3: session switcher dismissal / selection
-		if m.sessionSwitcher.IsShowing() {
+		if m.state == StateShowingSessionSwitcher {
 			switch msg.String() {
 			case "esc", "q":
-				m.sessionSwitcher.showing = false
+				m.sessionSwitcher = sessionSwitcher{}
+				m.state = StateIdle
 				return m, nil
 			case "enter":
 				if len(m.sessionSwitcher.list.Items()) > 0 {
 					item := m.sessionSwitcher.list.SelectedItem().(SessionItem)
-					m.sessionSwitcher.showing = false
+					m.sessionSwitcher = sessionSwitcher{}
+					m.state = StateIdle
 					return m, switchToSession(item.ID)
 				}
 			}
@@ -197,16 +201,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Phase 3: permission modal dismissal / response
-		if m.permissionModal != nil && m.permissionModal.IsShowing() {
+		// Phase 3: permission modal response
+		if m.state == StateWaitingForPermission && m.permissionModal != nil {
 			switch msg.String() {
 			case "esc", "q":
-				m.permissionModal.showing = false
+				m.permissionModal = nil
+				m.state = StateIdle
 				return m, nil
 			case "enter":
 				// Submit the response via WebSocket user_response event
 				response := m.permissionModal.GetResponse()
-				m.permissionModal.showing = false
+				m.permissionModal = nil
+				m.state = StateIdle
 
 				// Send the response to the server via the response channel
 				// The server's WSHub.BroadcastMessage handles routing to the response channel
@@ -297,19 +303,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case "ctrl+s":
-			if !m.sessionSwitcher.IsShowing() {
+			if m.state != StateShowingSessionSwitcher {
 				if m.state != StateIdle {
 					m.statusBar.SetConnection("Working, please wait...")
 					return m, nil
 				}
 				return m, loadSessionsList(m)
 			}
-			m.sessionSwitcher.showing = false
+			m.sessionSwitcher = sessionSwitcher{}
+			m.state = StateIdle
 			return m, nil
 
 		case "ctrl+n":
 			// Create new session
-			if !m.sessionSwitcher.IsShowing() && !m.helpOverlay.IsShowing() {
+			if m.state != StateShowingSessionSwitcher && !m.helpOverlay.IsShowing() {
 				if m.state != StateIdle {
 					m.statusBar.SetConnection("Working, please wait...")
 					return m, nil
@@ -320,7 +327,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "ctrl+t":
 			// Focus event panel
-			if !m.sessionSwitcher.IsShowing() && !m.helpOverlay.IsShowing() {
+			if m.state != StateShowingSessionSwitcher && !m.helpOverlay.IsShowing() {
 				m.chatPanel.Blur()
 				m.eventPanel.Focus()
 			}
@@ -328,7 +335,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "ctrl+z":
 			// Compress session
-			if !m.sessionSwitcher.IsShowing() && !m.helpOverlay.IsShowing() {
+			if m.state != StateShowingSessionSwitcher && !m.helpOverlay.IsShowing() {
 				if m.state != StateIdle {
 					m.statusBar.SetConnection("Working, please wait...")
 					return m, nil
@@ -363,6 +370,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg := msg.(type) {
 		case sessionListMsg:
 			m.sessionSwitcher = newSessionSwitcher(msg.items)
+			m.state = StateShowingSessionSwitcher
 			return m, nil
 
 		case WSMessageEvent:
@@ -568,6 +576,7 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 	case "ask_user", "request_permission":
 		// Show permission/question modal
 		if m.isSessionScoped(msg) {
+			m.state = StateWaitingForPermission
 			m.permissionModal = newPermissionModal(msg.Message, "approve", "deny", "continue", "abort")
 		}
 	default:
@@ -616,12 +625,12 @@ func (m *Model) View() string {
 	}
 
 	// Phase 3: session switcher modal on top (takes full width)
-	if m.sessionSwitcher.IsShowing() {
+	if m.state == StateShowingSessionSwitcher {
 		out = m.sessionSwitcher.showModal() + "\n"
 	}
 
 	// Phase 3: permission modal on top (takes full width)
-	if m.permissionModal != nil && m.permissionModal.IsShowing() {
+	if m.state == StateWaitingForPermission && m.permissionModal != nil {
 		out = m.permissionModal.View() + "\n"
 	}
 
