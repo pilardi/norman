@@ -216,9 +216,20 @@ func (s *server) ConnectWebSocket(c echo.Context, params protocol.ConnectWebSock
 	defer s.wsHub.Remove(conn)
 
 	for {
-		_, _, err := conn.ReadMessage()
+		_, msg, err := conn.ReadMessage()
 		if err != nil {
 			return nil // client disconnected
+		}
+
+		// Parse incoming message to check for user_response events
+		var event map[string]interface{}
+		if err := json.Unmarshal(msg, &event); err == nil {
+			if ev, ok := event["event"].(string); ok && ev == "user_response" {
+				if msgStr, ok := event["message"].(string); ok {
+					// Route user_response to all registered response channels
+					s.wsHub.BroadcastMessage(msgStr)
+				}
+			}
 		}
 	}
 }
