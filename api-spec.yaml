@@ -1276,8 +1276,16 @@ components:
         tools_used:
           type: array
           items:
-            type: string
-          description: List of tool names invoked
+            type: object
+            properties:
+              name:
+                type: string
+                description: Name of the tool invoked
+              arguments:
+                type: object
+                additionalProperties: true
+                description: Arguments passed to the tool
+          description: List of tool invocations with name and arguments
         task_created:
           type: boolean
           description: Whether an emergent task was created

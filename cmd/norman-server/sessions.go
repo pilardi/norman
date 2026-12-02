@@ -110,13 +110,16 @@ func (s *server) CreateSession(c echo.Context) error {
 
 	// Validate the workspace exists before ensuring its sandbox.
 	found := false
-	for _, ws := range s.workspaces {
+	workspaceName := ""
+	for name, ws := range s.workspaces {
 		if ws.Id != nil && ws.Id.String() == req.WorkspaceId {
 			found = true
+			workspaceName = name
 			break
 		}
 		if ws.Name != nil && *ws.Name == req.WorkspaceId {
 			found = true
+			workspaceName = name
 			break
 		}
 	}
@@ -124,8 +127,14 @@ func (s *server) CreateSession(c echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "workspace not found: " + req.WorkspaceId})
 	}
 
-	// Mark the session as active (no sandbox knowledge needed).
+	// Ensure the session is registered in the workspace manager's session map.
 	sid := session.Id.String()
+	_, err = s.workspaceManager.GetOrCreateSession(c.Request().Context(), workspaceName, sid)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to get or create session: %v", err)})
+	}
+
+	// Mark the session as active.
 	s.workspaceManager.UpdateActivity(c.Request().Context(), sid)
 	s.loop.MarkActive(req.WorkspaceId)
 

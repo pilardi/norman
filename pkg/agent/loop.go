@@ -352,15 +352,21 @@ func (l *Loop) GetLogs(ctx context.Context, sessionId string) ([]string, error) 
 	return l.Ws.GetLogs(ctx, sessionId)
 }
 
+// ToolUsage represents a tool invocation with its name and arguments.
+type ToolUsage struct {
+	Name      string                 `json:"name"`
+	Arguments map[string]interface{} `json:"arguments,omitempty"`
+}
+
 // AgentResponse represents the structured response from processing a chat message.
 type AgentResponse struct {
-	SessionID       string     `json:"session_id"`
-	Response        string     `json:"response,omitempty"`
-	ThinkingContent string     `json:"thinking_content,omitempty"`
-	ToolsUsed       []string   `json:"tools_used,omitempty"`
-	TaskCreated     bool       `json:"task_created"`
-	TaskID          string     `json:"task_id,omitempty"`
-	TokenUsage      *llm.Usage `json:"token_usage,omitempty"`
+	SessionID       string      `json:"session_id"`
+	Response        string      `json:"response,omitempty"`
+	ThinkingContent string      `json:"thinking_content,omitempty"`
+	ToolsUsed       []ToolUsage `json:"tools_used,omitempty"`
+	TaskCreated     bool        `json:"task_created"`
+	TaskID          string      `json:"task_id,omitempty"`
+	TokenUsage      *llm.Usage  `json:"token_usage,omitempty"`
 }
 
 // SendMessage processes a chat message and returns a structured response.
@@ -373,6 +379,12 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 	// If the session has no workspace_id, fail immediately with a clear error.
 	if workspaceID == "" {
 		return nil, fmt.Errorf("session has no workspace_id attached")
+	}
+
+	// Ensure the session is in the WorkspaceManager's session map.
+	_, err := l.Ws.GetOrCreateSession(ctx, workspaceID, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("ensure session for send message: %w", err)
 	}
 
 	// Process the chat message synchronously via LLM.
@@ -432,6 +444,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	var fullOutput strings.Builder
 	var thinkingContentBuilder strings.Builder
 	tokenUsage := &llm.Usage{}
+	toolsUsed := make([]ToolUsage, 0)
 
 	maxTurnsLimit := l.config.System.MaxTurns
 	for turn := 0; ; turn++ {
@@ -444,6 +457,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					SessionID:       sessionID,
 					Response:        fmt.Sprintf("Error: reached max turns (%d) without completing", maxTurnsLimit),
 					ThinkingContent: "",
+					ToolsUsed:       toolsUsed,
 					TokenUsage:      tokenUsage,
 				}
 				return resp, nil
@@ -469,6 +483,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					SessionID:       sessionID,
 					Response:        fmt.Sprintf("Error: reached max turns (%d) without completing (user aborted)", maxTurnsLimit),
 					ThinkingContent: "",
+					ToolsUsed:       toolsUsed,
 					TokenUsage:      tokenUsage,
 				}
 				return resp, nil
@@ -638,7 +653,37 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 		if len(toolCalls) > 0 {
 			// Execute tool calls in the workspace
+			// Track tools used, but only add to toolsUsed if not already present
 			for _, tc := range toolCalls {
+				// Track tool usage for this turn
+				args := tc.ParseArguments()
+
+				// Check if this tool invocation is already tracked
+				alreadyTracked := false
+				for _, tu := range toolsUsed {
+					if tu.Name == tc.Name {
+						// Compare arguments
+						argsMatch := true
+						for k, v := range args {
+							if tu.Arguments[k] != v {
+								argsMatch = false
+								break
+							}
+						}
+						if argsMatch {
+							alreadyTracked = true
+							break
+						}
+					}
+				}
+
+				if !alreadyTracked {
+					toolsUsed = append(toolsUsed, ToolUsage{
+						Name:      tc.Name,
+						Arguments: args,
+					})
+				}
+
 				// Pre-execution broadcast with tool detail
 				l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
 					Event:   protocol.AgentStep,
@@ -648,8 +693,17 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
 				if execErr != nil {
 					log.Printf("agent: tool %s failed (exit %d): %v", tc.Name, exitCode, execErr)
+					// Check if it's an internal error (e.g., session not found, workspace not found)
+					errMsg := fmt.Sprintf("%v", execErr)
+					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
+						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
+						log.Printf("agent: internal error during tool %s: %v - aborting processing", tc.Name, execErr)
+						return nil, fmt.Errorf("internal error: %v", execErr)
+					}
 				} else if exitCode != 0 {
 					log.Printf("agent: tool %s returned non-zero exit code: %d", tc.Name, exitCode)
+				} else {
+					log.Printf("agent: tool %s executed successfully", tc.Name)
 				}
 
 				// Post-execution broadcast with result status
@@ -692,6 +746,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		SessionID:       sessionID,
 		Response:        fullOutput.String(),
 		ThinkingContent: thinkingContentBuilder.String(),
+		ToolsUsed:       toolsUsed,
 		TokenUsage:      tokenUsage,
 	}
 
@@ -1025,6 +1080,15 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	// Build conversation messages from session history + raw sources + skills
 	messages, _, _ := l.buildMessages(task)
 
+	// Ensure the session is in the WorkspaceManager's session map.
+	_, err := l.Ws.GetOrCreateSession(ctx, task.Workspace, task.SessionId)
+	if err != nil {
+		task.Status = protocol.TaskStatusFailed
+		task.Error = fmt.Sprintf("ensure session for execute task: %v", err)
+		l.pushCompletion(task)
+		return task.Output, nil
+	}
+
 	// Resolve model/temperature/max_tokens — use workspace defaults.
 	model := l.Model(task.Workspace)
 	temp := l.Temperature(task.Workspace)
@@ -1331,6 +1395,22 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				output, exitCode, execErr := l.dispatchToolCall(ctx, task.SessionId, tc.Name, string(tc.Arguments))
 				if execErr != nil {
 					log.Printf("agent: tool %s failed (exit %d): %v", tc.Name, exitCode, execErr)
+					// Check if it's an internal error (e.g., session not found, workspace not found)
+					errMsg := fmt.Sprintf("%v", execErr)
+					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
+						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
+						log.Printf("agent: internal error during tool %s: %v - aborting processing", tc.Name, execErr)
+						task.Status = protocol.TaskStatusFailed
+						task.Error = fmt.Sprintf("internal error: %v", execErr)
+						// Granular event: turn.failed
+						l.emitStored(task.ID, protocol.WebSocketEvent{
+							Event:     protocol.TurnFailed,
+							TaskId:    &task.ID,
+							SessionId: &task.SessionId,
+							Message:   strPtr(fmt.Sprintf("internal error during tool %s: %v", tc.Name, execErr)),
+						})
+						return task.Output, nil
+					}
 				} else if exitCode != 0 {
 					log.Printf("agent: tool %s returned non-zero exit code: %d", tc.Name, exitCode)
 				}
@@ -2421,9 +2501,17 @@ func (l *Loop) handleWriteFile(ctx context.Context, sessionId string, argsRaw st
 		return "", 0, fmt.Errorf("write_file requires a 'content' field (string)")
 	}
 
-	cmd := "printf '%s' '" + shellEscape(content) + "' > " + shellEscape(path)
-	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
-	return output, exitCode, err
+	// Get the session from the WorkspaceManager
+	session, err := l.Ws.GetSession(ctx, sessionId)
+	if err != nil {
+		return "", 1, fmt.Errorf("get session for write_file: %w", err)
+	}
+	// Use the session's WriteFile method which properly handles file writing
+	err = session.WriteFile(ctx, path, content)
+	if err != nil {
+		return "", 1, fmt.Errorf("write_file: %w", err)
+	}
+	return "File written successfully.", 0, nil
 }
 
 // handleAskUser asks the connected user a question and waits for their response.
