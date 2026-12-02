@@ -48,13 +48,11 @@ type Turn struct {
 
 // SessionState tracks the current state of a session including budget usage.
 type SessionState struct {
-	Turns       []Turn
-	Budget      *BudgetConfig
-	Compressed  bool      // flag: has a compression cycle run?
-	LastCheck   time.Time // when budget was last checked
-	TokenCount  int       // cumulative tokens used so far
-	PlanID      string    // optional plan identifier for this session
-	PlanContent string    // optional plan content (preserved across compression)
+	Turns      []Turn
+	Budget     *BudgetConfig
+	Compressed bool      // flag: has a compression cycle run?
+	LastCheck  time.Time // when budget was last checked
+	TokenCount int       // cumulative tokens used so far
 }
 
 // NewSessionState creates a new session state with the given budget config.
