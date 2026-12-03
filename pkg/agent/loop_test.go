@@ -931,6 +931,16 @@ func (f *FakeOpenShellClient) GetSession(ctx context.Context, sessionId string) 
 	return &env.Session{}, nil
 }
 
+func (f *FakeOpenShellClient) GetOrCreateSession(ctx context.Context, workspace string, sessionId string) (*env.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.sandboxes[sessionId]; !ok {
+		// Create a fake sandbox entry for the session
+		f.sandboxes[sessionId] = fmt.Sprintf("sb-%s", strings.ReplaceAll(sessionId, "-", ""))
+	}
+	return &env.Session{}, nil
+}
+
 func (f *FakeOpenShellClient) DeleteSession(ctx context.Context, sessionId string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

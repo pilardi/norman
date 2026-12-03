@@ -1,0 +1,379 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/norman/norman/pkg/llm"
+)
+
+// ToolUsage represents a tool invocation with its name and arguments.
+type ToolUsage struct {
+	Name      string                 `json:"name"`
+	Arguments map[string]interface{} `json:"arguments,omitempty"`
+}
+
+// AgentResponse represents the structured response from processing a chat message.
+type AgentResponse struct {
+	SessionID       string      `json:"session_id"`
+	Response        string      `json:"response,omitempty"`
+	ThinkingContent string      `json:"thinking_content,omitempty"`
+	ToolsUsed       []ToolUsage `json:"tools_used,omitempty"`
+	TaskCreated     bool        `json:"task_created"`
+	TaskID          string      `json:"task_id,omitempty"`
+	TokenUsage      *llm.Usage  `json:"token_usage,omitempty"`
+}
+
+// dispatchToolCall dispatches a tool call to the appropriate handler.
+func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name string, argsRaw string) (string, int, error) {
+	switch name {
+	case "bash":
+		return l.handleBash(ctx, sessionId, argsRaw)
+	case "read_file":
+		return l.handleReadFile(ctx, sessionId, argsRaw)
+	case "write_file":
+		return l.handleWriteFile(ctx, sessionId, argsRaw)
+	case "list_dir":
+		return l.handleListDir(sessionId, argsRaw)
+	case "find_files":
+		return l.handleFindFiles(sessionId, argsRaw)
+	case "ask_user":
+		return l.handleAskUser(sessionId, argsRaw)
+	case "notify":
+		return l.handleNotify(argsRaw)
+	case "request_permission":
+		return l.handleRequestPermission(sessionId, argsRaw)
+	case "ask_continue_or_abort":
+		return l.handleAskContinueOrAbort(sessionId, argsRaw)
+	case "file_diff":
+		return l.handleFileDiff(ctx, sessionId, argsRaw)
+	case "mcp_list_tools":
+		return l.handleMCPListTools(sessionId, argsRaw)
+	case "mcp_call":
+		return l.handleMCPCall(sessionId, argsRaw)
+	default:
+		// Fall back to raw RunCommand for activated skill tools
+		output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, argsRaw)
+		return output, exitCode, err
+	}
+}
+
+// handleBash executes a shell command inside the workspace.
+func (l *Loop) handleBash(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse bash args: %w", err)
+	}
+
+	cmd, ok := args["command"].(string)
+	if !ok || cmd == "" {
+		return "", 0, fmt.Errorf("bash requires a 'command' field (string)")
+	}
+
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
+	return output, exitCode, err
+}
+
+// handleReadFile reads a file inside the workspace and returns its content.
+func (l *Loop) handleReadFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse read_file args: %w", err)
+	}
+
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return "", 0, fmt.Errorf("read_file requires a 'path' field (string)")
+	}
+
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
+	return output, exitCode, err
+}
+
+// handleWriteFile writes content to a file inside the workspace.
+func (l *Loop) handleWriteFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse write_file args: %w", err)
+	}
+
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return "", 0, fmt.Errorf("write_file requires a 'path' field (string)")
+	}
+
+	content, ok := args["content"].(string)
+	if !ok {
+		return "", 0, fmt.Errorf("write_file requires a 'content' field (string)")
+	}
+
+	// Get the session from the WorkspaceManager
+	session, err := l.Ws.GetSession(ctx, sessionId)
+	if err != nil {
+		return "", 1, fmt.Errorf("get session for write_file: %w", err)
+	}
+	// Use the session's WriteFile method which properly handles file writing
+	err = session.WriteFile(ctx, path, content)
+	if err != nil {
+		return "", 1, fmt.Errorf("write_file: %w", err)
+	}
+	return "File written successfully.", 0, nil
+}
+
+// handleAskUser asks the connected user a question and waits for their response.
+// Returns the user's answer as a string (or an error if no response within timeout).
+func (l *Loop) handleAskUser(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse ask_user args: %w", err)
+	}
+
+	question, ok := args["question"].(string)
+	if !ok || question == "" {
+		return "", 0, fmt.Errorf("ask_user requires a 'question' field (string)")
+	}
+
+	if l.notifier == nil {
+		return "", 0, fmt.Errorf("ask_user: notifier not configured")
+	}
+
+	// Use the blocking variant that waits for a user response via WebSocket.
+	resp, err := l.notifier.AskUserBlocking(question)
+	if err != nil {
+		return "", 0, err
+	}
+	return resp, 0, nil
+}
+
+// handleNotify sends a notification to the connected user via all channels.
+func (l *Loop) handleNotify(argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse notify args: %w", err)
+	}
+
+	title, ok := args["title"].(string)
+	if !ok || title == "" {
+		return "", 0, fmt.Errorf("notify requires a 'title' field (string)")
+	}
+
+	body, ok := args["body"].(string)
+	if !ok {
+		return "", 0, fmt.Errorf("notify requires a 'body' field (string)")
+	}
+
+	if l.notifier == nil {
+		return "", 0, fmt.Errorf("notify: notifier not configured")
+	}
+
+	if err := l.notifier.Push(title, body); err != nil {
+		return "", 0, err
+	}
+
+	return fmt.Sprintf("Notification sent: %s", title), 0, nil
+}
+
+// handleRequestPermission asks the user to approve or deny a destructive action.
+// Returns "approved" or "denied" as a string response.
+func (l *Loop) handleRequestPermission(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse request_permission args: %w", err)
+	}
+
+	description, ok := args["description"].(string)
+	if !ok || description == "" {
+		return "", 0, fmt.Errorf("request_permission requires a 'description' field (string)")
+	}
+
+	scope, _ := args["scope"].(string) // optional
+
+	if l.notifier == nil {
+		return "", 0, fmt.Errorf("request_permission: notifier not configured")
+	}
+
+	// Use AskUserBlocking to wait for the user's approval decision.
+	resp, err := l.notifier.AskUserBlocking(fmt.Sprintf(
+		"Approve or deny this action?\nAction: %s\nScope: %s", description, scope))
+	if err != nil {
+		return "", 0, err
+	}
+
+	// Normalize the response to "approved" or "denied".
+	resp = strings.ToLower(strings.TrimSpace(resp))
+	switch resp {
+	case "approve", "approved", "yes", "y":
+		return fmt.Sprintf("Permission granted for: %s", description), 0, nil
+	case "deny", "denied", "no", "n":
+		return fmt.Sprintf("Permission denied for: %s", description), 0, nil
+	default:
+		return fmt.Sprintf("Unclear response '%s' — treating as denied", resp), 0, nil
+	}
+}
+
+// handleAskContinueOrAbort asks the user whether to continue or abort a task when reaching budget limits.
+// Returns "continue" or "abort" as a string response.
+func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
+	}
+
+	message, ok := args["message"].(string)
+	if !ok || message == "" {
+		return "", 0, fmt.Errorf("ask_continue_or_abort requires a 'message' field (string)")
+	}
+
+	if l.notifier == nil {
+		return "", 0, fmt.Errorf("ask_continue_or_abort: notifier not configured")
+	}
+
+	// Use AskUserBlocking to wait for the user's continue or abort decision.
+	resp, err := l.notifier.AskUserBlocking(fmt.Sprintf(
+		"Budget limit reached. Continue or abort?\nContext: %s", message))
+	if err != nil {
+		return "", 0, err
+	}
+
+	// Normalize the response to "continue" or "abort".
+	resp = strings.ToLower(strings.TrimSpace(resp))
+	switch resp {
+	case "continue", "yes", "y", "c":
+		return "continue", 0, nil
+	case "abort", "no", "n", "a":
+		return "abort", 0, nil
+	default:
+		return fmt.Sprintf("Unclear response '%s' — treating as abort", resp), 0, nil
+	}
+}
+
+// handleFileDiff reads a file and returns its current content for comparison.
+func (l *Loop) handleFileDiff(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse file_diff args: %w", err)
+	}
+
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return "", 0, fmt.Errorf("file_diff requires a 'path' field (string)")
+	}
+
+	// Read the file via cat command in the workspace.
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
+	if err != nil {
+		return "", exitCode, fmt.Errorf("file_diff read error: %w", err)
+	}
+
+	return fmt.Sprintf("# File: %s\n%s", path, output), 0, nil
+}
+
+// handleListDir lists the contents of a directory inside the workspace.
+func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse list_dir args: %w", err)
+	}
+
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return "", 0, fmt.Errorf("list_dir requires a 'path' field (string)")
+	}
+
+	cmd := "ls -la " + shellEscape(path)
+	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
+	return output, exitCode, err
+}
+
+// handleFindFiles searches for files matching a glob pattern inside the workspace.
+func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse find_files args: %w", err)
+	}
+
+	pattern, ok := args["pattern"].(string)
+	if !ok || pattern == "" {
+		return "", 0, fmt.Errorf("find_files requires a 'pattern' field (string)")
+	}
+
+	cmd := "find . -name '" + pattern + "' 2>/dev/null"
+	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
+	if err != nil {
+		return "", exitCode, err
+	}
+
+	// If no files found, return a meaningful message to avoid LLM failure loops
+	if strings.TrimSpace(output) == "" {
+		return fmt.Sprintf("No files found matching pattern '%s'", pattern), 0, nil
+	}
+
+	return output, exitCode, nil
+}
+
+// handleMCPListTools lists available tools from the connected MCP server.
+func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse mcp_list_tools args: %w", err)
+	}
+
+	if l.mcpClient == nil {
+		return "", 0, fmt.Errorf("mcp_list_tools: MCP client not configured")
+	}
+
+	// Optional endpoint override (for multi-endpoint scenarios).
+	// Currently unused in the MVP; kept for schema completeness.
+	_ = args["endpoint"] // endpoint override (unused in MVP)
+
+	tools, err := l.mcpClient.ListTools(context.Background())
+	if err != nil {
+		return "", 0, fmt.Errorf("mcp_list_tools: %w", err)
+	}
+
+	// Format as JSON for structured return.
+	result, _ := json.Marshal(tools)
+	return string(result), 0, nil
+}
+
+// handleMCPCall invokes a tool on the connected MCP server by name with typed arguments.
+func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return "", 0, fmt.Errorf("parse mcp_call args: %w", err)
+	}
+
+	name, ok := args["name"].(string)
+	if !ok || name == "" {
+		return "", 0, fmt.Errorf("mcp_call requires a 'name' field (string)")
+	}
+
+	if l.mcpClient == nil {
+		return "", 0, fmt.Errorf("mcp_call: MCP client not configured")
+	}
+
+	// Extract arguments (optional — some tools take no args).
+	var toolArgs map[string]any
+	if rawArgs, ok := args["arguments"].(map[string]interface{}); ok {
+		toolArgs = make(map[string]any, len(rawArgs))
+		for k, v := range rawArgs {
+			toolArgs[k] = v
+		}
+	}
+
+	result, err := l.mcpClient.CallTool(context.Background(), name, toolArgs)
+	if err != nil {
+		return "", 0, fmt.Errorf("mcp_call %q: %w", name, err)
+	}
+
+	// Format result as JSON.
+	output, _ := json.Marshal(result)
+	return string(output), 0, nil
+}
+
+// shellEscape wraps a string for safe inclusion in a single-quoted shell argument.
+func shellEscape(s string) string {
+	return strings.ReplaceAll(s, "'", "'\\''")
+}

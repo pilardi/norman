@@ -643,8 +643,14 @@ type AgentResponse struct {
 	ThinkingContent *string     `json:"thinking_content,omitempty"`
 	TokenUsage      *TokenUsage `json:"token_usage,omitempty"`
 
-	// ToolsUsed List of tool names invoked
-	ToolsUsed *[]string `json:"tools_used,omitempty"`
+	// ToolsUsed List of tool invocations with name and arguments
+	ToolsUsed *[]struct {
+		// Arguments Arguments passed to the tool
+		Arguments *map[string]any `json:"arguments,omitempty"`
+
+		// Name Name of the tool invoked
+		Name *string `json:"name,omitempty"`
+	} `json:"tools_used,omitempty"`
 }
 
 // ArchiveTaskRequest defines model for ArchiveTaskRequest.

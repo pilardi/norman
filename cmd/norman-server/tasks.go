@@ -191,7 +191,7 @@ func (s *server) TailTaskLog(c echo.Context, id string, params protocol.TailTask
 		return c.String(http.StatusOK, jsonl.String())
 	}
 
-	logs, err := s.loop.GetLogs(c.Request().Context(), task.SessionId)
+	logs, err := s.loop.Ws.GetLogs(c.Request().Context(), task.SessionId)
 	if err != nil {
 		log.Printf("tail task log: failed to get logs for session %s: %v", task.SessionId, err)
 		return c.JSON(http.StatusOK, map[string]interface{}{
