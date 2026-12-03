@@ -299,9 +299,18 @@ func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, e
 		return "", 0, fmt.Errorf("find_files requires a 'pattern' field (string)")
 	}
 
-	cmd := "find . -name '" + pattern + "'"
+	cmd := "find . -name '" + pattern + "' 2>/dev/null"
 	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
-	return output, exitCode, err
+	if err != nil {
+		return "", exitCode, err
+	}
+
+	// If no files found, return a meaningful message to avoid LLM failure loops
+	if strings.TrimSpace(output) == "" {
+		return fmt.Sprintf("No files found matching pattern '%s'", pattern), 0, nil
+	}
+
+	return output, exitCode, nil
 }
 
 // handleMCPListTools lists available tools from the connected MCP server.
