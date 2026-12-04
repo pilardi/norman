@@ -71,19 +71,6 @@ func NewClientWithProvider(provCfg *config.ProviderConfig) *Client {
 	}
 }
 
-// NewClientWithConfig creates a client from a specific workspace config.
-func NewClientWithConfig(cfg *config.WorkspaceConfig) *Client {
-	return &Client{
-		Model:       cfg.Model,
-		Temperature: cfg.Temperature,
-		MaxTokens:   cfg.MaxTokens,
-		HTTPClient: &http.Client{
-			Timeout: 120 * time.Second,
-		},
-		Timeout: 120 * time.Second,
-	}
-}
-
 // Complete sends a chat completion request and returns the full response.
 func (c *Client) Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	if c.HTTPClient == nil {

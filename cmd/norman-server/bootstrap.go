@@ -37,15 +37,13 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.
-	// If no default_provider is set and no CLI flag selects one, fall back to the first
-	// configured provider (from embedded defaults) with a warning rather than failing.
+	// The server must fail if no provider is configured; no fallbacks are allowed.
 	llmClient, providerName, err := llm.NewProviderFromConfig(cfg.System, selectedProvider)
 	if err != nil {
-		log.Printf("warning: %v; falling back to default OpenAI-compatible client", err)
-		llmClient = llm.NewClientAdapter(llm.NewClient(cfg.System))
-	} else if llmClient == nil {
-		// No providers configured at all; fall back to a default OpenAI-compatible client.
-		llmClient = llm.NewClientAdapter(llm.NewClient(cfg.System))
+		log.Fatalf("failed to create LLM client: %v", err)
+	}
+	if llmClient == nil {
+		log.Fatalf("no LLM provider configured; cannot start server without a provider")
 	}
 
 	// Initialize memory store — path derived from environment, not hardcoded.
