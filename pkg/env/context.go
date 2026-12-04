@@ -24,14 +24,14 @@ func WriteContextFile(ctx context.Context, session *Session, ctxFile ContextFile
 		return fmt.Errorf("marshal context: %w", err)
 	}
 
-	// Write to ~/.config/norman/context.json inside the sandbox
-	contentPath := filepath.Join("~", ".config", "norman", "context.json")
+	// Write to .config/norman/context.json inside the sandbox (executed in home directory by default)
+	contentPath := filepath.Join(".config", "norman", "context.json")
 
-	// Ensure parent dirs exist (mkdir -p ~/.config/norman), retrying with backoff
+	// Ensure parent dirs exist (mkdir -p .config/norman), retrying with backoff
 	// since the sandbox may not be fully initialized yet.
 	var mkdirErr error
 	for i := 0; i < 5; i++ {
-		mkdirCmd := fmt.Sprintf("mkdir -p %q", filepath.Join("~", ".config", "norman"))
+		mkdirCmd := fmt.Sprintf("mkdir -p %q", filepath.Join(".config", "norman"))
 		if _, err := session.Exec(ctx, []string{"bash", "-c", mkdirCmd}); err == nil {
 			break
 		}

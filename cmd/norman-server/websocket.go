@@ -21,6 +21,9 @@ type WSHub struct {
 	// responseChannels stores registered channels keyed by request ID.
 	// Used for blocking AskUser/request_permission calls waiting on user input.
 	responseChannels map[string]chan string
+	// sessionResponseChannels stores registered channels keyed by session ID.
+	// Used for blocking AskUser/request_permission calls waiting on user input per session.
+	sessionResponseChannels map[string]chan string
 
 	// granularClients tracks clients subscribed to scope=events (granular task-level events).
 	granularClients map[*websocket.Conn]struct{}
@@ -32,10 +35,11 @@ type WSHub struct {
 // NewWSHub creates a new WebSocket hub.
 func NewWSHub() *WSHub {
 	return &WSHub{
-		clients:          make(map[*websocket.Conn]struct{}),
-		sessionClients:   make(map[string]map[*websocket.Conn]struct{}),
-		broadcast:        make(chan []byte, 256),
-		responseChannels: make(map[string]chan string),
+		clients:                 make(map[*websocket.Conn]struct{}),
+		sessionClients:          make(map[string]map[*websocket.Conn]struct{}),
+		broadcast:               make(chan []byte, 256),
+		responseChannels:        make(map[string]chan string),
+		sessionResponseChannels: make(map[string]chan string),
 	}
 }
 
@@ -181,6 +185,31 @@ func (h *WSHub) SendResponse(id string, message string) bool {
 	default:
 		return false // channel full or closed
 	}
+}
+
+// RegisterSessionResponseChannel creates a response channel for blocking calls (e.g. AskUser) scoped to a specific session.
+// Returns the response channel for the given session ID.
+func (h *WSHub) RegisterSessionResponseChannel(sessionID string) chan string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ch := make(chan string, 1)
+	h.sessionResponseChannels[sessionID] = ch
+	return ch
+}
+
+// GetSessionResponseChannel returns the response channel for a given session ID.
+func (h *WSHub) GetSessionResponseChannel(sessionID string) (chan string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ch, ok := h.sessionResponseChannels[sessionID]
+	return ch, ok
+}
+
+// RemoveSessionResponseChannel removes the response channel for a given session ID.
+func (h *WSHub) RemoveSessionResponseChannel(sessionID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.sessionResponseChannels, sessionID)
 }
 
 func (h *WSHub) writeLoop() {

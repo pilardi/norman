@@ -77,11 +77,19 @@ type Notifier struct {
 // WSHubPublisher interface for pushing WebSocket events and routing responses.
 type WSHubPublisher interface {
 	BroadcastEvent(event protocol.WebSocketEvent)
+	BroadcastSession(sessionID string, event protocol.WebSocketEvent)
 	// RegisterResponseChannel creates a channel for blocking user-response calls.
 	// Returns a request ID string and the response channel.
 	RegisterResponseChannel() (string, chan string)
 	// SendResponse routes a message to a registered response channel.
 	SendResponse(id string, message string) bool
+	// RegisterSessionResponseChannel creates a response channel for blocking calls scoped to a specific session.
+	// Returns the response channel for the given session ID.
+	RegisterSessionResponseChannel(sessionID string) chan string
+	// GetSessionResponseChannel returns the response channel for a given session ID.
+	GetSessionResponseChannel(sessionID string) (chan string, bool)
+	// RemoveSessionResponseChannel removes the response channel for a given session ID.
+	RemoveSessionResponseChannel(sessionID string)
 }
 
 // WithTimeout sets the maximum wait duration for AskUser/AskUserBlocking.
@@ -203,25 +211,35 @@ func (n *Notifier) AskUser(question string, taskID string, respCh chan string) (
 // single-argument variant of AskUser that manages the response channel internally.
 // Returns an error if no response arrives within the timeout (default 60s).
 func (n *Notifier) AskUserBlocking(question string) (string, error) {
+	return n.AskUserBlockingForSession("", question)
+}
+
+// AskUserBlockingForSession asks the connected user a question and blocks until their
+// response is received via a WebSocket response channel for a specific session.
+// Returns an error if no response arrives within the timeout (default 60s).
+func (n *Notifier) AskUserBlockingForSession(sessionID string, question string) (string, error) {
 	// Broadcast an ask_user event to the TUI client so it shows the permission modal.
 	event := protocol.WebSocketEvent{
-		Event:   "ask_user",
-		Message: strPtr(question),
+		Event:     "ask_user",
+		Message:   strPtr(question),
+		SessionId: strPtr(sessionID),
 	}
 
 	if n.wsHub != nil {
-		n.wsHub.BroadcastEvent(event)
+		n.wsHub.BroadcastSession(sessionID, event)
 	}
 
 	// Register a response channel via the WS hub so incoming client messages
-	// can be routed here. The hub's SendResponse() populates this channel.
+	// can be routed here. The hub's sessionResponseChannels populates this channel.
 	if n.wsHub != nil {
-		_, respCh := n.wsHub.RegisterResponseChannel()
+		respCh := n.wsHub.RegisterSessionResponseChannel(sessionID)
 
 		select {
 		case resp := <-respCh:
+			n.wsHub.RemoveSessionResponseChannel(sessionID)
 			return resp, nil
 		case <-time.After(n.timeout):
+			n.wsHub.RemoveSessionResponseChannel(sessionID)
 			return "", fmt.Errorf("ask_user_blocking: no response within %s", n.timeout.String())
 		}
 	}

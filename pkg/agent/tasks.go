@@ -380,7 +380,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				return task.Output, nil
 			}
 			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
-			resp, err := l.notifier.AskUserBlocking(askMsg)
+			resp, err := l.notifier.AskUserBlockingForSession(task.SessionId, askMsg)
 			if err != nil {
 				log.Printf("agent: failed to ask user for continue/abort: %v", err)
 				// Fallback to abort

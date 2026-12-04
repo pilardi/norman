@@ -356,7 +356,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				return resp, nil
 			}
 			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
-			resp, err := l.notifier.AskUserBlocking(askMsg)
+			resp, err := l.notifier.AskUserBlockingForSession(sessionID, askMsg)
 			if err != nil {
 				log.Printf("agent: failed to ask user for continue/abort: %v", err)
 				// Fallback to abort
@@ -773,13 +773,14 @@ func (l *Loop) buildTools() []llm.Tool {
 					"description": "The shell command to execute (e.g., 'ls -la /tmp')",
 				},
 			},
-			"required": []string{"command"},
+			"required":             []string{"command"},
+			"additionalProperties": false,
 		}),
 	})
 
 	tools = append(tools, llm.Tool{
 		Name:        "read_file",
-		Description: "Read the contents of a file inside the workspace environment. Returns the file content as a string.",
+		Description: "Read the contents of a file inside the workspace environment.",
 		Parameters: makeSchema(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -788,7 +789,8 @@ func (l *Loop) buildTools() []llm.Tool {
 					"description": "Absolute or relative path to the file to read (e.g., '/tmp/data.txt')",
 				},
 			},
-			"required": []string{"path"},
+			"required":             []string{"path"},
+			"additionalProperties": false,
 		}),
 	})
 
@@ -807,14 +809,15 @@ func (l *Loop) buildTools() []llm.Tool {
 					"description": "The content to write to the file",
 				},
 			},
-			"required": []string{"path", "content"},
+			"required":             []string{"path", "content"},
+			"additionalProperties": false,
 		}),
 	})
 
 	// Read-only in-workspace filesystem tools.
 	tools = append(tools, llm.Tool{
 		Name:        "list_dir",
-		Description: "List the contents of a directory inside the workspace environment. Returns a detailed listing (equivalent to 'ls -la').",
+		Description: "List the contents of a directory inside the workspace environment.",
 		Parameters: makeSchema(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -823,13 +826,14 @@ func (l *Loop) buildTools() []llm.Tool {
 					"description": "Absolute or relative path to the directory to list (e.g., '/tmp/data')",
 				},
 			},
-			"required": []string{"path"},
+			"required":             []string{"path"},
+			"additionalProperties": false,
 		}),
 	})
 
 	tools = append(tools, llm.Tool{
 		Name:        "find_files",
-		Description: "Search for files matching a pattern inside the workspace environment. Returns matched file paths.",
+		Description: "Search for files matching a pattern inside the workspace environment.",
 		Parameters: makeSchema(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -838,7 +842,8 @@ func (l *Loop) buildTools() []llm.Tool {
 					"description": "Glob or filename pattern to search for (e.g., '*.log', 'config.*')",
 				},
 			},
-			"required": []string{"pattern"},
+			"required":             []string{"pattern"},
+			"additionalProperties": false,
 		}),
 	})
 
@@ -846,7 +851,7 @@ func (l *Loop) buildTools() []llm.Tool {
 	if l.notifier != nil {
 		tools = append(tools, llm.Tool{
 			Name:        "ask_user",
-			Description: "Ask the connected user a question and wait for their typed response. Returns the user's answer as a string.",
+			Description: "Ask the connected user a question and wait for their typed response.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -855,13 +860,14 @@ func (l *Loop) buildTools() []llm.Tool {
 						"description": "The question to ask the user (e.g., 'Should I proceed with deletion?')",
 					},
 				},
-				"required": []string{"question"},
+				"required":             []string{"question"},
+				"additionalProperties": false,
 			}),
 		})
 
 		tools = append(tools, llm.Tool{
 			Name:        "notify",
-			Description: "Send a notification to the connected user via WebSocket/bell/Slack. Returns immediately.",
+			Description: "Send a notification to the connected user via WebSocket/bell/Slack.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -874,45 +880,8 @@ func (l *Loop) buildTools() []llm.Tool {
 						"description": "Notification body text",
 					},
 				},
-				"required": []string{"title", "body"},
-			}),
-		})
-	}
-
-	// Permission guard tool for destructive actions.
-	if l.notifier != nil {
-		tools = append(tools, llm.Tool{
-			Name:        "request_permission",
-			Description: "Ask the connected user to approve or deny a potentially destructive action. Returns 'approved' or 'denied'.",
-			Parameters: makeSchema(map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"description": map[string]interface{}{
-						"type":        "string",
-						"description": "Description of the action to be performed (e.g., 'Delete all files in /tmp/cache')",
-					},
-					"scope": map[string]interface{}{
-						"type":        "string",
-						"description": "Optional scope/context for the action (e.g., 'workspace', 'host')",
-					},
-				},
-				"required": []string{"description"},
-			}),
-		})
-
-		// Budget limit tool to ask user whether to continue or abort.
-		tools = append(tools, llm.Tool{
-			Name:        "ask_continue_or_abort",
-			Description: "Ask the connected user whether to continue the task or abort when reaching budget limits. Returns 'continue' or 'abort'.",
-			Parameters: makeSchema(map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"message": map[string]interface{}{
-						"type":        "string",
-						"description": "Context message to show the user (e.g., 'Budget limit reached, continue or abort?')",
-					},
-				},
-				"required": []string{"message"},
+				"required":             []string{"title", "body"},
+				"additionalProperties": false,
 			}),
 		})
 	}
@@ -921,7 +890,7 @@ func (l *Loop) buildTools() []llm.Tool {
 	if l.mcpClient != nil {
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_list_tools",
-			Description: "List available tools from the connected MCP server. Returns a list of tool definitions with their names and schemas.",
+			Description: "List available tools from the connected MCP server.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -930,12 +899,13 @@ func (l *Loop) buildTools() []llm.Tool {
 						"description": "Optional MCP endpoint URL to query (if nil, uses the default configured endpoint)",
 					},
 				},
+				"additionalProperties": false,
 			}),
 		})
 
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_call",
-			Description: "Invoke a tool on the connected MCP server by name with typed arguments. Returns the tool's result.",
+			Description: "Invoke a tool on the connected MCP server by name with typed arguments.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -948,7 +918,8 @@ func (l *Loop) buildTools() []llm.Tool {
 						"description": "Typed arguments to pass to the tool (schema depends on the target tool)",
 					},
 				},
-				"required": []string{"name"},
+				"required":             []string{"name"},
+				"additionalProperties": false,
 			}),
 		})
 	}
@@ -978,6 +949,7 @@ func (l *Loop) buildTools() []llm.Tool {
 								"description": "Tool-specific arguments",
 							},
 						},
+						"additionalProperties": false,
 					})
 				}
 				tools = append(tools, llm.Tool{
@@ -999,6 +971,7 @@ func (l *Loop) buildTools() []llm.Tool {
 							"description": "Tool-specific arguments",
 						},
 					},
+					"additionalProperties": false,
 				}),
 			})
 		}
@@ -1017,6 +990,26 @@ func makeSchema(m map[string]interface{}) *api.Schema {
 		Type:        getString(m, "type"),
 		Description: getString(m, "description"),
 	}
+
+	// Handle additionalProperties
+	if ap, ok := m["additionalProperties"].(bool); ok {
+		s.AdditionalProperties = &ap
+	}
+
+	// Handle enum
+	if en, ok := m["enum"].([]interface{}); ok {
+		for _, e := range en {
+			if sStr, ok := e.(string); ok {
+				s.Enum = append(s.Enum, sStr)
+			}
+		}
+	}
+
+	// Handle items
+	if items, ok := m["items"].(map[string]interface{}); ok {
+		s.Items = makeSchema(items)
+	}
+
 	if props, ok := m["properties"].(map[string]interface{}); ok {
 		s.Properties = make(map[string]*api.Schema)
 		for k, v := range props {

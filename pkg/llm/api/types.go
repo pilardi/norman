@@ -35,10 +35,13 @@ type Message struct {
 // Using a typed struct instead of map[string]interface{} ensures
 // consistent serialization and proper type handling for llama-server compatibility.
 type Schema struct {
-	Type        string             `json:"type"`
-	Properties  map[string]*Schema `json:"properties,omitempty"`
-	Required    []string           `json:"required,omitempty"`
-	Description string             `json:"description,omitempty"`
+	Type                 string             `json:"type"`
+	Properties           map[string]*Schema `json:"properties,omitempty"`
+	Required             []string           `json:"required,omitempty"`
+	Description          string             `json:"description,omitempty"`
+	AdditionalProperties *bool              `json:"additionalProperties,omitempty"`
+	Enum                 []string           `json:"enum,omitempty"`
+	Items                *Schema            `json:"items,omitempty"`
 }
 
 // Tool represents a callable tool that the LLM can invoke.

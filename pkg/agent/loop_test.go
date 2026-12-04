@@ -386,6 +386,19 @@ func (f *FakeWSHub) SendResponse(id string, message string) bool {
 	return false
 }
 
+func (f *FakeWSHub) RegisterSessionResponseChannel(sessionID string) chan string {
+	ch := make(chan string, 1)
+	return ch
+}
+
+func (f *FakeWSHub) GetSessionResponseChannel(sessionID string) (chan string, bool) {
+	return nil, false
+}
+
+func (f *FakeWSHub) RemoveSessionResponseChannel(sessionID string) {
+	// No-op for tests
+}
+
 // --- AddDiscoveryPaths tests (Step 14i) ---
 
 func TestAddDiscoveryPaths(t *testing.T) {
