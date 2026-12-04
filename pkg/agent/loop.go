@@ -43,6 +43,7 @@ type Loop struct {
 	systemPrompt  string                    // immutable system prompt (e.g. agent identity/facts) injected as first "system" role message
 	debug         bool                      // if true, log detailed message contents before sending to LLM
 	processing    bool                      // whether the loop is currently processing (for graceful shutdown)
+	guardrails    Guardrails                // security guardrails for tool execution
 }
 
 // WorkspaceConfig returns the merged (system + workspace overrides) config for a given workspace.
@@ -169,6 +170,7 @@ func New(cfg *config.Config, store *memory.Store, rawSources *memory.RawSources,
 		wsHub:         wsHub,
 		budget:        nil, // disabled by default; set via SetBudget()
 		providerCache: make(map[string]*llm.ClientAdapter),
+		guardrails:    NewGuardrails(),
 	}
 }
 
