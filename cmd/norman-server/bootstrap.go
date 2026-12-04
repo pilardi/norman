@@ -37,13 +37,14 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.
-	// The server must fail if no provider is configured; no fallbacks are allowed.
+	// If no provider is configured, create an empty adapter that will fail any LLM call.
+	// We don't want shortcuts or fallbacks to a default client; the server must simply
+	// fail if the provider is not defined, but the server itself should be able to start
+	// so configuration can be performed.
 	llmClient, providerName, err := llm.NewProviderFromConfig(cfg.System, selectedProvider)
 	if err != nil {
-		log.Fatalf("failed to create LLM client: %v", err)
-	}
-	if llmClient == nil {
-		log.Fatalf("no LLM provider configured; cannot start server without a provider")
+		log.Printf("warning: %v; using empty LLM adapter that will fail any LLM call", err)
+		llmClient = llm.NewClientAdapter(llm.NewNoProviderLLM())
 	}
 
 	// Initialize memory store — path derived from environment, not hardcoded.
