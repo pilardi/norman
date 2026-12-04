@@ -61,6 +61,7 @@ type CompletionRequest struct {
 	StopSequences    []string
 	PresencePenalty  float32
 	FrequencyPenalty float32
+	ToolChoice       string // "none", "auto", "required", or specific tool object
 }
 
 // CompletionResponse is the universal response shape.
