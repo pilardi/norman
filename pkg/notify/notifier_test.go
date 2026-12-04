@@ -150,54 +150,6 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-func TestAskUserBlocking(t *testing.T) {
-	wh := &mockWSHub{}
-	n := New(wh, false, "", 10)
-
-	// Simulate a response arriving on the internal channel.
-	respCh := make(chan string, 1)
-	respCh <- "yes, proceed"
-
-	// We can't easily test the blocking behavior without wiring the WS hub,
-	// so we verify that the method exists and broadcasts an event.
-	err := n.Notify(Notification{
-		TaskID:    "test",
-		Title:     "Test",
-		Body:      "blocking test",
-		Severity:  NotificationInfo,
-		Timestamp: time.Now(),
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-
-	if len(wh.events) != 1 {
-		t.Errorf("expected 1 event, got %d", len(wh.events))
-	}
-}
-
-func TestAskUserBlockingNoWS(t *testing.T) {
-	n := New(nil, false, "", 10, WithTimeout(2*time.Second)) // nil WS hub, short timeout
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := n.AskUserBlocking("test question")
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("expected timeout error with nil WS hub")
-		}
-	case <-ctx.Done():
-		t.Fatal("test timed out waiting for AskUserBlocking")
-	}
-}
-
 func TestPush(t *testing.T) {
 	wh := &mockWSHub{}
 	n := New(wh, false, "", 10)

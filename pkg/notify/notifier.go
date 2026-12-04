@@ -206,14 +206,6 @@ func (n *Notifier) AskUser(question string, taskID string, respCh chan string) (
 	}
 }
 
-// AskUserBlocking asks the connected user a question and blocks until their
-// response is received via a WebSocket response channel. This is a simplified
-// single-argument variant of AskUser that manages the response channel internally.
-// Returns an error if no response arrives within the timeout (default 60s).
-func (n *Notifier) AskUserBlocking(question string) (string, error) {
-	return n.AskUserBlockingForSession("", question)
-}
-
 // AskUserBlockingForSession asks the connected user a question and blocks until their
 // response is received via a WebSocket response channel for a specific session.
 // Returns an error if no response arrives within the timeout (default 60s).
