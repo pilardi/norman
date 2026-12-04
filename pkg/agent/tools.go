@@ -77,6 +77,8 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleAskUser(sessionId, argsRaw)
 	case "notify":
 		return l.handleNotify(argsRaw)
+	case "ask_continue_or_abort":
+		return l.handleAskContinueOrAbort(sessionId, argsRaw)
 	case "file_diff":
 		return l.handleFileDiff(ctx, sessionId, argsRaw)
 	case "mcp_list_tools":
@@ -225,6 +227,41 @@ func (l *Loop) handleNotify(argsRaw string) (string, int, error) {
 	}
 
 	return formatToolResult("success", fmt.Sprintf("Notification sent: %s", title), ""), 0, nil
+}
+
+// handleAskContinueOrAbort asks the user whether to continue or abort the current task.
+func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse ask_continue_or_abort args: %w", err).Error()), 0, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
+	}
+
+	message, ok := args["message"].(string)
+	if !ok || message == "" {
+		return formatToolResult("error", "", "ask_continue_or_abort requires a 'message' field (string)"), 0, fmt.Errorf("ask_continue_or_abort requires a 'message' field (string)")
+	}
+
+	if l.notifier == nil {
+		return formatToolResult("error", "", "ask_continue_or_abort: notifier not configured"), 0, fmt.Errorf("ask_continue_or_abort: notifier not configured")
+	}
+
+	// Ask for continue or abort
+	askMsg := fmt.Sprintf("%s\n\nContinue or abort?", message)
+	resp, err := l.notifier.AskUserBlockingForSession(sessionId, askMsg)
+	if err != nil {
+		return formatToolResult("error", "", err.Error()), 0, err
+	}
+
+	// Normalize the response
+	resp = strings.ToLower(strings.TrimSpace(resp))
+	switch resp {
+	case "continue", "yes", "y", "c":
+		return formatToolResult("success", "continue", ""), 0, nil
+	case "abort", "no", "n", "a":
+		return formatToolResult("success", "abort", ""), 0, nil
+	default:
+		return formatToolResult("error", "", fmt.Sprintf("unclear response '%s' — expected continue or abort", resp)), 0, fmt.Errorf("unclear response '%s' — expected continue or abort", resp)
+	}
 }
 
 // handleFileDiff reads a file and returns its current content for comparison.

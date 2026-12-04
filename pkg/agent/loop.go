@@ -884,6 +884,22 @@ func (l *Loop) buildTools() []llm.Tool {
 				"additionalProperties": false,
 			}),
 		})
+
+		tools = append(tools, llm.Tool{
+			Name:        "ask_continue_or_abort",
+			Description: "Ask the user whether to continue with the current task or abort it.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"message": map[string]interface{}{
+						"type":        "string",
+						"description": "Context or message to present to the user before asking to continue or abort",
+					},
+				},
+				"required":             []string{"message"},
+				"additionalProperties": false,
+			}),
+		})
 	}
 
 	// Remote MCP tools (discoverable at runtime).
