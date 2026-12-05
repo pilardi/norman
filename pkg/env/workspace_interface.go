@@ -19,8 +19,8 @@ import (
 //     through this interface to ensure proper encapsulation.
 type Workspace interface {
 	// Session management
-	// GetOrCreateSession returns an existing session for the workspace, or creates/recovers one if needed.
-	GetOrCreateSession(ctx context.Context, workspace string, sessionId string) (*Session, error)
+	// LoadSession returns an existing session for the workspace.
+	LoadSession(ctx context.Context, workspaceId string, sessionId string) (*Session, error)
 
 	// GetSession retrieves an existing session by ID. Returns NotFound error if non-existent.
 	GetSession(ctx context.Context, sessionId string) (*Session, error)

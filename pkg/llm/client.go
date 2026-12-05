@@ -71,19 +71,6 @@ func NewClientWithProvider(provCfg *config.ProviderConfig) *Client {
 	}
 }
 
-// NewClientWithConfig creates a client from a specific workspace config.
-func NewClientWithConfig(cfg *config.WorkspaceConfig) *Client {
-	return &Client{
-		Model:       cfg.Model,
-		Temperature: cfg.Temperature,
-		MaxTokens:   cfg.MaxTokens,
-		HTTPClient: &http.Client{
-			Timeout: 120 * time.Second,
-		},
-		Timeout: 120 * time.Second,
-	}
-}
-
 // Complete sends a chat completion request and returns the full response.
 func (c *Client) Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	if c.HTTPClient == nil {
@@ -237,6 +224,12 @@ func buildRequestBody(req CompletionRequest) map[string]interface{} {
 
 	if len(req.Tools) > 0 {
 		body["tools"] = toolsToJSON(req.Tools)
+		// Enforce tool calling: require the model to use a tool when tools are provided
+		if req.ToolChoice == "" {
+			body["tool_choice"] = "required"
+		} else {
+			body["tool_choice"] = req.ToolChoice
+		}
 	}
 
 	return body

@@ -713,6 +713,23 @@ Tags can be set with --tags "tag1,tag2" or repeated: --tags tag1 --tags tag2.`,
 						},
 					},
 					{
+						Name:  "show",
+						Usage: "Show workspace details",
+						Description: `Shows details of a workspace including ID, status, purpose, scope, tags, and timestamps.
+
+Usage: norman workspaces show <name>
+
+Examples:
+  norman workspaces show my-project`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleWorkspaceShow(ctx, cmd.Args().Slice())
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
 						Name:  "update",
 						Usage: "Update a workspace's purpose or tags",
 						Description: `Partially updates a workspace. Only provided fields are changed;

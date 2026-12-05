@@ -37,15 +37,14 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.
-	// If no default_provider is set and no CLI flag selects one, fall back to the first
-	// configured provider (from embedded defaults) with a warning rather than failing.
+	// If no provider is configured, create an empty adapter that will fail any LLM call.
+	// We don't want shortcuts or fallbacks to a default client; the server must simply
+	// fail if the provider is not defined, but the server itself should be able to start
+	// so configuration can be performed.
 	llmClient, providerName, err := llm.NewProviderFromConfig(cfg.System, selectedProvider)
 	if err != nil {
-		log.Printf("warning: %v; falling back to default OpenAI-compatible client", err)
-		llmClient = llm.NewClientAdapter(llm.NewClient(cfg.System))
-	} else if llmClient == nil {
-		// No providers configured at all; fall back to a default OpenAI-compatible client.
-		llmClient = llm.NewClientAdapter(llm.NewClient(cfg.System))
+		log.Printf("warning: %v; using empty LLM adapter that will fail any LLM call", err)
+		llmClient = llm.NewClientAdapter(llm.NewNoProviderLLM())
 	}
 
 	// Initialize memory store — path derived from environment, not hardcoded.
@@ -203,11 +202,10 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 		for _, wsMap := range loaded {
 			if name, ok := wsMap["name"].(string); ok {
 				ws := &protocol.Workspace{
-					Id:        nil,
-					Name:      strPtr(name),
-					Path:      strPtr(wsMap["path"].(string)),
-					Status:    (*protocol.WorkspaceStatus)(strPtr(wsMap["status"].(string))),
-					CreatedAt: nil,
+					Id:     nil,
+					Name:   strPtr(name),
+					Path:   strPtr(wsMap["path"].(string)),
+					Status: (*protocol.WorkspaceStatus)(strPtr(wsMap["status"].(string))),
 				}
 				if idStr, ok := wsMap["id"].(string); ok {
 					id, err := uuid.Parse(idStr)
@@ -235,6 +233,16 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 						}
 					}
 					ws.Tags = &strSlice
+				}
+				if createdAtStr, ok := wsMap["created_at"].(string); ok {
+					if createdAt, err := time.Parse(time.RFC3339, createdAtStr); err == nil {
+						ws.CreatedAt = &createdAt
+					}
+				}
+				if updatedAtStr, ok := wsMap["updated_at"].(string); ok {
+					if updatedAt, err := time.Parse(time.RFC3339, updatedAtStr); err == nil {
+						ws.UpdatedAt = &updatedAt
+					}
 				}
 				srv.workspaces[name] = ws
 			}

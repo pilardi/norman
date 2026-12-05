@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/norman/norman/pkg/client"
 	"github.com/norman/norman/pkg/protocol"
@@ -274,5 +276,78 @@ func handleWorkspacePurge(ctx context.Context, args []string, confirm bool) erro
 	}
 
 	fmt.Printf("Workspace '%s' purged successfully\n", name)
+	return nil
+}
+
+// handleWorkspaceShow shows details of a workspace.
+func handleWorkspaceShow(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: norman workspaces show <name>")
+	}
+
+	name := args[0]
+
+	c, err := protocol.NewClientWithResponses(client.ServerURL())
+	if err != nil {
+		return fmt.Errorf("failed to create client: %v", err)
+	}
+
+	rsp, err := c.GetWorkspaceWithResponse(ctx, name)
+	if err != nil {
+		return fmt.Errorf("error fetching workspace '%s': %v", name, err)
+	}
+
+	if rsp.StatusCode() != 200 {
+		body := "no body"
+		if len(rsp.Body) > 0 {
+			body = string(rsp.Body)
+		}
+		return fmt.Errorf("server error (%d): %s", rsp.StatusCode(), body)
+	}
+
+	ws := rsp.JSON200
+	if ws == nil {
+		return fmt.Errorf("no workspace data returned")
+	}
+
+	fmt.Printf("Workspace: %s\n", client.StrVal(ws.Name))
+
+	var idStr string
+	if ws.Id != nil {
+		idStr = ws.Id.String()
+	}
+	fmt.Printf("  ID:      %s\n", idStr)
+	fmt.Printf("  Path:    %s\n", client.StrVal(ws.Path))
+
+	status := "unknown"
+	if ws.Status != nil {
+		status = string(*ws.Status)
+	}
+	fmt.Printf("  Status:  %s\n", status)
+
+	if ws.Purpose != nil {
+		fmt.Printf("  Purpose: %s\n", *ws.Purpose)
+	}
+
+	if ws.Scope != nil && len(*ws.Scope) > 0 {
+		fmt.Printf("  Scope:   %s\n", strings.Join(*ws.Scope, ", "))
+	}
+
+	if ws.Tags != nil && len(*ws.Tags) > 0 {
+		fmt.Printf("  Tags:    %s\n", strings.Join(*ws.Tags, ", "))
+	}
+
+	if ws.CreatedAt != nil {
+		fmt.Printf("  Created: %s\n", ws.CreatedAt.Format(time.RFC3339))
+	}
+
+	if ws.UpdatedAt != nil {
+		fmt.Printf("  Updated: %s\n", ws.UpdatedAt.Format(time.RFC3339))
+	}
+
+	if ws.LastUsed != nil {
+		fmt.Printf("  Last used: %s\n", ws.LastUsed.Format(time.RFC3339))
+	}
+
 	return nil
 }

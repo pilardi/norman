@@ -314,7 +314,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	messages, _, _ := l.buildMessages(task)
 
 	// Ensure the session is in the WorkspaceManager's session map.
-	_, err := l.Ws.GetOrCreateSession(ctx, task.Workspace, task.SessionId)
+	_, err := l.Ws.LoadSession(ctx, task.Workspace, task.SessionId)
 	if err != nil {
 		task.Status = protocol.TaskStatusFailed
 		task.Error = fmt.Sprintf("ensure session for execute task: %v", err)
@@ -380,7 +380,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				return task.Output, nil
 			}
 			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
-			resp, err := l.notifier.AskUserBlocking(askMsg)
+			resp, err := l.notifier.AskUserBlockingForSession(task.SessionId, askMsg)
 			if err != nil {
 				log.Printf("agent: failed to ask user for continue/abort: %v", err)
 				// Fallback to abort

@@ -51,9 +51,6 @@ func (s *server) CreateWorkspace(c echo.Context) error {
 		})
 	}
 
-	storePath := s.store.Base()
-	wsPath := filepath.Join(storePath, req.Name)
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -70,12 +67,16 @@ func (s *server) CreateWorkspace(c echo.Context) error {
 
 	// Create the OpenShell sandbox via WorkspaceManager (injects context.json).
 	// Server URL is read from NORMAN_SERVER_URL env var inside the sandbox.
-	sb, err := s.workspaceManager.CreateWorkspace(c.Request().Context(), req.Name, "")
+	// Use the workspace ID instead of the request name for sandbox creation.
+	sb, err := s.workspaceManager.CreateWorkspace(c.Request().Context(), id.String(), "")
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("failed to create sandbox for workspace %s: %v", req.Name, err),
 		})
 	}
+
+	storePath := s.store.Base()
+	wsPath := filepath.Join(storePath, "workspaces", id.String()+".json")
 
 	ws := &protocol.Workspace{
 		Id:        &id,
@@ -114,7 +115,7 @@ func (s *server) CreateWorkspace(c echo.Context) error {
 	if req.Tags != nil {
 		def.Tags = *req.Tags
 	}
-	s.workspaceManager.SetDefinition(req.Name, def)
+	s.workspaceManager.SetDefinition(id.String(), def)
 
 	wsMap := map[string]interface{}{
 		"id":         id.String(),
@@ -132,8 +133,8 @@ func (s *server) CreateWorkspace(c echo.Context) error {
 	if req.Tags != nil {
 		wsMap["tags"] = *req.Tags
 	}
-	if err := s.store.SaveWorkspace(req.Name, wsMap); err != nil {
-		log.Printf("server: failed to persist workspace %s: %v", req.Name, err)
+	if err := s.store.SaveWorkspace(id.String(), wsMap); err != nil {
+		log.Printf("server: failed to persist workspace %s: %v", id.String(), err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -176,8 +177,10 @@ func (s *server) UpdateWorkspace(c echo.Context, name string) error {
 		"name":       *ws.Name,
 		"path":       *ws.Path,
 		"status":     string(*ws.Status),
-		"created_at": ws.CreatedAt.Format(time.RFC3339),
 		"updated_at": now.Format(time.RFC3339),
+	}
+	if ws.CreatedAt != nil {
+		wsMap["created_at"] = ws.CreatedAt.Format(time.RFC3339)
 	}
 	if ws.Purpose != nil {
 		wsMap["purpose"] = *ws.Purpose

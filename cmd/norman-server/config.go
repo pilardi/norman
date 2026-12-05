@@ -144,6 +144,10 @@ func mergeUpdatesIntoSystem(cfg *config.SystemConfig, updates map[string]interfa
 			}
 		case "default_provider":
 			if s, ok := v.(string); ok {
+				// Verify the provider actually exists in the configuration
+				if _, err := cfg.ResolveProvider(s); err != nil {
+					return err
+				}
 				cfg.DefaultProvider = s
 			} else {
 				return fmt.Errorf("default_provider must be a string")

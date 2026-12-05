@@ -1,0 +1,21 @@
+# Our Principles
+
+- prefer libraries over code for things that are more or less standard, we don't want to re-implement the wheel every time.
+- don't take shortcuts to solve problems, we don't introduce alternative flows when it is not needed nor requested.
+- write modular software, no monoligic files, the software has to be highly cohesive and loosely coupled.
+- don't use multiple names for the same concept unless is strictly necessary, specially within the same file.
+- don't silently ignore errors just to fix a problem, errors must are logged.
+- don't commit in the main or master branches without a PR unless you are explicetely told to do so.
+- less is more, we won't introduce extra complexity where it is not needed, simplicity is paramount.
+- nothing you change is considered done until you can actually verify you didn't break it
+- a problem is not solved if you hadn't verified it
+- No hacky solutions
+- don't hardcode paths or addresses in the code that only make sense in the local enviroment
+- do not hardcode anything just to make something work, that is a terrible hacky solution
+- under no circumstances you are allowed to change files outside the context of the project you are working on
+- do not make assumptions that are not derived from facts about the project or specifically stated by the user
+- the specs are the source of truth, the only reason to change a spec we own is due to functional requirements.
+- specs are not to be changed unless there's a functional gap or a problem in its definition.
+- we don't write volierplate code for things that should be solved with tooling or standard libraries.
+- we don't create the same code multiple times in multiple places, code is arranged in a functional way.
+- we don't accomodate the application code to the tests, the tests needs to adapt to the code not the other way around

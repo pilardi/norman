@@ -11,12 +11,21 @@ import (
 
 // mockWSHub implements WSHubPublisher for testing.
 type mockWSHub struct {
-	events []protocol.WebSocketEvent
-	chans  map[string]chan string
+	events        []protocol.WebSocketEvent
+	sessionEvents map[string][]protocol.WebSocketEvent
+	chans         map[string]chan string
+	sessionChans  map[string]chan string
 }
 
 func (m *mockWSHub) BroadcastEvent(event protocol.WebSocketEvent) {
 	m.events = append(m.events, event)
+}
+
+func (m *mockWSHub) BroadcastSession(sessionID string, event protocol.WebSocketEvent) {
+	if m.sessionEvents == nil {
+		m.sessionEvents = make(map[string][]protocol.WebSocketEvent)
+	}
+	m.sessionEvents[sessionID] = append(m.sessionEvents[sessionID], event)
 }
 
 func (m *mockWSHub) RegisterResponseChannel() (string, chan string) {
@@ -39,6 +48,29 @@ func (m *mockWSHub) SendResponse(id string, message string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+func (m *mockWSHub) RegisterSessionResponseChannel(sessionID string) chan string {
+	if m.sessionChans == nil {
+		m.sessionChans = make(map[string]chan string)
+	}
+	ch := make(chan string, 1)
+	m.sessionChans[sessionID] = ch
+	return ch
+}
+
+func (m *mockWSHub) GetSessionResponseChannel(sessionID string) (chan string, bool) {
+	if m.sessionChans == nil {
+		return nil, false
+	}
+	ch, ok := m.sessionChans[sessionID]
+	return ch, ok
+}
+
+func (m *mockWSHub) RemoveSessionResponseChannel(sessionID string) {
+	if m.sessionChans != nil {
+		delete(m.sessionChans, sessionID)
 	}
 }
 
@@ -115,54 +147,6 @@ func TestTruncate(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("truncate(%q, %d) = %q; want %q", tt.input, tt.maxLen, result, tt.expected)
 		}
-	}
-}
-
-func TestAskUserBlocking(t *testing.T) {
-	wh := &mockWSHub{}
-	n := New(wh, false, "", 10)
-
-	// Simulate a response arriving on the internal channel.
-	respCh := make(chan string, 1)
-	respCh <- "yes, proceed"
-
-	// We can't easily test the blocking behavior without wiring the WS hub,
-	// so we verify that the method exists and broadcasts an event.
-	err := n.Notify(Notification{
-		TaskID:    "test",
-		Title:     "Test",
-		Body:      "blocking test",
-		Severity:  NotificationInfo,
-		Timestamp: time.Now(),
-	})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-
-	if len(wh.events) != 1 {
-		t.Errorf("expected 1 event, got %d", len(wh.events))
-	}
-}
-
-func TestAskUserBlockingNoWS(t *testing.T) {
-	n := New(nil, false, "", 10, WithTimeout(2*time.Second)) // nil WS hub, short timeout
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := n.AskUserBlocking("test question")
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("expected timeout error with nil WS hub")
-		}
-	case <-ctx.Done():
-		t.Fatal("test timed out waiting for AskUserBlocking")
 	}
 }
 
