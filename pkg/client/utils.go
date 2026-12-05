@@ -41,6 +41,9 @@ func ServerURL() string {
 	if host == "" {
 		host = def.System.Host
 	}
+	if host == "0.0.0.0" {
+		host = "127.0.0.1"
+	}
 	if port == 0 {
 		port = def.System.ServerPort
 	}

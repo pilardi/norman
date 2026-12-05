@@ -177,8 +177,10 @@ func (s *server) UpdateWorkspace(c echo.Context, name string) error {
 		"name":       *ws.Name,
 		"path":       *ws.Path,
 		"status":     string(*ws.Status),
-		"created_at": ws.CreatedAt.Format(time.RFC3339),
 		"updated_at": now.Format(time.RFC3339),
+	}
+	if ws.CreatedAt != nil {
+		wsMap["created_at"] = ws.CreatedAt.Format(time.RFC3339)
 	}
 	if ws.Purpose != nil {
 		wsMap["purpose"] = *ws.Purpose

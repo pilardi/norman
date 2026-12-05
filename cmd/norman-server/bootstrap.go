@@ -202,11 +202,10 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 		for _, wsMap := range loaded {
 			if name, ok := wsMap["name"].(string); ok {
 				ws := &protocol.Workspace{
-					Id:        nil,
-					Name:      strPtr(name),
-					Path:      strPtr(wsMap["path"].(string)),
-					Status:    (*protocol.WorkspaceStatus)(strPtr(wsMap["status"].(string))),
-					CreatedAt: nil,
+					Id:     nil,
+					Name:   strPtr(name),
+					Path:   strPtr(wsMap["path"].(string)),
+					Status: (*protocol.WorkspaceStatus)(strPtr(wsMap["status"].(string))),
 				}
 				if idStr, ok := wsMap["id"].(string); ok {
 					id, err := uuid.Parse(idStr)
@@ -234,6 +233,16 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 						}
 					}
 					ws.Tags = &strSlice
+				}
+				if createdAtStr, ok := wsMap["created_at"].(string); ok {
+					if createdAt, err := time.Parse(time.RFC3339, createdAtStr); err == nil {
+						ws.CreatedAt = &createdAt
+					}
+				}
+				if updatedAtStr, ok := wsMap["updated_at"].(string); ok {
+					if updatedAt, err := time.Parse(time.RFC3339, updatedAtStr); err == nil {
+						ws.UpdatedAt = &updatedAt
+					}
 				}
 				srv.workspaces[name] = ws
 			}
