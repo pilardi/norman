@@ -277,7 +277,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 	}
 
 	// Ensure the session is in the WorkspaceManager's session map.
-	_, err := l.Ws.GetOrCreateSession(ctx, workspaceID, sessionID)
+	_, err := l.Ws.LoadSession(ctx, workspaceID, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("ensure session for send message: %w", err)
 	}

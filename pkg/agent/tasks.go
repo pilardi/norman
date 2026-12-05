@@ -314,7 +314,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	messages, _, _ := l.buildMessages(task)
 
 	// Ensure the session is in the WorkspaceManager's session map.
-	_, err := l.Ws.GetOrCreateSession(ctx, task.Workspace, task.SessionId)
+	_, err := l.Ws.LoadSession(ctx, task.Workspace, task.SessionId)
 	if err != nil {
 		task.Status = protocol.TaskStatusFailed
 		task.Error = fmt.Sprintf("ensure session for execute task: %v", err)

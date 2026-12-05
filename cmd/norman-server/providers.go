@@ -446,7 +446,7 @@ func (s *server) VerifyProviderConfig(c echo.Context) error {
 		Name:     cfg.Name,
 		Type:     string(cfg.Type),
 		Endpoint: cfg.Endpoint,
-		Model:    "",
+		Model:    *cfg.Model,
 		ApiKey:   apiKeyVal,
 		Temperature: func() float64 {
 			v := 0.7

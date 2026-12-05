@@ -155,15 +155,15 @@ func (m *WorkspaceManager) CreateWorkspace(ctx context.Context, workspace string
 	return sb.Name, nil
 }
 
-// GetOrCreateSession returns an existing session for the workspace, or creates one if needed.
-func (m *WorkspaceManager) GetOrCreateSession(ctx context.Context, workspace string, sessionId string) (*Session, error) {
+// LoadSession returns an existing session for the workspace.
+func (m *WorkspaceManager) LoadSession(ctx context.Context, workspaceId string, sessionId string) (*Session, error) {
 	// Check cache first — sessions are always created with a valid sessionId.
 	if session, ok := m.sessions[sessionId]; ok {
 		return session, nil
 	}
 
 	// Try to recover a crashed sandbox
-	session, err := m.recoverOrCreate(ctx, workspace, sessionId)
+	session, err := m.refreshWorkspace(ctx, workspaceId, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -172,8 +172,9 @@ func (m *WorkspaceManager) GetOrCreateSession(ctx context.Context, workspace str
 	return session, nil
 }
 
-// recoverOrCreate attempts to find an existing sandbox by name, or creates a new one.
-func (m *WorkspaceManager) recoverOrCreate(ctx context.Context, workspace string, sessionId string) (*Session, error) {
+// refreshWorkspace attempts to find an existing sandbox by name.
+// If the sandbox doesn't exist or cannot be recovered, it fails.
+func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace string, sessionId string) (*Session, error) {
 	var session *Session
 
 	// Use the actual SDK-assigned sandbox name (falls back to computed convention).
@@ -184,51 +185,36 @@ func (m *WorkspaceManager) recoverOrCreate(ctx context.Context, workspace string
 
 	// Try to get existing sandbox by name (may be crashed/stopped).
 	sb, err := m.client.GetSandbox(ctx, defaultProvider, sandboxName)
-	if err == nil && sb != nil {
-		log.Printf("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
-		session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
-
-		// Attempt recovery with retries
-		for attempt := 0; attempt < maxRetries; attempt++ {
-			waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			_, err = m.client.WaitReadyWithTimeout(waitCtx, defaultProvider, sb.Name, 30*time.Second)
-			cancel()
-
-			if err == nil {
-				log.Printf("[env] Recovered sandbox '%s' (attempt %d)", sandboxName, attempt+1)
-				return session, nil
-			}
-
-			backoff := time.Duration(attempt) * baseBackoff
-			if backoff > maxBackoff {
-				backoff = maxBackoff
-			}
-			log.Printf("[env] WaitReady failed for '%s' (attempt %d/%d), retrying in %v: %v",
-				sandboxName, attempt+1, maxRetries, backoff, err)
-
-			time.Sleep(backoff)
-		}
-
-		// All retries exhausted — create a new sandbox
-		log.Printf("[env] All recovery attempts failed for '%s', creating new sandbox", sandboxName)
-		sandboxNameCreated, err := m.CreateWorkspace(ctx, workspace, sessionId)
-		if err != nil {
-			return nil, err
-		}
-		session = NewSession(m.client, defaultProvider, sandboxNameCreated, workspace, sessionId)
-		m.sessions[sessionId] = session
-		return session, nil
+	if err != nil || sb == nil {
+		return nil, fmt.Errorf("workspace '%s' does not exist (sandbox '%s') - cannot recover", workspace, sandboxName)
 	}
 
-	// No existing sandbox found — create a new one.
-	log.Printf("[env] No existing sandbox for '%s' (session %s), creating new one", sandboxName, sessionId[:8])
-	sandboxNameCreated, err := m.CreateWorkspace(ctx, workspace, sessionId)
-	if err != nil {
-		return nil, err
+	log.Printf("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
+	session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
+
+	// Attempt recovery with retries
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_, err = m.client.WaitReadyWithTimeout(waitCtx, defaultProvider, sb.Name, 30*time.Second)
+		cancel()
+
+		if err == nil {
+			log.Printf("[env] Recovered sandbox '%s' (attempt %d)", sandboxName, attempt+1)
+			return session, nil
+		}
+
+		backoff := time.Duration(attempt) * baseBackoff
+		if backoff > maxBackoff {
+			backoff = maxBackoff
+		}
+		log.Printf("[env] WaitReady failed for '%s' (attempt %d/%d), retrying in %v: %v",
+			sandboxName, attempt+1, maxRetries, backoff, err)
+
+		time.Sleep(backoff)
 	}
-	session = NewSession(m.client, defaultProvider, sandboxNameCreated, workspace, sessionId)
-	m.sessions[sessionId] = session
-	return session, nil
+
+	// All retries exhausted — fail
+	return nil, fmt.Errorf("all recovery attempts failed for sandbox '%s'", sandboxName)
 }
 
 // CloseAll shuts down all active sessions.

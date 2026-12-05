@@ -944,7 +944,7 @@ func (f *FakeOpenShellClient) GetSession(ctx context.Context, sessionId string) 
 	return &env.Session{}, nil
 }
 
-func (f *FakeOpenShellClient) GetOrCreateSession(ctx context.Context, workspace string, sessionId string) (*env.Session, error) {
+func (f *FakeOpenShellClient) LoadSession(ctx context.Context, workspace string, sessionId string) (*env.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.sandboxes[sessionId]; !ok {
