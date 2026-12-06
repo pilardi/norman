@@ -94,6 +94,8 @@ func handleConfigSet(ctx context.Context, args []string) error {
 		update["max_active_sessions"] = float64(t)
 	case "session_idle_timeout":
 		update["session_idle_timeout"] = val
+	case "client_timeout":
+		update["client_timeout"] = val
 	case "temperature":
 		t, err := strconv.ParseFloat(val, 64)
 		if err != nil {
@@ -142,6 +144,7 @@ func printConfig(ctx context.Context, _ *cli.Command, asJSON bool) error {
 			"max_turns":             client.DerefInt(cfg.MaxTurns),
 			"max_tasks_per_session": client.DerefInt(cfg.MaxTasksPerSession),
 			"session_idle_timeout":  client.StrPtrVal(cfg.SessionIdleTimeout),
+			"client_timeout":        client.StrPtrVal(cfg.ClientTimeout),
 		}
 		if len(llmProviders) > 0 {
 			providers := make([]map[string]interface{}, len(llmProviders))
@@ -171,6 +174,9 @@ func printConfig(ctx context.Context, _ *cli.Command, asJSON bool) error {
 	}
 	if cfg.SessionIdleTimeout != nil {
 		fmt.Printf("  session_idle_timeout: %s\n", *cfg.SessionIdleTimeout)
+	}
+	if cfg.ClientTimeout != nil {
+		fmt.Printf("  client_timeout:       %s\n", *cfg.ClientTimeout)
 	}
 	if cfg.Skills != nil {
 		fmt.Printf("  max_active_skills:  %d\n", client.DerefInt(cfg.Skills.MaxActive))
@@ -293,6 +299,11 @@ func getConfig(ctx context.Context) (*protocol.SystemConfig, []providerEntry, st
 	if v, ok := result.System["session_idle_timeout"]; ok && v != nil {
 		if s, ok := v.(string); ok {
 			cfg.SessionIdleTimeout = &s
+		}
+	}
+	if v, ok := result.System["client_timeout"]; ok && v != nil {
+		if s, ok := v.(string); ok {
+			cfg.ClientTimeout = &s
 		}
 	}
 	if v, ok := result.System["Temperature"]; ok && v != nil {

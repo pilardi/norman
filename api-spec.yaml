@@ -1882,6 +1882,9 @@ components:
         session_idle_timeout:
           type: string
           description: Duration after which an idle session is auto-closed (e.g., "30m")
+        client_timeout:
+          type: string
+          description: Client timeout for LLM HTTP requests (e.g., "120s")
         openshell:
           $ref: "#/components/schemas/OpenShellConfig"
 
