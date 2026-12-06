@@ -46,7 +46,7 @@ type TaskEntry struct {
 
 // MarkRunning transitions the task state to running. Returns true if transition succeeded.
 func (e *TaskEntry) MarkRunning() bool {
-	if e.State == TaskScheduled || e.State == TaskCompleted || e.State == TaskFailed {
+	if e.State == TaskScheduled {
 		e.State = TaskRunning
 		return true
 	}
