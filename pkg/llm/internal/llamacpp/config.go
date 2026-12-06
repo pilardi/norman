@@ -22,6 +22,9 @@ type Config struct {
 	Temperature   float64  `yaml:"temperature"`
 	MaxTokens     int      `yaml:"max_tokens"`
 	StopSequences []string `yaml:"stop_sequences"`
+
+	// Client timeout for HTTP requests.
+	ClientTimeout string `yaml:"client_timeout"`
 }
 
 // DefaultConfig returns a Config with sensible defaults for local llama.cpp servers.

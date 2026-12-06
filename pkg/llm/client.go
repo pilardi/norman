@@ -35,15 +35,16 @@ type Client struct {
 // NewClient creates a client configured from the system config.
 // Deprecated: use NewClientWithProvider for provider-specific configuration.
 func NewClient(cfg *config.SystemConfig) *Client {
+	timeout, _ := time.ParseDuration(cfg.ClientTimeout)
 	return &Client{
 		BaseURL:     cfg.OpenShell.Address, // resolved gateway; for MVP, this is the endpoint base
 		Model:       "",                    // empty = no default model (use provider config instead)
 		Temperature: 0,                     // zero = use provider default
 		MaxTokens:   0,                     // zero = use provider default
 		HTTPClient: &http.Client{
-			Timeout: 120 * time.Second,
+			Timeout: timeout,
 		},
-		Timeout: 120 * time.Second,
+		Timeout: timeout,
 	}
 }
 
@@ -56,6 +57,7 @@ func NewClientWithProvider(provCfg *config.ProviderConfig) *Client {
 	default: // openai and others
 		path = "/v1/chat/completions"
 	}
+	timeout, _ := time.ParseDuration(provCfg.ClientTimeout)
 	return &Client{
 		BaseURL:      provCfg.Endpoint,
 		Model:        provCfg.Model,
@@ -65,9 +67,9 @@ func NewClientWithProvider(provCfg *config.ProviderConfig) *Client {
 		ProviderName: provCfg.Name,
 		path:         path,
 		HTTPClient: &http.Client{
-			Timeout: 120 * time.Second,
+			Timeout: timeout,
 		},
-		Timeout: 120 * time.Second,
+		Timeout: timeout,
 	}
 }
 
