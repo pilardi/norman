@@ -191,7 +191,7 @@ func (n *Notifier) AskUser(question string, taskID string, respCh chan string) (
 		TaskID:    taskID,
 		Title:     "Question for you",
 		Body:      question,
-		Severity:  "info",
+		Severity:  NotificationInfo,
 		Timestamp: time.Now(),
 	}
 
@@ -261,7 +261,7 @@ func (n *Notifier) Push(title string, body string) error {
 	notification := Notification{
 		Title:     title,
 		Body:      body,
-		Severity:  "info",
+		Severity:  NotificationInfo,
 		Timestamp: time.Now(),
 	}
 
