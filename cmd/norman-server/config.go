@@ -197,6 +197,19 @@ func mergeUpdatesIntoSystem(cfg *config.SystemConfig, updates map[string]interfa
 			} else {
 				return fmt.Errorf("session_idle_timeout must be a string")
 			}
+		case "client_timeout":
+			if s, ok := v.(string); ok {
+				dur, err := time.ParseDuration(s)
+				if err != nil {
+					return fmt.Errorf("client_timeout must be a valid duration (e.g., '120s'), got: %s", s)
+				}
+				if dur <= 0 {
+					return fmt.Errorf("client_timeout must be greater than 0")
+				}
+				cfg.ClientTimeout = s
+			} else {
+				return fmt.Errorf("client_timeout must be a string")
+			}
 		default:
 			// Handle provider dot-path keys (e.g., "providers.0.name", "providers.1.temperature")
 			if strings.HasPrefix(k, "providers.") {

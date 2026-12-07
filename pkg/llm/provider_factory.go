@@ -32,6 +32,7 @@ func NewProviderFromConfig(sysCfg *config.SystemConfig, selectedProvider string)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve provider %q: %w", providerName, err)
 	}
+	provCfg.ClientTimeout = sysCfg.ClientTimeout
 
 	client, err := newProvider(providerName, provCfg, config.DefaultWorkspaceConfig())
 	return client, providerName, err
@@ -44,6 +45,7 @@ func GetProviderByName(sysCfg *config.SystemConfig, name string) (*ClientAdapter
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve provider %q: %w", name, err)
 	}
+	provCfg.ClientTimeout = sysCfg.ClientTimeout
 	return newProvider(name, provCfg, config.DefaultWorkspaceConfig())
 }
 
@@ -78,6 +80,7 @@ func newLlamaCPPProvider(name string, provCfg *config.ProviderConfig, wsCfg *con
 	// Build type-specific config from Extra map.
 	llmCfg := llamacpp.DefaultConfig()
 	llmCfg.BaseURL = provCfg.Endpoint
+	llmCfg.ClientTimeout = provCfg.ClientTimeout
 	if v, ok := provCfg.Extra["cache_size"].(float64); ok {
 		llmCfg.CacheSize = int(v)
 	}

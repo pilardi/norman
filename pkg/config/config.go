@@ -54,6 +54,10 @@ type SystemConfig struct {
 	// SessionIdleTimeout is the duration after which an idle session is auto-closed.
 	// Default is "30m" (30 minutes) if unset.
 	SessionIdleTimeout string `yaml:"session_idle_timeout,omitempty" json:"session_idle_timeout,omitempty"`
+
+	// ClientTimeout is the timeout for LLM client HTTP requests.
+	// Default is "120s" (120 seconds) if unset.
+	ClientTimeout string `yaml:"client_timeout,omitempty" json:"client_timeout,omitempty"`
 }
 
 // ProviderConfig describes a named LLM/embedder provider endpoint.
@@ -66,6 +70,7 @@ type ProviderConfig struct {
 	MaxTokens         int            `yaml:"max_tokens"`         // provider default max tokens
 	ApiKey            string         `yaml:"api_key"`            // provider API key (e.g. OpenAI key)
 	EmbeddingEndpoint string         `yaml:"embedding_endpoint"` // embedding route: "/embeddings" or "/api/v1/embeddings"
+	ClientTimeout     string         `yaml:"client_timeout"`     // client HTTP request timeout
 	Extra             map[string]any `yaml:",inline"`            // type-specific fields (cache_size, etc.)
 }
 

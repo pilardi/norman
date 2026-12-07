@@ -96,13 +96,14 @@ type Provider struct {
 // optional llama.cpp-specific settings. The name is required — a provider
 // cannot exist without one.
 func NewProvider(name string, cfg *config.WorkspaceConfig, llmCfg *Config, opts ...Option) *Provider {
+	timeout, _ := time.ParseDuration(llmCfg.ClientTimeout)
 	p := &Provider{
 		BaseURL:      llmCfg.BaseURL,
 		Model:        cfg.Model,
 		Temperature:  cfg.Temperature,
 		MaxTokens:    cfg.MaxTokens,
-		HTTPClient:   &http.Client{Timeout: 120 * time.Second},
-		Timeout:      120 * time.Second,
+		HTTPClient:   &http.Client{Timeout: timeout},
+		Timeout:      timeout,
 		CacheEnabled: llmCfg.CacheEnabled,
 		CacheSize:    llmCfg.CacheSize,
 		CacheType:    llmCfg.CacheType,

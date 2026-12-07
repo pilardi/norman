@@ -388,6 +388,7 @@ func (s *server) VerifyProvider(c echo.Context, name string) error {
 
 	// Step 2: Quick completion test (only if model list succeeded).
 	if result.ModelListStatus != nil && *result.ModelListStatus == "success" && prov.Model != "" {
+		prov.ClientTimeout = s.cfg.System.ClientTimeout
 		comp, compErr := quickCompletion(prov)
 		if compErr != nil {
 			cst := protocol.VerifyResultCompletionStatus("failure")
@@ -487,6 +488,7 @@ func (s *server) VerifyProviderConfig(c echo.Context) error {
 	// Step 2: Quick completion test (only if model list succeeded and a model is specified).
 	if result.ModelListStatus != nil && *result.ModelListStatus == "success" && cfg.Model != nil {
 		tmpProv.Model = *cfg.Model
+		tmpProv.ClientTimeout = "120s"
 		comp, compErr := quickCompletion(tmpProv)
 		if compErr != nil {
 			cst := protocol.VerifyResultCompletionStatus("failure")

@@ -1212,6 +1212,9 @@ type StopRequest struct {
 
 // SystemConfig Full system configuration including server, skills, notifications, and OpenShell settings
 type SystemConfig struct {
+	// ClientTimeout Client timeout for LLM HTTP requests (e.g., "120s")
+	ClientTimeout *string `json:"client_timeout,omitempty"`
+
 	// DefaultModel Default LLM model name
 	DefaultModel *string `json:"default_model,omitempty"`
 

@@ -11,6 +11,7 @@ system:
   max_active_sessions: 3
   max_tasks_per_session: 10
   session_idle_timeout: "30m"
+  client_timeout: "120s"
   open_shell:
     address: ""
   skills:
