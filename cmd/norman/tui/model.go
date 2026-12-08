@@ -287,7 +287,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sendCancel = sendCancel
 			m.state = StateSendingMessage
 
-			go sendChatMessage(m, sendCtx, m.sessionID, input)
+			return m, sendChatMessageCmd(m, sendCtx, m.sessionID, input)
 
 		case "ctrl+l":
 			m.chatPanel.Clear()
