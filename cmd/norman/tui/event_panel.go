@@ -99,6 +99,13 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 	p.updateViewport()
 }
 
+// ClearEvents clears all accumulated events in the event panel.
+func (p *EventPanel) ClearEvents() {
+	p.events = []string{}
+	p.viewport.SetContent("")
+	p.viewport.GotoTop()
+}
+
 // updateViewport renders the accumulated events into the viewport.
 func (p *EventPanel) updateViewport() {
 	content := strings.Join(p.events, "\n")

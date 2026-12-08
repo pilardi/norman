@@ -153,6 +153,7 @@ func loadSessionHistory(model *Model, sessionID string) {
 
 	// Clear existing messages before loading history
 	model.chatPanel.Clear()
+	model.eventPanel.ClearEvents()
 
 	for _, t := range *turns {
 		role := ""
