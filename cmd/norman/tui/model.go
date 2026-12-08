@@ -101,7 +101,7 @@ func (m *Model) Init() tea.Cmd {
 		})
 	}
 
-	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
+	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m), wsMsgTickCmd())
 
 	// Focus the chat panel and start cursor blink animation on startup
 	cmds = append(cmds, m.chatPanel.Focus())
@@ -145,6 +145,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m.chatPanel.updateViewportHeight()
 
+		// Update event panel viewport width and height
+		eventWidth := m.chatPanel.width - chatWidth
+		// Subtract 2 for the border (left and right border characters)
+		eventContentWidth := eventWidth - 2
+		if eventContentWidth < 0 {
+			eventContentWidth = 0
+		}
+		m.eventPanel.viewport.Width = eventContentWidth
+
+		// Event panel viewport height: panel height - 1 for header
+		eventViewportHeight := m.chatPanel.height - 1
+		if eventViewportHeight < 0 {
+			eventViewportHeight = 0
+		}
+		m.eventPanel.viewport.Height = eventViewportHeight
+		m.eventPanel.width = eventWidth
+		m.eventPanel.height = m.chatPanel.height
+
 	case cursor.BlinkMsg:
 		// Textarea should also process cursor blinks.
 		var cmd tea.Cmd
@@ -158,6 +176,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
+
+	case wsMsgTickMsg:
+		// Drain ALL pending events from the channel before returning.
+		for {
+			select {
+			case msg, ok := <-m.wsMsg:
+				if !ok {
+					// Channel closed = connection dropped.
+					m.statusBar.SetConnection("✗ WebSocket disconnected")
+					return m, nil
+				}
+				m.handleWSMessage(msg)
+			default:
+				// No more messages, return the tick command to check again later
+				return m, wsMsgTickCmd()
+			}
+		}
 
 	case tea.KeyMsg:
 		// Phase 3: help overlay dismissal (always handled first)
@@ -419,7 +454,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.handleWSMessage(msg)
 			default:
-				return m, nil
+				// No more messages, return the tick command to check again later
+				return m, wsMsgTickCmd()
 			}
 		}
 	}

@@ -24,7 +24,7 @@ func NewEventPanel() EventPanel {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
 	viewportModel := viewport.New(30, 20)
-	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	viewportModel.Style = styles["border-default"]
 	return EventPanel{
 		width:    30,
 		height:   20,
@@ -36,6 +36,64 @@ func NewEventPanel() EventPanel {
 // AppendEvent adds an event line to the event panel.
 func (p *EventPanel) AppendEvent(eventType, message string) {
 	ts := time.Now().Format("15:04:05")
+
+	// Max line length for the full line (timestamp + eventType + message)
+	// viewport.Width is the content width of the viewport
+	maxLineLen := p.viewport.Width - 2
+	if maxLineLen < 30 {
+		maxLineLen = 30
+	}
+
+	// Check if the last event line is for the same event type
+	if len(p.events) > 0 {
+		lastLine := p.events[len(p.events)-1]
+
+		// Check if last line is for the same event type
+		// Last line format: "[HH:MM:SS] eventType: message" or "[HH:MM:SS] eventType: message... (continued)"
+		if strings.Contains(lastLine, "] "+eventType+": ") {
+			// Extract the message part from the last line
+			prefixIdx := strings.Index(lastLine, "] "+eventType+": ")
+			if prefixIdx != -1 {
+				prefixLen := prefixIdx + 2 + len(eventType) + 2 // "] " + eventType + ": "
+				currentMsg := lastLine[prefixLen:]
+
+				// Append the new message
+				newMsg := currentMsg + message
+
+				// Check if the new line exceeds maxLineLen
+				fullLineLen := prefixLen + len(newMsg)
+				if fullLineLen > maxLineLen && len(currentMsg) > 0 {
+					// Split newMsg into part1 and part2
+					// part1 should fit in maxLineLen - prefixLen
+					maxMsgLen := maxLineLen - prefixLen
+					if maxMsgLen <= 0 {
+						maxMsgLen = 20
+					}
+
+					if len(newMsg) > maxMsgLen {
+						part1 := newMsg[:maxMsgLen]
+						part2 := newMsg[maxMsgLen:]
+
+						// Update the last line with part1
+						p.events[len(p.events)-1] = lastLine[:prefixLen] + part1
+
+						// Add a new line with continuation
+						continuationLine := fmt.Sprintf("[%s] %s", ts, part2)
+						p.events = append(p.events, continuationLine)
+						p.updateViewport()
+						return
+					}
+				}
+
+				// Update the last line with the appended message
+				p.events[len(p.events)-1] = lastLine[:prefixLen] + newMsg
+				p.updateViewport()
+				return
+			}
+		}
+	}
+
+	// No matching last line or not a streaming chunk, add a new line
 	line := fmt.Sprintf("[%s] %s: %s", ts, eventType, message)
 	p.events = append(p.events, line)
 	p.updateViewport()
