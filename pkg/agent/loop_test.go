@@ -709,7 +709,7 @@ func TestSendMessageMultiTurnWithToolCall(t *testing.T) {
 		t.Fatalf("save session: %v", err)
 	}
 
-	resp, err := loop.SendMessage(context.Background(), "session-1", "List files in /tmp", "")
+	resp, err := loop.SendMessage(context.Background(), "session-1", "List files in /tmp", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("SendMessage failed: %v", err)
 	}
@@ -758,7 +758,7 @@ func TestSendMessageMultiTurnMaxTurnsReached(t *testing.T) {
 		t.Fatalf("save session: %v", err)
 	}
 
-	resp, err := loop.SendMessage(context.Background(), "session-1", "Keep calling tools", "")
+	resp, err := loop.SendMessage(context.Background(), "session-1", "Keep calling tools", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("SendMessage failed: %v", err)
 	}

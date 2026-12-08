@@ -290,11 +290,7 @@ func (s *server) GetSession(c echo.Context, id string) error {
 
 // SendMessage handles POST /api/sessions/{id}/messages — the chat-first interface.
 func (s *server) SendMessage(c echo.Context, id string) error {
-	var req struct {
-		Message     string `json:"message"`
-		AttachTools bool   `json:"attach_tools"`
-		Provider    string `json:"provider"`
-	}
+	var req protocol.SendMessageRequest
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 	}
@@ -305,8 +301,16 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 
 	ctx := c.Request().Context()
 
-	// Use SendMessage to pass the provider override into the task.
-	resp, err := s.loop.SendMessage(ctx, id, req.Message, req.Provider)
+	// Use SendMessage to pass the provider override and new control parameters into the task.
+	toolChoiceStr := ""
+	if req.ToolChoice != nil {
+		toolChoiceStr = string(*req.ToolChoice)
+	}
+	toolChoicePtr := &toolChoiceStr
+
+	resp, err := s.loop.SendMessage(ctx, id, req.Message, req.Provider,
+		toolChoicePtr, req.Tools, req.ExcludeTools, req.Skills, req.ExcludeSkills, req.Model, req.Temperature, req.MaxTokens,
+		req.StopSequences, req.PresencePenalty, req.FrequencyPenalty, req.MaxTurns)
 	if err != nil {
 		errMsg := err.Error()
 		// Check if the error is due to context cancellation (client closed request)

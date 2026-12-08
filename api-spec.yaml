@@ -1251,10 +1251,57 @@ components:
         message:
           type: string
           description: User message to send to the agent
-        attach_tools:
-          type: boolean
-          default: true
-          description: Whether to allow tool use in response
+        tool_choice:
+          type: string
+          enum: [none, auto, required]
+          default: auto
+          description: Tool choice control - none for no tools, auto for default LLM behavior, required to force tool use
+        tools:
+          type: array
+          items:
+            type: string
+          description: Explicit list of tool names to enable
+        exclude_tools:
+          type: array
+          items:
+            type: string
+          description: List of tool names to exclude from available tools
+        skills:
+          type: array
+          items:
+            type: string
+          description: Explicit list of skill names to activate
+        exclude_skills:
+          type: array
+          items:
+            type: string
+          description: List of skill names to exclude from activation
+        model:
+          type: string
+          description: Optional model name to override the workspace default
+        temperature:
+          type: number
+          format: double
+          description: Optional temperature to override the workspace default
+        max_tokens:
+          type: integer
+          description: Optional max tokens to override the workspace default
+        stop_sequences:
+          type: array
+          items:
+            type: string
+          description: Optional stop sequences to override the workspace default
+        presence_penalty:
+          type: number
+          format: float
+          description: Optional presence penalty to override the workspace default
+        frequency_penalty:
+          type: number
+          format: float
+          description: Optional frequency penalty to override the workspace default
+        max_turns:
+          type: integer
+          description: Optional max turns to override the workspace default
         provider:
           type: string
           description: Optional provider name to override the workspace default

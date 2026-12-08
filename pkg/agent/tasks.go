@@ -257,7 +257,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 		Step:    intPtr(1),
 	})
 
-	skillsToActivate := l.resolveSkills(task.Prompt)
+	skillsToActivate := l.resolveSkills(task.Prompt, nil, nil)
 	if l.activator != nil {
 		for _, name := range skillsToActivate {
 			_, err := l.activator.Activate(name, nil) // nil = local venv fallback
@@ -415,7 +415,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		})
 
 		// Build tools from active skills and pass to LLM.
-		tools := l.buildTools()
+		allTools := l.buildTools(nil, nil)
 
 		// Debug: log what's being sent to the LLM.
 		if l.debug {
@@ -441,7 +441,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		// Use streaming: yield chunks in real-time via WebSocket, accumulate full text.
 		stream, err := provider.Stream(ctx, llm.CompletionRequest{
 			Messages:    messages,
-			Tools:       tools,
+			Tools:       allTools,
 			Model:       model,
 			Temperature: temp,
 			MaxTokens:   maxTokens,
@@ -1187,10 +1187,35 @@ func (l *Loop) pushCompletion(task *Task) {
 }
 
 // resolveSkills determines which skills should be activated for a given prompt.
-func (l *Loop) resolveSkills(prompt string) []string {
+func (l *Loop) resolveSkills(prompt string, explicitSkills *[]string, excludeSkills *[]string) []string {
 	var result []string
 
 	if l.activator == nil {
+		return result
+	}
+
+	// Build skill filter sets if provided
+	var skillsSet map[string]bool
+	if explicitSkills != nil && len(*explicitSkills) > 0 {
+		skillsSet = make(map[string]bool)
+		for _, s := range *explicitSkills {
+			skillsSet[s] = true
+		}
+	}
+
+	var excludeSkillsSet map[string]bool
+	if excludeSkills != nil && len(*excludeSkills) > 0 {
+		excludeSkillsSet = make(map[string]bool)
+		for _, s := range *excludeSkills {
+			excludeSkillsSet[s] = true
+		}
+	}
+
+	// If explicit skills list is provided, return only those skills (bypassing keyword matching)
+	if len(skillsSet) > 0 {
+		for s := range skillsSet {
+			result = append(result, s)
+		}
 		return result
 	}
 
@@ -1199,6 +1224,10 @@ func (l *Loop) resolveSkills(prompt string) []string {
 
 	// For MVP: iterate over the full registry and match skills by keyword overlap
 	for _, entry := range l.activator.Registry() {
+		// Check exclude_skills first
+		if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
+			continue
+		}
 		if skills.MatchSkill(entry, keywords) {
 			result = append(result, entry.Name)
 		}
@@ -1214,6 +1243,10 @@ func (l *Loop) resolveSkills(prompt string) []string {
 			Tags:    l.workspaceDef.Tags,
 		}
 		for _, entry := range l.activator.Registry() {
+			// Check exclude_skills first
+			if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
+				continue
+			}
 			if !contains(result, entry.Name) && skills.MatchSkillWithWorkspace(entry, keywords, wsCtx) {
 				result = append(result, entry.Name)
 			}
