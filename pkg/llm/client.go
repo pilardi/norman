@@ -226,9 +226,9 @@ func buildRequestBody(req CompletionRequest) map[string]interface{} {
 
 	if len(req.Tools) > 0 {
 		body["tools"] = toolsToJSON(req.Tools)
-		// Enforce tool calling: require the model to use a tool when tools are provided
+		// Set tool_choice: default to "auto" to let the model decide whether to use a tool
 		if req.ToolChoice == "" {
-			body["tool_choice"] = "required"
+			body["tool_choice"] = "auto"
 		} else {
 			body["tool_choice"] = req.ToolChoice
 		}
