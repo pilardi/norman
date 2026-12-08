@@ -1,49 +1,143 @@
 package tui
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
-// EventItem represents an item in the event/task panel list.
-type EventItem struct {
-	Type      string
-	Message   string
-	Timestamp time.Time
-}
-
-func (e EventItem) Title() string       { return e.Type }
-func (e EventItem) Description() string { return e.Message }
-func (e EventItem) FilterValue() string { return e.Type + " " + e.Message }
-
 // EventPanel is the event/task panel with focus-aware border styling.
 type EventPanel struct {
-	focused bool
-	items   []EventItem
-	list    list.Model
+	focused       bool
+	width         int
+	height        int
+	viewport      viewport.Model
+	events        []string // accumulated event lines
+	lastEventType string
 }
 
 // NewEventPanel creates a new event panel.
 func NewEventPanel() EventPanel {
-	delegate := list.NewDefaultDelegate()
-	delegate.SetHeight(2) // compact items
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+	viewportModel := viewport.New(30, 20)
+	viewportModel.Style = styles["border-default"]
 	return EventPanel{
-		list: list.New([]list.Item{}, delegate, 30, 0),
+		width:    30,
+		height:   20,
+		viewport: viewportModel,
+		events:   []string{},
 	}
 }
 
-// SetItems updates the items in the event panel.
-func (p *EventPanel) SetItems(items []list.Item) {
-	p.items = nil // reset typed items; we use list.Items directly
-	for _, item := range items {
-		if ei, ok := item.(EventItem); ok {
-			p.items = append(p.items, ei)
-		}
+// AppendEvent adds an event line to the event panel.
+func (p *EventPanel) AppendEvent(eventType, message string) {
+	ts := time.Now().Format("15:04:05")
+
+	// Determine if this is a new event type
+	isNewEventType := (eventType != p.lastEventType)
+	p.lastEventType = eventType
+
+	// Max line length for the content line (timestamp + message)
+	// viewport.Width is the content width of the viewport
+	maxLineLen := p.viewport.Width - 2
+	if maxLineLen < 30 {
+		maxLineLen = 30
 	}
-	p.list.SetItems(items)
+
+	// Split message by newlines to handle multi-line content properly
+	lines := strings.Split(message, "\n")
+
+	for i, linePart := range lines {
+		isFirstLine := (i == 0)
+
+		if isNewEventType && isFirstLine {
+			// First event for this event type: print the event type line first
+			eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
+			p.events = append(p.events, eventTypeLine)
+
+			// Then print the content line
+			contentLine := fmt.Sprintf("[%s] %s", ts, linePart)
+			p.events = append(p.events, contentLine)
+			p.updateViewport()
+			continue
+		}
+
+		// Same event type continuation or subsequent lines
+		if !isNewEventType && isFirstLine {
+			// Check if we can append to the last event line
+			if len(p.events) > 0 {
+				lastLine := p.events[len(p.events)-1]
+
+				// Check if last line is an event type line (ends with "] eventType:")
+				isEventTypeLine := strings.HasSuffix(lastLine, "] "+eventType+":")
+
+				if !isEventTypeLine && strings.HasPrefix(lastLine, "[") && strings.Contains(lastLine, "] ") {
+					// It's a content line. Append to it.
+					combined := lastLine + linePart
+
+					// Check length
+					if len(combined) > maxLineLen {
+						// Wrap
+						prefixIdx := strings.Index(lastLine, "] ")
+						if prefixIdx != -1 {
+							prefixLen := prefixIdx + 2 // "] "
+							currentText := lastLine[prefixLen:]
+
+							newText := currentText + linePart
+							if len(newText) > maxLineLen {
+								// Split newText
+								maxTextLen := maxLineLen
+								if maxTextLen <= 0 {
+									maxTextLen = 20
+								}
+
+								part1 := newText[:maxTextLen]
+								part2 := newText[maxTextLen:]
+
+								p.events[len(p.events)-1] = lastLine[:prefixLen] + part1
+
+								// Add continuation line
+								contLine := fmt.Sprintf("[%s] %s", ts, part2)
+								p.events = append(p.events, contLine)
+								p.updateViewport()
+								continue
+							}
+						}
+					}
+
+					// Update last line
+					p.events[len(p.events)-1] = combined
+					p.updateViewport()
+					continue
+				}
+			}
+		}
+
+		// No matching last line or not a streaming chunk, add a new line
+		line := fmt.Sprintf("[%s] %s", ts, linePart)
+		p.events = append(p.events, line)
+		p.updateViewport()
+	}
+}
+
+// ClearEvents clears all accumulated events in the event panel.
+func (p *EventPanel) ClearEvents() {
+	p.events = []string{}
+	p.viewport.SetContent("")
+	p.viewport.GotoTop()
+	p.lastEventType = ""
+}
+
+// updateViewport renders the accumulated events into the viewport.
+func (p *EventPanel) updateViewport() {
+	content := strings.Join(p.events, "\n")
+	p.viewport.SetContent(content)
+	p.viewport.GotoBottom()
 }
 
 // Focus sets the event panel to focused state.
@@ -64,7 +158,16 @@ func (p *EventPanel) Init() tea.Cmd {
 // Update handles messages for this panel.
 func (p *EventPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	p.list, cmd = p.list.Update(msg)
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		// Handle resize if needed
+		p.width = msg.Width
+		p.height = msg.Height
+		// Note: viewport width/height should be set by the model based on layout
+	default:
+		// Pass mouse/key events to viewport
+		p.viewport, cmd = p.viewport.Update(msg)
+	}
 	return p, cmd
 }
 
@@ -87,7 +190,7 @@ func (p *EventPanel) Render() string {
 	headerStyle := borderStyle.Border(lipgloss.RoundedBorder()).Foreground(lipgloss.Color(cs.Primary)).Bold(true)
 	header := headerStyle.Render("Events / Tasks")
 
-	return lipgloss.JoinVertical(lipgloss.Left, header, p.list.View())
+	return lipgloss.JoinVertical(lipgloss.Left, header, p.viewport.View())
 }
 
 // truncate shortens a string to max length, appending "..." if truncated.

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -45,7 +44,6 @@ type Model struct {
 	workspaceName    string
 	sessionID        string
 	initialWorkspace string
-	events           []EventItem
 	done             bool
 	fatalError       error
 
@@ -103,7 +101,7 @@ func (m *Model) Init() tea.Cmd {
 		})
 	}
 
-	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
+	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m), wsMsgTickCmd())
 
 	// Focus the chat panel and start cursor blink animation on startup
 	cmds = append(cmds, m.chatPanel.Focus())
@@ -147,6 +145,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m.chatPanel.updateViewportHeight()
 
+		// Update event panel viewport width and height
+		eventWidth := m.chatPanel.width - chatWidth
+		// Subtract 2 for the border (left and right border characters)
+		eventContentWidth := eventWidth - 2
+		if eventContentWidth < 0 {
+			eventContentWidth = 0
+		}
+		m.eventPanel.viewport.Width = eventContentWidth
+
+		// Event panel viewport height: panel height - 1 for header
+		eventViewportHeight := m.chatPanel.height - 1
+		if eventViewportHeight < 0 {
+			eventViewportHeight = 0
+		}
+		m.eventPanel.viewport.Height = eventViewportHeight
+		m.eventPanel.width = eventWidth
+		m.eventPanel.height = m.chatPanel.height
+
 	case cursor.BlinkMsg:
 		// Textarea should also process cursor blinks.
 		var cmd tea.Cmd
@@ -160,6 +176,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
+
+	case wsMsgTickMsg:
+		// Drain ALL pending events from the channel before returning.
+		for {
+			select {
+			case msg, ok := <-m.wsMsg:
+				if !ok {
+					// Channel closed = connection dropped.
+					m.statusBar.SetConnection("✗ WebSocket disconnected")
+					return m, nil
+				}
+				m.handleWSMessage(msg)
+			default:
+				// No more messages, return the tick command to check again later
+				return m, wsMsgTickCmd()
+			}
+		}
 
 	case tea.KeyMsg:
 		// Phase 3: help overlay dismissal (always handled first)
@@ -287,7 +320,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sendCancel = sendCancel
 			m.state = StateSendingMessage
 
-			go sendChatMessage(m, sendCtx, m.sessionID, input)
+			return m, sendChatMessageCmd(m, sendCtx, m.sessionID, input)
 
 		case "ctrl+l":
 			m.chatPanel.Clear()
@@ -421,7 +454,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.handleWSMessage(msg)
 			default:
-				return m, nil
+				// No more messages, return the tick command to check again later
+				return m, wsMsgTickCmd()
 			}
 		}
 	}
@@ -443,11 +477,7 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 	switch msg.Event {
 	case "item_started":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "tool_call",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("tool_call", msg.Message)
 		}
 	case "turn_completed":
 		m.statusBar.SetConnection("Connected")
@@ -527,11 +557,7 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.statusBar.SetConnection("✗ " + msg.Message)
 	case "websocket_parse_error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.events = append(m.events, EventItem{
-			Type:      "error",
-			Message:   msg.Message,
-			Timestamp: time.Now(),
-		})
+		m.eventPanel.AppendEvent("error", msg.Message)
 	case "task_progress":
 		if m.isSessionScoped(msg) {
 			// Check if this is a streaming text chunk or a progress message
@@ -542,36 +568,20 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 				m.chatPanel.AppendStreamingChunk(msgStr)
 			} else {
 				// It's a progress message - add to events panel
-				m.events = append(m.events, EventItem{
-					Type:      "progress",
-					Message:   msgStr,
-					Timestamp: time.Now(),
-				})
+				m.eventPanel.AppendEvent("progress", msgStr)
 			}
 		}
 	case "thinking_progress":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "thinking",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("thinking", msg.Message)
 		}
 	case "agent_step":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "progress",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("progress", msg.Message)
 		}
 	case "notification":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "notification",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("notification", msg.Message)
 		}
 	case "ask_user", "request_permission":
 		// Show permission/question modal
@@ -581,20 +591,9 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		}
 	default:
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      msg.Event,
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent(msg.Event, msg.Message)
 		}
 	}
-
-	// Update event panel list.
-	items := make([]list.Item, len(m.events))
-	for i, e := range m.events {
-		items[i] = e
-	}
-	m.eventPanel.SetItems(items)
 }
 
 // isSessionScoped returns true if the event should be displayed for the current session.

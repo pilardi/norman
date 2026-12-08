@@ -106,8 +106,7 @@ func sendMessage(m *Model) tea.Cmd {
 	m.sendCancel = sendCancel
 	m.state = StateSendingMessage
 
-	go sendChatMessage(m, sendCtx, m.sessionID, input)
-	return nil
+	return sendChatMessageCmd(m, sendCtx, m.sessionID, input)
 }
 
 // clearChat clears the chat panel.

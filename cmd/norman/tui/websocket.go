@@ -13,6 +13,16 @@ import (
 	"github.com/norman/norman/pkg/protocol"
 )
 
+// wsMsgTickMsg is a message sent to trigger draining the wsMsg channel.
+type wsMsgTickMsg struct{}
+
+// wsMsgTickCmd returns a tea.Cmd that periodically sends wsMsgTickMsg.
+func wsMsgTickCmd() tea.Cmd {
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg {
+		return wsMsgTickMsg{}
+	})
+}
+
 // WSMessageEvent represents a parsed WebSocket event message.
 type WSMessageEvent struct {
 	Event     string                 `json:"event"`
@@ -143,6 +153,7 @@ func loadSessionHistory(model *Model, sessionID string) {
 
 	// Clear existing messages before loading history
 	model.chatPanel.Clear()
+	model.eventPanel.ClearEvents()
 
 	for _, t := range *turns {
 		role := ""
@@ -171,71 +182,69 @@ func loadSessionHistory(model *Model, sessionID string) {
 	}
 }
 
-// sendChatMessage sends a chat message to the current session via HTTP POST.
-// The assistant response is sent back via model.wsMsg channel.
-func sendChatMessage(model *Model, ctx context.Context, sessionID, message string) {
-	c, err := client.GetProtocolClient()
-	if err != nil {
-		model.wsMsg <- WSMessageEvent{Event: "error", Message: fmt.Sprintf("failed to create client: %v", err)}
-		return
-	}
+// sendChatMessageCmd returns a tea.Cmd that sends a chat message to the current session via HTTP POST.
+// The command returns WSMessageEvent messages that are sent to the Bubble Tea message queue
+// for proper UI updates.
+func sendChatMessageCmd(model *Model, ctx context.Context, sessionID, message string) tea.Cmd {
+	return func() tea.Msg {
+		c, err := client.GetProtocolClient()
+		if err != nil {
+			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("failed to create client: %v", err)}
+		}
 
-	body := protocol.SendMessageRequest{
-		Message:  message,
-		Provider: client.StrPtr(model.provider),
-	}
+		body := protocol.SendMessageRequest{
+			Message:  message,
+			Provider: client.StrPtr(model.provider),
+		}
 
-	msgRsp, err := c.SendMessage(ctx, sessionID, body)
-	if err != nil {
-		// Check for context cancellation
-		if strings.Contains(err.Error(), "context canceled") || strings.Contains(err.Error(), "context deadline exceeded") {
-			// Context was canceled by the user (Ctrl+C). The ctrl+c handler in model.go already appended
-			// the "[Request cancelled by user]" message to the chat panel and reset the state.
-			// Just reset the state and return without sending an error event that would set m.done = true.
+		msgRsp, err := c.SendMessage(ctx, sessionID, body)
+		if err != nil {
+			// Check for context cancellation
+			if strings.Contains(err.Error(), "context canceled") || strings.Contains(err.Error(), "context deadline exceeded") {
+				// Context was canceled by the user (Ctrl+C). The ctrl+c handler in model.go already appended
+				// the "[Request cancelled by user]" message to the chat panel and reset the state.
+				// Just reset the state and return without sending an error event that would set m.done = true.
+				return nil
+			}
+			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("send message to session %s: %v", client.ShortID(sessionID), err)}
+		}
+
+		parsedMsg, err := protocol.ParseSendMessageResponse(msgRsp)
+		if err != nil {
+			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("Error parsing message response: %v", err)}
+		}
+
+		result := parsedMsg.GetJSON200()
+		if result != nil && result.Response != nil {
+			// Directly append to chat panel so it appears immediately (no frame delay).
+			model.chatPanel.AppendMessage(ChatMessage{
+				Role:      "assistant",
+				Content:   *result.Response,
+				Timestamp: time.Now(),
+			})
+			// Signal Update to re-render by sending a chat_updated event (non-blocking).
+			select {
+			case model.wsMsg <- WSMessageEvent{Event: "chat_updated"}:
+			default:
+			}
+			// Update status bar to Connected
+			model.statusBar.SetConnection("Connected")
+			// Reset state to idle since the request has been answered
 			model.state = StateIdle
-			return
+			return nil
 		}
-		model.wsMsg <- WSMessageEvent{Event: "error", Message: fmt.Sprintf("send message to session %s: %v", client.ShortID(sessionID), err)}
-		model.state = StateIdle
-		return
-	}
 
-	parsedMsg, err := protocol.ParseSendMessageResponse(msgRsp)
-	if err != nil {
-		model.wsMsg <- WSMessageEvent{Event: "error", Message: fmt.Sprintf("Error parsing message response: %v", err)}
-		return
-	}
-
-	result := parsedMsg.GetJSON200()
-	if result != nil && result.Response != nil {
-		// Directly append to chat panel so it appears immediately (no frame delay).
-		model.chatPanel.AppendMessage(ChatMessage{
-			Role:      "assistant",
-			Content:   *result.Response,
-			Timestamp: time.Now(),
-		})
-		// Signal Update to re-render by sending a chat_updated event (non-blocking).
-		select {
-		case model.wsMsg <- WSMessageEvent{Event: "chat_updated"}:
-		default:
+		// Non-200 response: send error body via channel so user sees what went wrong.
+		bodyBytes := string(parsedMsg.GetBody())
+		if bodyBytes == "" {
+			bodyBytes = parsedMsg.Status()
 		}
-		// Update status bar to Connected
-		model.statusBar.SetConnection("Connected")
-		// Reset state to idle since the request has been answered
-		model.state = StateIdle
-		return
-	}
-
-	// Non-200 response: send error body via channel so user sees what went wrong.
-	bodyBytes := string(parsedMsg.GetBody())
-	if bodyBytes == "" {
-		bodyBytes = parsedMsg.Status()
-	}
-	var errResp map[string]any
-	if json.Unmarshal([]byte(bodyBytes), &errResp) == nil {
-		if e, ok := errResp["error"].(string); ok {
-			bodyBytes = e
+		var errResp map[string]any
+		if json.Unmarshal([]byte(bodyBytes), &errResp) == nil {
+			if e, ok := errResp["error"].(string); ok {
+				bodyBytes = e
+			}
 		}
+		return WSMessageEvent{Event: "error", Message: fmt.Sprintf("message failed (status %d): %s", parsedMsg.StatusCode(), bodyBytes)}
 	}
-	model.wsMsg <- WSMessageEvent{Event: "error", Message: fmt.Sprintf("message failed (status %d): %s", parsedMsg.StatusCode(), bodyBytes)}
 }
