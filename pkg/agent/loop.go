@@ -267,7 +267,7 @@ func (l *Loop) WithSystemPrompt(s string) *Loop {
 // SendMessage processes a chat message and returns a structured response.
 // This is the only public entry point for processing chat messages in the agent loop.
 // Chat messages do NOT create tasks; they are processed within the session context.
-func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string, providerName string) (*AgentResponse, error) {
+func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, model *string, temperature *float64, maxTokens *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurns *int) (*AgentResponse, error) {
 	// Resolve workspace from session ID.
 	workspaceID := l.resolveWorkspace(sessionID)
 
@@ -283,7 +283,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 	}
 
 	// Process the chat message synchronously via LLM.
-	resp, err := l.processChatMessage(ctx, sessionID, workspaceID, message, providerName)
+	resp, err := l.processChatMessage(ctx, sessionID, workspaceID, message, providerName, toolChoice, tools, excludeTools, skills, excludeSkills, model, temperature, maxTokens, stopSequences, presencePenalty, frequencyPenalty, maxTurns)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 
 // processChatMessage processes a chat message using the LLM without creating a task.
 // It loads session history, builds messages, calls the LLM, and returns the response.
-func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName string) (*AgentResponse, error) {
+func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
 	// Build conversation messages from session history + raw sources + skills
 	messages, _, _ := l.buildChatMessages(sessionID, message)
 
@@ -305,10 +305,14 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	maxTokens := l.MaxTokens(workspaceID)
 
 	// Validate provider early — if explicitly requested but doesn't exist, fail hard.
-	if providerName != "" {
-		pc, err := l.config.System.ResolveProvider(providerName)
+	providerNameStr := ""
+	if providerName != nil {
+		providerNameStr = *providerName
+	}
+	if providerNameStr != "" {
+		pc, err := l.config.System.ResolveProvider(providerNameStr)
 		if err != nil {
-			return nil, fmt.Errorf("provider %q not found: %w", providerName, err)
+			return nil, fmt.Errorf("provider %q not found: %w", providerNameStr, err)
 		}
 		// Provider exists — apply its settings.
 		model = pc.Model
@@ -316,10 +320,21 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		maxTokens = pc.MaxTokens
 	}
 
+	// Apply explicit overrides from request.
+	if modelOverride != nil && *modelOverride != "" {
+		model = *modelOverride
+	}
+	if temperatureOverride != nil {
+		temp = *temperatureOverride
+	}
+	if maxTokensOverride != nil {
+		maxTokens = *maxTokensOverride
+	}
+
 	// Resolve the LLM client for this provider (cached).
 	var provider llm.LLM
-	if providerName != "" {
-		p, err := l.getProvider(providerName)
+	if providerNameStr != "" {
+		p, err := l.getProvider(providerNameStr)
 		if err != nil {
 			return nil, fmt.Errorf("resolve provider for chat: %w", err)
 		}
@@ -388,7 +403,36 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		log.Printf("agent: turn %d used %d tokens (cumulative session: %d)", turn+1, tokenUsage.TotalTokens, tokenUsage.TotalTokens)
 
 		// Build tools from active skills and pass to LLM.
-		tools := l.buildTools()
+		allTools := l.buildTools(skills, excludeSkills)
+
+		// Filter tools based on tools and excludeTools parameters.
+		var filteredTools []llm.Tool
+		if tools != nil && len(*tools) > 0 {
+			// Only include tools in the explicit list
+			toolSet := make(map[string]bool)
+			for _, t := range *tools {
+				toolSet[t] = true
+			}
+			for _, t := range allTools {
+				if toolSet[t.Name] {
+					filteredTools = append(filteredTools, t)
+				}
+			}
+		} else if excludeTools != nil && len(*excludeTools) > 0 {
+			// Exclude tools in the list
+			excludeSet := make(map[string]bool)
+			for _, t := range *excludeTools {
+				excludeSet[t] = true
+			}
+			for _, t := range allTools {
+				if !excludeSet[t.Name] {
+					filteredTools = append(filteredTools, t)
+				}
+			}
+		} else {
+			// No filtering, use all tools
+			filteredTools = allTools
+		}
 
 		// Debug: log what's being sent to the LLM.
 		if l.debug {
@@ -412,13 +456,35 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		}
 
 		// Use streaming: yield chunks in real-time via WebSocket, accumulate full text.
-		stream, err := provider.Stream(ctx, llm.CompletionRequest{
+		req := llm.CompletionRequest{
 			Messages:    messages,
-			Tools:       tools,
+			Tools:       filteredTools,
 			Model:       model,
 			Temperature: temp,
 			MaxTokens:   maxTokens,
-		})
+		}
+
+		// Apply toolChoice if provided.
+		if toolChoice != nil && *toolChoice != "" {
+			req.ToolChoice = *toolChoice
+		}
+
+		// Apply stopSequences if provided.
+		if stopSequences != nil && len(*stopSequences) > 0 {
+			req.StopSequences = *stopSequences
+		}
+
+		// Apply presencePenalty if provided.
+		if presencePenalty != nil {
+			req.PresencePenalty = *presencePenalty
+		}
+
+		// Apply frequencyPenalty if provided.
+		if frequencyPenalty != nil {
+			req.FrequencyPenalty = *frequencyPenalty
+		}
+
+		stream, err := provider.Stream(ctx, req)
 		if err != nil {
 			log.Printf("agent: LLM stream failed at turn %d: %v", turn, err)
 			return nil, fmt.Errorf("LLM API error at turn %d: %v", turn, err)
@@ -760,7 +826,7 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 // buildTools converts active skills into llm.Tool definitions for the LLM API.
 // Generic in-workspace tools (bash, read_file, write_file) and host-interaction
 // tools (ask_user, notify) are always included; activated skills are appended.
-func (l *Loop) buildTools() []llm.Tool {
+func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool {
 	var tools []llm.Tool
 
 	// Always-available generic tools (in-workspace I/O and command execution).
@@ -946,9 +1012,36 @@ func (l *Loop) buildTools() []llm.Tool {
 		return tools
 	}
 
+	// Build skill filter sets if provided
+	var skillsSet map[string]bool
+	if skills != nil && len(*skills) > 0 {
+		skillsSet = make(map[string]bool)
+		for _, s := range *skills {
+			skillsSet[s] = true
+		}
+	}
+
+	var excludeSkillsSet map[string]bool
+	if excludeSkills != nil && len(*excludeSkills) > 0 {
+		excludeSkillsSet = make(map[string]bool)
+		for _, s := range *excludeSkills {
+			excludeSkillsSet[s] = true
+		}
+	}
+
 	for _, entry := range l.activator.Registry() {
-		// Only include activated skills as available tools
+		// Check exclude_skills first
+		if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
+			continue
+		}
+
+		// Check if skill is activated
 		if !contains(l.activator.Active(), entry.Name) {
+			continue
+		}
+
+		// If skills list is provided, only include skills in that list
+		if skillsSet != nil && !skillsSet[entry.Name] {
 			continue
 		}
 

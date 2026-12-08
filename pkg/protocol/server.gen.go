@@ -214,6 +214,27 @@ func (e ScheduledTaskStatus) Valid() bool {
 	}
 }
 
+// Defines values for SendMessageRequestToolChoice.
+const (
+	SendMessageRequestToolChoiceAuto     SendMessageRequestToolChoice = "auto"
+	SendMessageRequestToolChoiceNone     SendMessageRequestToolChoice = "none"
+	SendMessageRequestToolChoiceRequired SendMessageRequestToolChoice = "required"
+)
+
+// Valid indicates whether the value is a known member of the SendMessageRequestToolChoice enum.
+func (e SendMessageRequestToolChoice) Valid() bool {
+	switch e {
+	case SendMessageRequestToolChoiceAuto:
+		return true
+	case SendMessageRequestToolChoiceNone:
+		return true
+	case SendMessageRequestToolChoiceRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionStatus.
 const (
 	SessionStatusActive    SessionStatus = "active"
@@ -306,19 +327,19 @@ func (e SessionTurnRole) Valid() bool {
 
 // Defines values for SkillEntryActivation.
 const (
-	Auto     SkillEntryActivation = "auto"
-	Manual   SkillEntryActivation = "manual"
-	OnDemand SkillEntryActivation = "on-demand"
+	SkillEntryActivationAuto     SkillEntryActivation = "auto"
+	SkillEntryActivationManual   SkillEntryActivation = "manual"
+	SkillEntryActivationOnDemand SkillEntryActivation = "on-demand"
 )
 
 // Valid indicates whether the value is a known member of the SkillEntryActivation enum.
 func (e SkillEntryActivation) Valid() bool {
 	switch e {
-	case Auto:
+	case SkillEntryActivationAuto:
 		return true
-	case Manual:
+	case SkillEntryActivationManual:
 		return true
-	case OnDemand:
+	case SkillEntryActivationOnDemand:
 		return true
 	default:
 		return false
@@ -994,15 +1015,51 @@ type SchedulerStatus struct {
 
 // SendMessageRequest defines model for SendMessageRequest.
 type SendMessageRequest struct {
-	// AttachTools Whether to allow tool use in response
-	AttachTools *bool `json:"attach_tools,omitempty"`
+	// ExcludeSkills List of skill names to exclude from activation
+	ExcludeSkills *[]string `json:"exclude_skills,omitempty"`
+
+	// ExcludeTools List of tool names to exclude from available tools
+	ExcludeTools *[]string `json:"exclude_tools,omitempty"`
+
+	// FrequencyPenalty Optional frequency penalty to override the workspace default
+	FrequencyPenalty *float32 `json:"frequency_penalty,omitempty"`
+
+	// MaxTokens Optional max tokens to override the workspace default
+	MaxTokens *int `json:"max_tokens,omitempty"`
+
+	// MaxTurns Optional max turns to override the workspace default
+	MaxTurns *int `json:"max_turns,omitempty"`
 
 	// Message User message to send to the agent
 	Message string `json:"message"`
 
+	// Model Optional model name to override the workspace default
+	Model *string `json:"model,omitempty"`
+
+	// PresencePenalty Optional presence penalty to override the workspace default
+	PresencePenalty *float32 `json:"presence_penalty,omitempty"`
+
 	// Provider Optional provider name to override the workspace default
 	Provider *string `json:"provider,omitempty"`
+
+	// Skills Explicit list of skill names to activate
+	Skills *[]string `json:"skills,omitempty"`
+
+	// StopSequences Optional stop sequences to override the workspace default
+	StopSequences *[]string `json:"stop_sequences,omitempty"`
+
+	// Temperature Optional temperature to override the workspace default
+	Temperature *float64 `json:"temperature,omitempty"`
+
+	// ToolChoice Tool choice control - none for no tools, auto for default LLM behavior, required to force tool use
+	ToolChoice *SendMessageRequestToolChoice `json:"tool_choice,omitempty"`
+
+	// Tools Explicit list of tool names to enable
+	Tools *[]string `json:"tools,omitempty"`
 }
+
+// SendMessageRequestToolChoice Tool choice control - none for no tools, auto for default LLM behavior, required to force tool use
+type SendMessageRequestToolChoice string
 
 // ServerVersion defines model for ServerVersion.
 type ServerVersion struct {
