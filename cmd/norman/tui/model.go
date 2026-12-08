@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -45,7 +44,6 @@ type Model struct {
 	workspaceName    string
 	sessionID        string
 	initialWorkspace string
-	events           []EventItem
 	done             bool
 	fatalError       error
 
@@ -443,11 +441,7 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 	switch msg.Event {
 	case "item_started":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "tool_call",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("tool_call", msg.Message)
 		}
 	case "turn_completed":
 		m.statusBar.SetConnection("Connected")
@@ -527,11 +521,7 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.statusBar.SetConnection("✗ " + msg.Message)
 	case "websocket_parse_error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.events = append(m.events, EventItem{
-			Type:      "error",
-			Message:   msg.Message,
-			Timestamp: time.Now(),
-		})
+		m.eventPanel.AppendEvent("error", msg.Message)
 	case "task_progress":
 		if m.isSessionScoped(msg) {
 			// Check if this is a streaming text chunk or a progress message
@@ -542,36 +532,20 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 				m.chatPanel.AppendStreamingChunk(msgStr)
 			} else {
 				// It's a progress message - add to events panel
-				m.events = append(m.events, EventItem{
-					Type:      "progress",
-					Message:   msgStr,
-					Timestamp: time.Now(),
-				})
+				m.eventPanel.AppendEvent("progress", msgStr)
 			}
 		}
 	case "thinking_progress":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "thinking",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("thinking", msg.Message)
 		}
 	case "agent_step":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "progress",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("progress", msg.Message)
 		}
 	case "notification":
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      "notification",
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent("notification", msg.Message)
 		}
 	case "ask_user", "request_permission":
 		// Show permission/question modal
@@ -581,20 +555,9 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		}
 	default:
 		if m.isSessionScoped(msg) {
-			m.events = append(m.events, EventItem{
-				Type:      msg.Event,
-				Message:   msg.Message,
-				Timestamp: time.Now(),
-			})
+			m.eventPanel.AppendEvent(msg.Event, msg.Message)
 		}
 	}
-
-	// Update event panel list.
-	items := make([]list.Item, len(m.events))
-	for i, e := range m.events {
-		items[i] = e
-	}
-	m.eventPanel.SetItems(items)
 }
 
 // isSessionScoped returns true if the event should be displayed for the current session.
