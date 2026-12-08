@@ -12,11 +12,12 @@ import (
 
 // EventPanel is the event/task panel with focus-aware border styling.
 type EventPanel struct {
-	focused  bool
-	width    int
-	height   int
-	viewport viewport.Model
-	events   []string // accumulated event lines
+	focused       bool
+	width         int
+	height        int
+	viewport      viewport.Model
+	events        []string // accumulated event lines
+	lastEventType string
 }
 
 // NewEventPanel creates a new event panel.
@@ -37,6 +38,10 @@ func NewEventPanel() EventPanel {
 func (p *EventPanel) AppendEvent(eventType, message string) {
 	ts := time.Now().Format("15:04:05")
 
+	// Determine if this is a new event type
+	isNewEventType := (eventType != p.lastEventType)
+	p.lastEventType = eventType
+
 	// Max line length for the full line (timestamp + eventType + message)
 	// viewport.Width is the content width of the viewport
 	maxLineLen := p.viewport.Width - 2
@@ -50,60 +55,38 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 	for i, linePart := range lines {
 		isFirstLine := (i == 0)
 
-		// For the first line, check if we can append to the last event line
-		if isFirstLine && len(p.events) > 0 {
-			lastLine := p.events[len(p.events)-1]
-
-			// Check if last line is for the same event type
-			if strings.Contains(lastLine, "] "+eventType+": ") {
-				// Extract the message part from the last line
-				prefixIdx := strings.Index(lastLine, "] "+eventType+": ")
-				if prefixIdx != -1 {
-					prefixLen := prefixIdx + 2 + len(eventType) + 2 // "] " + eventType + ": "
-					currentMsg := lastLine[prefixLen:]
-
-					// Append the new message part
-					newMsg := currentMsg + linePart
-
-					// Check if the new line exceeds maxLineLen
-					fullLineLen := prefixLen + len(newMsg)
-					if fullLineLen > maxLineLen && len(currentMsg) > 0 {
-						// Split newMsg into part1 and part2
-						maxMsgLen := maxLineLen - prefixLen
-						if maxMsgLen <= 0 {
-							maxMsgLen = 20
-						}
-
-						if len(newMsg) > maxMsgLen {
-							part1 := newMsg[:maxMsgLen]
-							part2 := newMsg[maxMsgLen:]
-
-							// Update the last line with part1
-							p.events[len(p.events)-1] = lastLine[:prefixLen] + part1
-
-							// Add a new line with continuation (without event type)
-							continuationLine := fmt.Sprintf("[%s] %s", ts, part2)
-							p.events = append(p.events, continuationLine)
-							p.updateViewport()
-							return
-						}
-					}
-
-					// Update the last line with the appended message
-					p.events[len(p.events)-1] = lastLine[:prefixLen] + newMsg
-					p.updateViewport()
-					continue
-				}
-			}
+		var line string
+		var prefix string
+		if isNewEventType && isFirstLine {
+			// First line of a new event type
+			prefix = fmt.Sprintf("[%s] %s: ", ts, eventType)
+		} else {
+			// Continuation line or same event type continuation
+			prefix = fmt.Sprintf("[%s] ", ts)
 		}
 
-		// No matching last line or not a streaming chunk, add a new line
-		if isFirstLine {
-			line := fmt.Sprintf("[%s] %s: %s", ts, eventType, linePart)
-			p.events = append(p.events, line)
+		line = prefix + linePart
+
+		// Handle line wrapping if needed
+		if len(line) > maxLineLen {
+			// Split line into part1 and part2
+			text := line[len(prefix):]
+			maxTextLen := maxLineLen - len(prefix)
+			if maxTextLen <= 0 {
+				maxTextLen = 20
+			}
+
+			if len(text) > maxTextLen {
+				part1 := text[:maxTextLen]
+				part2 := text[maxTextLen:]
+
+				p.events = append(p.events, prefix+part1)
+				contLine := fmt.Sprintf("[%s] %s", ts, part2)
+				p.events = append(p.events, contLine)
+			} else {
+				p.events = append(p.events, line)
+			}
 		} else {
-			// Continuation line without event type (just timestamp and text)
-			line := fmt.Sprintf("[%s] %s", ts, linePart)
 			p.events = append(p.events, line)
 		}
 
@@ -116,6 +99,7 @@ func (p *EventPanel) ClearEvents() {
 	p.events = []string{}
 	p.viewport.SetContent("")
 	p.viewport.GotoTop()
+	p.lastEventType = ""
 }
 
 // updateViewport renders the accumulated events into the viewport.
