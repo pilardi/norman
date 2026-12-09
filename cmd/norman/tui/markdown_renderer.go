@@ -8,43 +8,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// renderMarkdownString renders a markdown string as styled terminal text using the default dark color scheme.
-func renderMarkdownString(content string, maxWidth int) string {
-	return renderMarkdownStringWithScheme(content, DefaultDarkColorScheme(), maxWidth)
-}
-
-// renderMarkdownStringWithScheme renders a markdown string as styled terminal text using the provided color scheme.
-func renderMarkdownStringWithScheme(content string, cs *ColorScheme, maxWidth int) string {
-	var lines []string
-	renderMarkdownTextWithScheme(content, &lines, cs, maxWidth)
-	return strings.Join(lines, "\n")
-}
-
-// renderMarkdown renders basic Markdown content as styled terminal text using the default dark color scheme.
-func renderMarkdown(data *map[string]interface{}, maxWidth int) string {
-	return renderMarkdownWithScheme(data, DefaultDarkColorScheme(), maxWidth)
-}
-
-// renderMarkdownWithScheme renders basic Markdown content as styled terminal text using the provided color scheme.
-func renderMarkdownWithScheme(data *map[string]interface{}, cs *ColorScheme, maxWidth int) string {
-	if data == nil || (*data)["content"] == nil {
-		return "┌─ Markdown ─────────────────────────────────────────┐\n│  (no content)                                       │\n└─────────────────────────────────────────────────────┘"
-	}
-
-	content, ok := (*data)["content"].(string)
-	if !ok {
-		return "[invalid markdown content]"
-	}
-
-	var lines []string
-	lines = append(lines, "┌─ Markdown ─────────────────────────────────────────┐")
-
-	renderMarkdownTextWithScheme(content, &lines, cs, maxWidth)
-
-	lines = append(lines, "└─────────────────────────────────────────────────────┘")
-	return strings.Join(lines, "\n")
-}
-
 var (
 	reHeader      = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
 	reBold        = regexp.MustCompile(`\*\*(.+?)\*\*`)

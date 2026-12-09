@@ -172,16 +172,13 @@ func (p *ChatPanel) updateStreamingViewport() {
 		content = wrapString(content, maxWidth)
 		lines = append(lines, "  "+content)
 	case protocol.Markdown:
-		// For markdown, render with markdown renderer
-		contentMap := map[string]interface{}{
-			"content": p.streamingMessage.Content,
-		}
+		// For markdown, render with glamour renderer
 		allocatedWidth := int(float64(p.width) * 0.7)
 		maxWidth := allocatedWidth - 23
 		if maxWidth < 0 {
 			maxWidth = 0
 		}
-		lines = append(lines, renderMarkdown(&contentMap, maxWidth))
+		lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
 	case protocol.Text:
 		// For text, wrap and display as plain text
 		content := p.streamingMessage.Content
@@ -248,15 +245,12 @@ func (p *ChatPanel) updateViewport() {
 				content = wrapString(content, maxWidth)
 				lines = append(lines, "  "+content)
 			case protocol.Markdown:
-				contentMap := map[string]interface{}{
-					"content": p.streamingMessage.Content,
-				}
 				allocatedWidth := int(float64(p.width) * 0.7)
 				maxWidth := allocatedWidth - 23
 				if maxWidth < 0 {
 					maxWidth = 0
 				}
-				lines = append(lines, renderMarkdown(&contentMap, maxWidth))
+				lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
 			case protocol.Text:
 				fallthrough
 			default:
@@ -281,13 +275,13 @@ func (p *ChatPanel) updateViewport() {
 			ts := msg.Timestamp.Format("15:04:05")
 			lines = append(lines, "["+ts+"] "+speaker+":")
 
-			// Render content using markdown renderer to properly handle code blocks
+			// Render content using glamour markdown renderer to properly handle code blocks
 			// Pass viewport width for proper text wrapping
 			viewportWidth := p.viewport.Width
 			if viewportWidth <= 0 {
 				viewportWidth = 78 // fallback to default width
 			}
-			renderedContent := renderMarkdownString(msg.Content, viewportWidth)
+			renderedContent := renderMarkdownWithGlamour(msg.Content, viewportWidth)
 			lines = append(lines, renderedContent)
 			lines = append(lines, "")
 		}

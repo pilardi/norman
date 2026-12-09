@@ -27,6 +27,9 @@ const (
 	StateShowingSessionSwitcher
 )
 
+// wsMsgCheckMsg triggers checking the wsMsg channel for pending WebSocket events.
+type wsMsgCheckMsg struct{}
+
 // ChatMessage represents a single message in the chat stream.
 type ChatMessage struct {
 	Role      string
@@ -101,7 +104,7 @@ func (m *Model) Init() tea.Cmd {
 		})
 	}
 
-	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m), wsMsgTickCmd())
+	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
 
 	// Focus the chat panel and start cursor blink animation on startup
 	cmds = append(cmds, m.chatPanel.Focus())
@@ -177,22 +180,27 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 
-	case wsMsgTickMsg:
-		// Drain ALL pending events from the channel before returning.
-		for {
-			select {
-			case msg, ok := <-m.wsMsg:
-				if !ok {
-					// Channel closed = connection dropped.
-					m.statusBar.SetConnection("✗ WebSocket disconnected")
-					return m, nil
-				}
-				m.handleWSMessage(msg)
-			default:
-				// No more messages, return the tick command to check again later
-				return m, wsMsgTickCmd()
+	case WSMessageEvent:
+		if msg.Event == "session_switched" {
+			// Close old WS connection and open a new one with the updated session ID.
+			if m.wsConn != nil {
+				_ = m.wsConn.Close()
 			}
+			// Update session ID and status bar
+			m.sessionID = msg.SessionID
+			m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
+			// Load session history before starting the WebSocket connection.
+			loadSessionHistory(m, msg.SessionID)
+			return m, startWebSocket(m)
 		}
+		m.handleWSMessage(msg)
+		if m.done {
+			return m, tea.Quit
+		}
+		return m, readWSMsg(m.wsMsg)
+
+	case wsMsgCheckMsg:
+		return m, readWSMsg(m.wsMsg)
 
 	case tea.KeyMsg:
 		// Phase 3: help overlay dismissal (always handled first)
@@ -405,58 +413,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sessionSwitcher = newSessionSwitcher(msg.items)
 			m.state = StateShowingSessionSwitcher
 			return m, nil
-
-		case WSMessageEvent:
-			if msg.Event == "chat_updated" {
-				// Drain ALL remaining events from the channel before returning,
-				// so View() renders with fully up-to-date content (no stale gap).
-				for {
-					select {
-					case ev, ok := <-m.wsMsg:
-						if !ok {
-							m.statusBar.SetConnection("✗ WebSocket disconnected")
-							return m, nil
-						}
-						m.handleWSMessage(ev)
-					default:
-						// Ensure viewport is updated with all processed messages before re-rendering
-						m.chatPanel.updateViewport()
-						return m, nil
-					}
-				}
-			}
-			if msg.Event == "session_switched" {
-				// Close old WS connection and open a new one with the updated session ID.
-				if m.wsConn != nil {
-					_ = m.wsConn.Close()
-				}
-				// Update session ID and status bar
-				m.sessionID = msg.SessionID
-				m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
-				// Load session history before starting the WebSocket connection.
-				loadSessionHistory(m, msg.SessionID)
-				return m, startWebSocket(m)
-			}
-			m.handleWSMessage(msg)
-			if m.done {
-				return m, tea.Quit
-			}
-		}
-
-		// Drain ALL pending events from the channel before returning.
-		for {
-			select {
-			case msg, ok := <-m.wsMsg:
-				if !ok {
-					// Channel closed = connection dropped.
-					m.statusBar.SetConnection("✗ WebSocket disconnected")
-					return m, nil
-				}
-				m.handleWSMessage(msg)
-			default:
-				// No more messages, return the tick command to check again later
-				return m, wsMsgTickCmd()
-			}
 		}
 	}
 
@@ -638,4 +594,18 @@ func (m *Model) View() string {
 	}
 
 	return out
+}
+
+// readWSMsg returns a tea.Cmd that reads from the wsMsg channel and returns
+// WSMessageEvent messages. If the channel is empty, it uses tea.Tick to
+// schedule a check later, preventing the UI from freezing while avoiding high CPU usage.
+func readWSMsg(wsMsgChan chan WSMessageEvent) tea.Cmd {
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg {
+		select {
+		case ev := <-wsMsgChan:
+			return ev
+		default:
+			return wsMsgCheckMsg{}
+		}
+	})
 }

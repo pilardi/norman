@@ -13,16 +13,6 @@ import (
 	"github.com/norman/norman/pkg/protocol"
 )
 
-// wsMsgTickMsg is a message sent to trigger draining the wsMsg channel.
-type wsMsgTickMsg struct{}
-
-// wsMsgTickCmd returns a tea.Cmd that periodically sends wsMsgTickMsg.
-func wsMsgTickCmd() tea.Cmd {
-	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg {
-		return wsMsgTickMsg{}
-	})
-}
-
 // WSMessageEvent represents a parsed WebSocket event message.
 type WSMessageEvent struct {
 	Event     string                 `json:"event"`
