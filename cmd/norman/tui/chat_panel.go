@@ -14,7 +14,8 @@ import (
 
 // ChatPanel is a scrollable chat message display with input textarea.
 type ChatPanel struct {
-	focused          bool
+	textInputFocused bool
+	viewportFocused  bool
 	width            int
 	height           int
 	messages         []ChatMessage
@@ -37,10 +38,11 @@ func NewChatPanel() ChatPanel {
 	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 
 	return ChatPanel{
-		width:     80,
-		height:    30,
-		textInput: ti,
-		viewport:  viewportModel,
+		width:            80,
+		height:           30,
+		textInput:        ti,
+		viewport:         viewportModel,
+		textInputFocused: true,
 	}
 }
 
@@ -48,11 +50,18 @@ func NewChatPanel() ChatPanel {
 func (p *ChatPanel) setStyles() {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	if p.focused {
+
+	// Text input styles
+	if p.textInputFocused {
 		p.textInput.FocusedStyle.Base = styles["border-focused"].Border(lipgloss.RoundedBorder())
-		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
 	} else {
 		p.textInput.BlurredStyle.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
+
+	// Viewport styles
+	if p.viewportFocused {
+		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
 		p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 	}
 }
@@ -112,22 +121,57 @@ func (p *ChatPanel) Init() tea.Cmd {
 
 // Update handles messages for this panel.
 func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
+	var cmds []tea.Cmd
 
-	if p.focused {
-		p.textInput, cmd = p.textInput.Update(msg)
-		return p, cmd
+	// Handle text input updates if it has focus
+	if p.textInputFocused {
+		var textInputCmd tea.Cmd
+		p.textInput, textInputCmd = p.textInput.Update(msg)
+		if textInputCmd != nil {
+			cmds = append(cmds, textInputCmd)
+		}
 	}
 
-	// Pass mouse/key events to viewport when not focused on input
-	switch msg := msg.(type) {
-	case tea.MouseMsg:
-		p.viewport, cmd = p.viewport.Update(msg)
-		return p, cmd
-	default:
-		p.viewport, cmd = p.viewport.Update(msg)
-		return p, cmd
+	// Handle viewport updates if it has focus
+	if p.viewportFocused {
+		var viewportCmd tea.Cmd
+		switch msg := msg.(type) {
+		case tea.MouseMsg:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		case tea.KeyMsg:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		default:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		}
+
+		if viewportCmd != nil {
+			cmds = append(cmds, viewportCmd)
+		}
 	}
+
+	// If neither textInput nor viewport is focused, pass events to viewport as fallback
+	if !p.textInputFocused && !p.viewportFocused {
+		var viewportCmd tea.Cmd
+		switch msg := msg.(type) {
+		case tea.MouseMsg:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		case tea.KeyMsg:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		default:
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		}
+
+		if viewportCmd != nil {
+			cmds = append(cmds, viewportCmd)
+		}
+	}
+
+	var finalCmd tea.Cmd
+	if len(cmds) > 0 {
+		finalCmd = tea.Batch(cmds...)
+	}
+
+	return p, finalCmd
 }
 
 func (p *ChatPanel) updateStreamingViewport() {
@@ -347,17 +391,31 @@ func (p *ChatPanel) Render() string {
 	return lipgloss.JoinVertical(lipgloss.Left, header, p.viewport.View(), p.textInput.View())
 }
 
-// Focus sets the textarea to focused state and updates styles.
-func (p *ChatPanel) Focus() tea.Cmd {
-	p.focused = true
+// FocusTextInput sets the text input to focused state and updates styles.
+func (p *ChatPanel) FocusTextInput() tea.Cmd {
+	p.textInputFocused = true
+	p.viewportFocused = false
 	p.setStyles()
 	return p.textInput.Focus()
 }
 
-// Blur removes focus from the textarea.
-func (p *ChatPanel) Blur() {
-	p.focused = false
+// FocusViewport sets the viewport to focused state and updates styles.
+func (p *ChatPanel) FocusViewport() {
+	p.viewportFocused = true
+	p.textInputFocused = false
+	p.setStyles()
+}
+
+// BlurTextInput removes focus from the text input.
+func (p *ChatPanel) BlurTextInput() {
+	p.textInputFocused = false
 	p.textInput.Blur()
+	p.setStyles()
+}
+
+// BlurViewport removes focus from the viewport.
+func (p *ChatPanel) BlurViewport() {
+	p.viewportFocused = false
 	p.setStyles()
 }
 

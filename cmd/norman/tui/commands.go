@@ -64,7 +64,8 @@ func createNewSession(m *Model) tea.Cmd {
 
 // focusEventPanel switches focus to the event panel.
 func focusEventPanel(m *Model) tea.Cmd {
-	m.chatPanel.focused = false
+	m.chatPanel.BlurTextInput()
+	m.eventPanel.Focus()
 	return nil
 }
 
@@ -74,15 +75,8 @@ func closeTUI(m *Model) tea.Cmd {
 	return tea.Quit
 }
 
-// toggleFocus switches focus between chat and event panels.
+// toggleFocus is deprecated, focus is now cycled via Tab key in model.go
 func toggleFocus(m *Model) tea.Cmd {
-	if m.chatPanel.focused {
-		m.chatPanel.Blur()
-		m.eventPanel.Focus()
-	} else {
-		m.chatPanel.Focus()
-		m.eventPanel.Blur()
-	}
 	return nil
 }
 

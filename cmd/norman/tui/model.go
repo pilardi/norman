@@ -61,6 +61,7 @@ type Model struct {
 	helpOverlay     helpOverlay
 	sessionSwitcher sessionSwitcher
 	permissionModal *permissionModal
+	previewModal    *PreviewModal
 
 	// WebSocket message channel for persistent event streaming.
 	wsMsg chan WSMessageEvent
@@ -107,7 +108,7 @@ func (m *Model) Init() tea.Cmd {
 	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
 
 	// Focus the chat panel and start cursor blink animation on startup
-	cmds = append(cmds, m.chatPanel.Focus())
+	cmds = append(cmds, m.chatPanel.FocusTextInput())
 
 	return tea.Batch(cmds...)
 }
@@ -165,6 +166,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.eventPanel.viewport.Height = eventViewportHeight
 		m.eventPanel.width = eventWidth
 		m.eventPanel.height = m.chatPanel.height
+
+		// Update preview modal if it's showing
+		if m.previewModal != nil && m.previewModal.IsShowing() {
+			pm, cmd := m.previewModal.Update(msg)
+			if pmModal, ok := pm.(*PreviewModal); ok {
+				m.previewModal = pmModal
+			}
+			return m, cmd
+		}
 
 	case cursor.BlinkMsg:
 		// Textarea should also process cursor blinks.
@@ -271,6 +281,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		// Phase 3: preview modal dismissal / interaction
+		if m.previewModal != nil && m.previewModal.IsShowing() {
+			switch msg.String() {
+			case "esc", "q", "ctrl+p":
+				m.previewModal.showing = false
+				m.previewModal = nil
+				return m, nil
+			}
+			// Let the preview modal component handle other keys (viewport scrolling, etc.)
+			pm, cmd := m.previewModal.Update(msg)
+			if pmModal, ok := pm.(*PreviewModal); ok {
+				m.previewModal = pmModal
+			}
+			return m, cmd
+		}
+
 		switch msg.String() {
 		case "ctrl+c":
 			if m.state == StateSendingMessage {
@@ -294,14 +320,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.done = true
 			return m, tea.Quit
 		case "tab":
-			// Toggle focus between chat and event panels
+			// Cycle focus between: 1) chat box (text input), 2) session history (viewport), 3) event history (event panel)
 			var cmd tea.Cmd
-			if m.chatPanel.focused {
-				m.chatPanel.Blur()
+			if m.chatPanel.textInputFocused {
+				// Current: chat box focused -> switch to session history focused
+				m.chatPanel.BlurTextInput()
+				m.chatPanel.FocusViewport()
+			} else if m.chatPanel.viewportFocused {
+				// Current: session history focused -> switch to event history focused
+				m.chatPanel.BlurViewport()
 				m.eventPanel.Focus()
 			} else {
-				cmd = m.chatPanel.Focus()
+				// Current: event history focused -> switch to chat box focused
 				m.eventPanel.Blur()
+				cmd = m.chatPanel.FocusTextInput()
 			}
 			return m, cmd
 
@@ -369,7 +401,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+t":
 			// Focus event panel
 			if m.state != StateShowingSessionSwitcher && !m.helpOverlay.IsShowing() {
-				m.chatPanel.Blur()
+				m.chatPanel.BlurTextInput()
 				m.eventPanel.Focus()
 			}
 			return m, nil
@@ -393,16 +425,37 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.helpOverlay.showing = false
 			}
 			return m, nil
+
+		case "ctrl+p":
+			// Open preview modal for large content
+			content := m.getChatContentForPreview()
+			if content != "" {
+				// Full window width and height
+				fullWidth := m.chatPanel.width
+				fullHeight := m.chatPanel.height + 14
+				renderedContent := renderFullMarkdownPreview(content, fullWidth, fullHeight)
+				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+				m.statusBar.SetConnection("Preview mode opened")
+			} else {
+				m.statusBar.SetConnection("No content to preview")
+			}
+			return m, nil
 		}
 
 		// Forward all other keys to textinput when focused (arrows, backspace, etc.)
-		if m.chatPanel.focused {
+		if m.chatPanel.textInputFocused {
+			_, cmd := m.chatPanel.Update(msg)
+			return m, cmd
+		}
+
+		// Forward keys to chat panel viewport when it's focused
+		if m.chatPanel.viewportFocused {
 			_, cmd := m.chatPanel.Update(msg)
 			return m, cmd
 		}
 
 		// Forward keys to event panel when it's focused
-		if !m.chatPanel.focused {
+		if m.eventPanel.focused {
 			_, cmd := m.eventPanel.Update(msg)
 			return m, cmd
 		}
@@ -558,6 +611,26 @@ func (m *Model) isSessionScoped(msg WSMessageEvent) bool {
 	return msg.SessionID == "" || msg.SessionID == m.sessionID
 }
 
+// getChatContentForPreview returns the content to preview, which is the current streaming message or the last assistant message.
+func (m *Model) getChatContentForPreview() string {
+	// First, check if there's a streaming message
+	if m.chatPanel.streamingMessage != nil {
+		ts := m.chatPanel.streamingMessage.Timestamp.Format("15:04:05")
+		return fmt.Sprintf("[%s] Assistant:\n%s\n", ts, m.chatPanel.streamingMessage.Content)
+	}
+
+	// Otherwise, find the last assistant message
+	for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
+		msg := m.chatPanel.messages[i]
+		if msg.Role == "assistant" {
+			ts := msg.Timestamp.Format("15:04:05")
+			return fmt.Sprintf("[%s] Assistant:\n%s\n", ts, msg.Content)
+		}
+	}
+
+	return ""
+}
+
 // View renders the TUI layout.
 func (m *Model) View() string {
 	var out string
@@ -587,6 +660,11 @@ func (m *Model) View() string {
 	// Phase 3: permission modal on top (takes full width)
 	if m.state == StateWaitingForPermission && m.permissionModal != nil {
 		out = m.permissionModal.View() + "\n"
+	}
+
+	// Phase 3: preview modal on top (takes full width)
+	if m.previewModal != nil && m.previewModal.IsShowing() {
+		out = m.previewModal.View() + "\n"
 	}
 
 	if m.done {

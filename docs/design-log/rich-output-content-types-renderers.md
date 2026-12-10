@@ -134,43 +134,21 @@ out, err := r.Render(in)
 
 HTML is detected via `hasHTMLTags(trimmed)` and rendered as wrapped plain text via `wrapString()`. This loses all formatting and structure.
 
-### Recommended Approaches
+### Policy on HTML Generation
 
-#### Option 1: HTML-to-Markdown Converter + Glamour
+**HTML generation by the agent is actively discouraged.** 
 
-Use a Go library to convert HTML to markdown, then render with glamour:
+The TUI client is designed for terminal-based interfaces, and HTML content:
+- Loses all formatting and structure when rendered as wrapped plain text
+- Cannot be properly rendered in a terminal environment without complex HTML-to-ANSI conversion pipelines
+- Creates inconsistent user experiences across different terminal emulators
 
-**Library Options:**
-- `github.com/99designs/gohtml2md` - HTML to markdown converter
-- `github.com/avelino/go-html-to-md` - Another HTML to markdown converter
-- `github.com/microcosm-cc/bluemonday` - HTML sanitization (for security)
+**Recommendation:** Agents should generate content in **Markdown** format for all rich text output. Markdown is natively supported by the `glamour_renderer.go` and provides:
+- Full GFM support (headers, lists, code blocks, tables)
+- Syntax highlighting via `chroma` library
+- Consistent rendering across all terminal environments
 
-**Pipeline:**
-```
-HTML Input → [bluemonday sanitize] → [HTML-to-Markdown converter] → [glamour render] → ANSI Output
-```
-
-#### Option 2: HTML-to-Plaintext via `html2text` CLI
-
-Use the `html2text` CLI tool (via `uvx html2text`) to convert HTML to formatted plaintext:
-
-```bash
-uvx html2text --ignore-links < html_input.html > plaintext_output.txt
-```
-
-**Go Integration:**
-```go
-// Use os/exec to call html2text CLI
-cmd := exec.Command("uvx", "html2text", "--ignore-links")
-cmd.Stdin = strings.NewReader(htmlInput)
-output, err := cmd.Output()
-```
-
-#### Option 3: Server-Side HTML to ANSI Conversion
-
-If the HTML is complex (e.g., dashboards, charts), the server should render it to ANSI art or provide a structured `RichOutput` with `render_hint`.
-
-**Recommendation:** Use **Option 1** for simple HTML (tables, lists, paragraphs), and **Option 3** for complex HTML (dashboards, charts).
+If complex visualizations (charts, diagrams, dashboards) are required, the server should render them to **ANSI art** or provide structured `RichOutput` with `render_hint`, rather than HTML.
 
 ---
 
@@ -296,18 +274,21 @@ For complex diagrams that cannot be rendered in the terminal, the server should 
 
 | Component | File | Purpose | Dependency |
 |-----------|------|---------|------------|
-| `GlamourRenderer` | `tui/glamour_renderer.go` (new) | Markdown rendering with syntax highlighting | `charm.land/glamour/v2` |
+| `GlamourRenderer` | `tui/glamour_renderer.go` | Markdown rendering with syntax highlighting | `charm.land/glamour/v2` |
 | `JSONRenderer` | `tui/json_renderer.go` (existing) | JSON tree rendering with box-drawing characters | None (built-in) |
-| `HTMLRenderer` | `tui/html_renderer.go` (new) | HTML-to-markdown or HTML-to-plaintext conversion | `html2text` CLI or HTML-to-MD library |
 | `TableRenderer` | `tui/table_renderer.go` (optional) | Interactive tables via `bubbles/table` | `charm.land/bubbles/v2/table` |
 | `RichOutputRenderer` | `tui/rich_output_renderer.go` (new) | Server-generated ANSI art for charts/diagrams | Server-side rendering |
 
+**Note on HTML:** HTML generation by agents is actively discouraged. The TUI client renders HTML as wrapped plain text, losing all formatting. Agents should generate content in **Markdown** format for all rich text output.
+
 ---
 
-## 8. Next Steps
+## 8. Implementation Status
 
-1. **Implement `glamour_renderer.go`** - Create the glamour-based markdown renderer and update `chat_panel.go`
-2. **Add preview mode toggle** (`m` key) for complex markdown - Create the markdown preview modal component
-3. **Create `html_renderer.go`** - Implement HTML-to-markdown or HTML-to-plaintext conversion
-4. **Validate glamour integration** with existing color scheme and ensure lipgloss compatibility
-5. **Review server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering
+### Completed
+1. ✅ **Implemented `glamour_renderer.go`** - Created the glamour-based markdown renderer and updated `chat_panel.go` and `markdown_renderer.go`.
+2. ✅ **Validated glamour integration** with existing color scheme and ensured lipgloss compatibility via `lipglossWidth()` and `wrapStyledLinePreservingAnsi()`.
+
+### Pending
+3. ⏳ **Add preview mode toggle** (`m` key) for complex markdown / large code fragments - Create the markdown preview modal component to handle very large content fragments that exceed the viewport width/height.
+4. ⏳ **Review server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering.
