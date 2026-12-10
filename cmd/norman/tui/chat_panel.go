@@ -14,7 +14,8 @@ import (
 
 // ChatPanel is a scrollable chat message display with input textarea.
 type ChatPanel struct {
-	focused          bool
+	textInputFocused bool
+	viewportFocused  bool
 	width            int
 	height           int
 	messages         []ChatMessage
@@ -37,10 +38,11 @@ func NewChatPanel() ChatPanel {
 	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 
 	return ChatPanel{
-		width:     80,
-		height:    30,
-		textInput: ti,
-		viewport:  viewportModel,
+		width:            80,
+		height:           30,
+		textInput:        ti,
+		viewport:         viewportModel,
+		textInputFocused: true,
 	}
 }
 
@@ -48,11 +50,18 @@ func NewChatPanel() ChatPanel {
 func (p *ChatPanel) setStyles() {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	if p.focused {
+
+	// Text input styles
+	if p.textInputFocused {
 		p.textInput.FocusedStyle.Base = styles["border-focused"].Border(lipgloss.RoundedBorder())
-		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
 	} else {
 		p.textInput.BlurredStyle.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
+
+	// Viewport styles
+	if p.viewportFocused {
+		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
 		p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 	}
 }
@@ -112,22 +121,42 @@ func (p *ChatPanel) Init() tea.Cmd {
 
 // Update handles messages for this panel.
 func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
+	var cmds []tea.Cmd
 
-	if p.focused {
-		p.textInput, cmd = p.textInput.Update(msg)
-		return p, cmd
+	// Handle text input updates if it has focus
+	if p.textInputFocused {
+		var textInputCmd tea.Cmd
+		p.textInput, textInputCmd = p.textInput.Update(msg)
+		if textInputCmd != nil {
+			cmds = append(cmds, textInputCmd)
+		}
 	}
 
-	// Pass mouse/key events to viewport when not focused on input
+	// Always pass relevant messages to viewport to maintain its internal state
+	var viewportCmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
-		p.viewport, cmd = p.viewport.Update(msg)
-		return p, cmd
+		p.viewport, viewportCmd = p.viewport.Update(msg)
+	case tea.KeyMsg:
+		// Only let viewport handle scroll keys if it has focus
+		if p.viewportFocused {
+			p.viewport, viewportCmd = p.viewport.Update(msg)
+		}
 	default:
-		p.viewport, cmd = p.viewport.Update(msg)
-		return p, cmd
+		// For non-key/mouse messages (like viewport internal messages), always update viewport
+		p.viewport, viewportCmd = p.viewport.Update(msg)
 	}
+
+	if viewportCmd != nil {
+		cmds = append(cmds, viewportCmd)
+	}
+
+	var finalCmd tea.Cmd
+	if len(cmds) > 0 {
+		finalCmd = tea.Batch(cmds...)
+	}
+
+	return p, finalCmd
 }
 
 func (p *ChatPanel) updateStreamingViewport() {
@@ -172,16 +201,13 @@ func (p *ChatPanel) updateStreamingViewport() {
 		content = wrapString(content, maxWidth)
 		lines = append(lines, "  "+content)
 	case protocol.Markdown:
-		// For markdown, render with markdown renderer
-		contentMap := map[string]interface{}{
-			"content": p.streamingMessage.Content,
-		}
+		// For markdown, render with glamour renderer
 		allocatedWidth := int(float64(p.width) * 0.7)
 		maxWidth := allocatedWidth - 23
 		if maxWidth < 0 {
 			maxWidth = 0
 		}
-		lines = append(lines, renderMarkdown(&contentMap, maxWidth))
+		lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
 	case protocol.Text:
 		// For text, wrap and display as plain text
 		content := p.streamingMessage.Content
@@ -248,15 +274,12 @@ func (p *ChatPanel) updateViewport() {
 				content = wrapString(content, maxWidth)
 				lines = append(lines, "  "+content)
 			case protocol.Markdown:
-				contentMap := map[string]interface{}{
-					"content": p.streamingMessage.Content,
-				}
 				allocatedWidth := int(float64(p.width) * 0.7)
 				maxWidth := allocatedWidth - 23
 				if maxWidth < 0 {
 					maxWidth = 0
 				}
-				lines = append(lines, renderMarkdown(&contentMap, maxWidth))
+				lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
 			case protocol.Text:
 				fallthrough
 			default:
@@ -281,13 +304,13 @@ func (p *ChatPanel) updateViewport() {
 			ts := msg.Timestamp.Format("15:04:05")
 			lines = append(lines, "["+ts+"] "+speaker+":")
 
-			// Render content using markdown renderer to properly handle code blocks
+			// Render content using glamour markdown renderer to properly handle code blocks
 			// Pass viewport width for proper text wrapping
 			viewportWidth := p.viewport.Width
 			if viewportWidth <= 0 {
 				viewportWidth = 78 // fallback to default width
 			}
-			renderedContent := renderMarkdownString(msg.Content, viewportWidth)
+			renderedContent := renderMarkdownWithGlamour(msg.Content, viewportWidth)
 			lines = append(lines, renderedContent)
 			lines = append(lines, "")
 		}
@@ -353,17 +376,31 @@ func (p *ChatPanel) Render() string {
 	return lipgloss.JoinVertical(lipgloss.Left, header, p.viewport.View(), p.textInput.View())
 }
 
-// Focus sets the textarea to focused state and updates styles.
-func (p *ChatPanel) Focus() tea.Cmd {
-	p.focused = true
+// FocusTextInput sets the text input to focused state and updates styles.
+func (p *ChatPanel) FocusTextInput() tea.Cmd {
+	p.textInputFocused = true
+	p.viewportFocused = false
 	p.setStyles()
 	return p.textInput.Focus()
 }
 
-// Blur removes focus from the textarea.
-func (p *ChatPanel) Blur() {
-	p.focused = false
+// FocusViewport sets the viewport to focused state and updates styles.
+func (p *ChatPanel) FocusViewport() {
+	p.viewportFocused = true
+	p.textInputFocused = false
+	p.setStyles()
+}
+
+// BlurTextInput removes focus from the text input.
+func (p *ChatPanel) BlurTextInput() {
+	p.textInputFocused = false
 	p.textInput.Blur()
+	p.setStyles()
+}
+
+// BlurViewport removes focus from the viewport.
+func (p *ChatPanel) BlurViewport() {
+	p.viewportFocused = false
 	p.setStyles()
 }
 

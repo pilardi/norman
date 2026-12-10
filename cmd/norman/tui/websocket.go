@@ -13,16 +13,6 @@ import (
 	"github.com/norman/norman/pkg/protocol"
 )
 
-// wsMsgTickMsg is a message sent to trigger draining the wsMsg channel.
-type wsMsgTickMsg struct{}
-
-// wsMsgTickCmd returns a tea.Cmd that periodically sends wsMsgTickMsg.
-func wsMsgTickCmd() tea.Cmd {
-	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg {
-		return wsMsgTickMsg{}
-	})
-}
-
 // WSMessageEvent represents a parsed WebSocket event message.
 type WSMessageEvent struct {
 	Event     string                 `json:"event"`
@@ -182,14 +172,25 @@ func loadSessionHistory(model *Model, sessionID string) {
 	}
 }
 
+// SendMessageResponseMsg is returned by sendChatMessageCmd when the server responds successfully to the send message request.
+// This is NOT a websocket event; it's the HTTP/RPC response to the send message request.
+type SendMessageResponseMsg struct {
+	Response string
+}
+
+// SendMessageErrorMsg is returned by sendChatMessageCmd when there's an error sending the message.
+type SendMessageErrorMsg struct {
+	Message string
+}
+
 // sendChatMessageCmd returns a tea.Cmd that sends a chat message to the current session via HTTP POST.
-// The command returns WSMessageEvent messages that are sent to the Bubble Tea message queue
-// for proper UI updates.
+// The command returns SendMessageResponseMsg or SendMessageErrorMsg messages that are sent to the Bubble Tea message queue
+// for proper UI updates. The session history is updated ONLY from these responses, never from websocket events.
 func sendChatMessageCmd(model *Model, ctx context.Context, sessionID, message string) tea.Cmd {
 	return func() tea.Msg {
 		c, err := client.GetProtocolClient()
 		if err != nil {
-			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("failed to create client: %v", err)}
+			return SendMessageErrorMsg{Message: fmt.Sprintf("failed to create client: %v", err)}
 		}
 
 		body := protocol.SendMessageRequest{
@@ -206,32 +207,20 @@ func sendChatMessageCmd(model *Model, ctx context.Context, sessionID, message st
 				// Just reset the state and return without sending an error event that would set m.done = true.
 				return nil
 			}
-			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("send message to session %s: %v", client.ShortID(sessionID), err)}
+			return SendMessageErrorMsg{Message: fmt.Sprintf("send message to session %s: %v", client.ShortID(sessionID), err)}
 		}
 
 		parsedMsg, err := protocol.ParseSendMessageResponse(msgRsp)
 		if err != nil {
-			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("Error parsing message response: %v", err)}
+			return SendMessageErrorMsg{Message: fmt.Sprintf("Error parsing message response: %v", err)}
 		}
 
 		result := parsedMsg.GetJSON200()
 		if result != nil && result.Response != nil {
-			// Directly append to chat panel so it appears immediately (no frame delay).
-			model.chatPanel.AppendMessage(ChatMessage{
-				Role:      "assistant",
-				Content:   *result.Response,
-				Timestamp: time.Now(),
-			})
-			// Signal Update to re-render by sending a chat_updated event (non-blocking).
-			select {
-			case model.wsMsg <- WSMessageEvent{Event: "chat_updated"}:
-			default:
+			// Return the response to update the session history
+			return SendMessageResponseMsg{
+				Response: *result.Response,
 			}
-			// Update status bar to Connected
-			model.statusBar.SetConnection("Connected")
-			// Reset state to idle since the request has been answered
-			model.state = StateIdle
-			return nil
 		}
 
 		// Non-200 response: send error body via channel so user sees what went wrong.
@@ -245,6 +234,6 @@ func sendChatMessageCmd(model *Model, ctx context.Context, sessionID, message st
 				bodyBytes = e
 			}
 		}
-		return WSMessageEvent{Event: "error", Message: fmt.Sprintf("message failed (status %d): %s", parsedMsg.StatusCode(), bodyBytes)}
+		return SendMessageErrorMsg{Message: fmt.Sprintf("message failed (status %d): %s", parsedMsg.StatusCode(), bodyBytes)}
 	}
 }

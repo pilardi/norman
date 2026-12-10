@@ -27,6 +27,9 @@ const (
 	StateShowingSessionSwitcher
 )
 
+// wsMsgCheckMsg triggers checking the wsMsg channel for pending WebSocket events.
+type wsMsgCheckMsg struct{}
+
 // ChatMessage represents a single message in the chat stream.
 type ChatMessage struct {
 	Role      string
@@ -58,6 +61,7 @@ type Model struct {
 	helpOverlay     helpOverlay
 	sessionSwitcher sessionSwitcher
 	permissionModal *permissionModal
+	previewModal    *PreviewModal
 
 	// WebSocket message channel for persistent event streaming.
 	wsMsg chan WSMessageEvent
@@ -101,10 +105,10 @@ func (m *Model) Init() tea.Cmd {
 		})
 	}
 
-	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m), wsMsgTickCmd())
+	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
 
 	// Focus the chat panel and start cursor blink animation on startup
-	cmds = append(cmds, m.chatPanel.Focus())
+	cmds = append(cmds, m.chatPanel.FocusTextInput())
 
 	return tea.Batch(cmds...)
 }
@@ -163,6 +167,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.eventPanel.width = eventWidth
 		m.eventPanel.height = m.chatPanel.height
 
+		// Update preview modal if it's showing
+		if m.previewModal != nil && m.previewModal.IsShowing() {
+			pm, cmd := m.previewModal.Update(msg)
+			if pmModal, ok := pm.(*PreviewModal); ok {
+				m.previewModal = pmModal
+			}
+			return m, cmd
+		}
+
 	case cursor.BlinkMsg:
 		// Textarea should also process cursor blinks.
 		var cmd tea.Cmd
@@ -177,22 +190,45 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 
-	case wsMsgTickMsg:
-		// Drain ALL pending events from the channel before returning.
-		for {
-			select {
-			case msg, ok := <-m.wsMsg:
-				if !ok {
-					// Channel closed = connection dropped.
-					m.statusBar.SetConnection("✗ WebSocket disconnected")
-					return m, nil
-				}
-				m.handleWSMessage(msg)
-			default:
-				// No more messages, return the tick command to check again later
-				return m, wsMsgTickCmd()
+	case WSMessageEvent:
+		if msg.Event == "session_switched" {
+			// Close old WS connection and open a new one with the updated session ID.
+			if m.wsConn != nil {
+				_ = m.wsConn.Close()
 			}
+			// Update session ID and status bar
+			m.sessionID = msg.SessionID
+			m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
+			// Load session history before starting the WebSocket connection.
+			loadSessionHistory(m, msg.SessionID)
+			return m, startWebSocket(m)
 		}
+		m.handleWSMessage(msg)
+		if m.done {
+			return m, tea.Quit
+		}
+		return m, readWSMsg(m.wsMsg)
+
+	case SendMessageResponseMsg:
+		// Update session history from the server's response to the send message request
+		m.chatPanel.AppendMessage(ChatMessage{
+			Role:      "assistant",
+			Content:   msg.Response,
+			Timestamp: time.Now(),
+		})
+		m.statusBar.SetConnection("Connected")
+		m.state = StateIdle
+
+	case SendMessageErrorMsg:
+		m.statusBar.SetConnection("✗ " + msg.Message)
+		m.chatPanel.AppendMessage(ChatMessage{
+			Role:      "system",
+			Content:   msg.Message,
+			Timestamp: time.Now(),
+		})
+
+	case wsMsgCheckMsg:
+		return m, readWSMsg(m.wsMsg)
 
 	case tea.KeyMsg:
 		// Phase 3: help overlay dismissal (always handled first)
@@ -263,6 +299,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		// Phase 3: preview modal dismissal / interaction
+		if m.previewModal != nil && m.previewModal.IsShowing() {
+			switch msg.String() {
+			case "esc", "q", "ctrl+p":
+				m.previewModal.showing = false
+				m.previewModal = nil
+				return m, nil
+			}
+			// Let the preview modal component handle other keys (viewport scrolling, etc.)
+			pm, cmd := m.previewModal.Update(msg)
+			if pmModal, ok := pm.(*PreviewModal); ok {
+				m.previewModal = pmModal
+			}
+			return m, cmd
+		}
+
 		switch msg.String() {
 		case "ctrl+c":
 			if m.state == StateSendingMessage {
@@ -286,14 +338,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.done = true
 			return m, tea.Quit
 		case "tab":
-			// Toggle focus between chat and event panels
+			// Cycle focus between: 1) chat box (text input), 2) session history (viewport), 3) event history (event panel)
 			var cmd tea.Cmd
-			if m.chatPanel.focused {
-				m.chatPanel.Blur()
+			if m.chatPanel.textInputFocused {
+				// Current: chat box focused -> switch to session history focused
+				m.chatPanel.BlurTextInput()
+				m.chatPanel.FocusViewport()
+			} else if m.chatPanel.viewportFocused {
+				// Current: session history focused -> switch to event history focused
+				m.chatPanel.BlurViewport()
 				m.eventPanel.Focus()
 			} else {
-				cmd = m.chatPanel.Focus()
+				// Current: event history focused -> switch to chat box focused
 				m.eventPanel.Blur()
+				cmd = m.chatPanel.FocusTextInput()
 			}
 			return m, cmd
 
@@ -361,7 +419,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+t":
 			// Focus event panel
 			if m.state != StateShowingSessionSwitcher && !m.helpOverlay.IsShowing() {
-				m.chatPanel.Blur()
+				m.chatPanel.BlurTextInput()
 				m.eventPanel.Focus()
 			}
 			return m, nil
@@ -385,16 +443,37 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.helpOverlay.showing = false
 			}
 			return m, nil
+
+		case "ctrl+p":
+			// Open preview modal for large content
+			content := m.getChatContentForPreview()
+			if content != "" {
+				// Full window width and height
+				fullWidth := m.chatPanel.width
+				fullHeight := m.chatPanel.height + 14
+				renderedContent := renderFullMarkdownPreview(content, fullWidth, fullHeight)
+				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+				m.statusBar.SetConnection("Preview mode opened")
+			} else {
+				m.statusBar.SetConnection("No content to preview")
+			}
+			return m, nil
 		}
 
 		// Forward all other keys to textinput when focused (arrows, backspace, etc.)
-		if m.chatPanel.focused {
+		if m.chatPanel.textInputFocused {
+			_, cmd := m.chatPanel.Update(msg)
+			return m, cmd
+		}
+
+		// Forward keys to chat panel viewport when it's focused
+		if m.chatPanel.viewportFocused {
 			_, cmd := m.chatPanel.Update(msg)
 			return m, cmd
 		}
 
 		// Forward keys to event panel when it's focused
-		if !m.chatPanel.focused {
+		if m.eventPanel.focused {
 			_, cmd := m.eventPanel.Update(msg)
 			return m, cmd
 		}
@@ -405,58 +484,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sessionSwitcher = newSessionSwitcher(msg.items)
 			m.state = StateShowingSessionSwitcher
 			return m, nil
-
-		case WSMessageEvent:
-			if msg.Event == "chat_updated" {
-				// Drain ALL remaining events from the channel before returning,
-				// so View() renders with fully up-to-date content (no stale gap).
-				for {
-					select {
-					case ev, ok := <-m.wsMsg:
-						if !ok {
-							m.statusBar.SetConnection("✗ WebSocket disconnected")
-							return m, nil
-						}
-						m.handleWSMessage(ev)
-					default:
-						// Ensure viewport is updated with all processed messages before re-rendering
-						m.chatPanel.updateViewport()
-						return m, nil
-					}
-				}
-			}
-			if msg.Event == "session_switched" {
-				// Close old WS connection and open a new one with the updated session ID.
-				if m.wsConn != nil {
-					_ = m.wsConn.Close()
-				}
-				// Update session ID and status bar
-				m.sessionID = msg.SessionID
-				m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
-				// Load session history before starting the WebSocket connection.
-				loadSessionHistory(m, msg.SessionID)
-				return m, startWebSocket(m)
-			}
-			m.handleWSMessage(msg)
-			if m.done {
-				return m, tea.Quit
-			}
-		}
-
-		// Drain ALL pending events from the channel before returning.
-		for {
-			select {
-			case msg, ok := <-m.wsMsg:
-				if !ok {
-					// Channel closed = connection dropped.
-					m.statusBar.SetConnection("✗ WebSocket disconnected")
-					return m, nil
-				}
-				m.handleWSMessage(msg)
-			default:
-				// No more messages, return the tick command to check again later
-				return m, wsMsgTickCmd()
-			}
 		}
 	}
 
@@ -479,16 +506,16 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		if m.isSessionScoped(msg) {
 			m.eventPanel.AppendEvent("tool_call", msg.Message)
 		}
+	case "chat_updated":
+		if m.isSessionScoped(msg) {
+			m.eventPanel.AppendEvent("chat_updated", msg.Message)
+		}
 	case "turn_completed":
 		m.statusBar.SetConnection("Connected")
 	case "task_complete":
 	case "task_failed":
-		// Show error in the chat panel
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "assistant",
-			Content:   "[Task failed]",
-			Timestamp: time.Now(),
-		})
+		// Show error in the event panel
+		m.eventPanel.AppendEvent("error", "[Task failed]")
 	case "session_switched":
 		m.sessionID = msg.SessionID
 		m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
@@ -501,18 +528,8 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 
 		if msg.SessionID != "" {
 			m.statusBar.SetConnection(fmt.Sprintf("✓ Using session %s", truncate(msg.SessionID, 12)))
-			m.chatPanel.AppendMessage(ChatMessage{
-				Role:      "system",
-				Content:   fmt.Sprintf("Using existing session in workspace %s — type a message to start.", m.workspaceName),
-				Timestamp: time.Now(),
-			})
 		} else {
 			m.statusBar.SetConnection("✓ New session created")
-			m.chatPanel.AppendMessage(ChatMessage{
-				Role:      "system",
-				Content:   fmt.Sprintf("New session created in workspace %s — type a message to start.", msg.Message),
-				Timestamp: time.Now(),
-			})
 		}
 	case "session_closed":
 		m.statusBar.SetConnection(fmt.Sprintf("✗ Session closed: %s", truncate(msg.Message, 20)))
@@ -520,33 +537,12 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.statusBar.SetConnection("⚠ Session compressed — context trimmed")
 	case "compress_completed":
 		m.statusBar.SetConnection("✓ Session compressed")
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "session_create_error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 		m.done = true // TUI will quit after current view render.
 		m.fatalError = fmt.Errorf("%s", msg.Message)
-	case "assistant_response":
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "assistant",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "connection_error":
 		// Ignore connection errors that are due to intentional closure (e.g., session switch)
 		if strings.Contains(msg.Message, "use of closed network connection") ||
@@ -560,16 +556,9 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.eventPanel.AppendEvent("error", msg.Message)
 	case "task_progress":
 		if m.isSessionScoped(msg) {
-			// Check if this is a streaming text chunk or a progress message
-			msgStr := msg.Message
-
-			if !isProgressMessage(msgStr) {
-				// It's a streaming text chunk - append to chat panel's streaming message
-				m.chatPanel.AppendStreamingChunk(msgStr)
-			} else {
-				// It's a progress message - add to events panel
-				m.eventPanel.AppendEvent("progress", msgStr)
-			}
+			// All task_progress events go to the event panel, not the chat panel
+			// The session history is updated ONLY from the server response to the send message request
+			m.eventPanel.AppendEvent("progress", msg.Message)
 		}
 	case "thinking_progress":
 		if m.isSessionScoped(msg) {
@@ -600,6 +589,26 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 // Events with an empty SessionID are global (e.g., emergent tasks) and always shown.
 func (m *Model) isSessionScoped(msg WSMessageEvent) bool {
 	return msg.SessionID == "" || msg.SessionID == m.sessionID
+}
+
+// getChatContentForPreview returns the content to preview, which is the current streaming message or the last assistant message.
+func (m *Model) getChatContentForPreview() string {
+	// First, check if there's a streaming message
+	if m.chatPanel.streamingMessage != nil {
+		ts := m.chatPanel.streamingMessage.Timestamp.Format("15:04:05")
+		return fmt.Sprintf("[%s] Assistant:\n%s\n", ts, m.chatPanel.streamingMessage.Content)
+	}
+
+	// Otherwise, find the last assistant message
+	for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
+		msg := m.chatPanel.messages[i]
+		if msg.Role == "assistant" {
+			ts := msg.Timestamp.Format("15:04:05")
+			return fmt.Sprintf("[%s] Assistant:\n%s\n", ts, msg.Content)
+		}
+	}
+
+	return ""
 }
 
 // View renders the TUI layout.
@@ -633,9 +642,28 @@ func (m *Model) View() string {
 		out = m.permissionModal.View() + "\n"
 	}
 
+	// Phase 3: preview modal on top (takes full width)
+	if m.previewModal != nil && m.previewModal.IsShowing() {
+		out = m.previewModal.View() + "\n"
+	}
+
 	if m.done {
 		out += "\nSession closed.\n"
 	}
 
 	return out
+}
+
+// readWSMsg returns a tea.Cmd that reads from the wsMsg channel and returns
+// WSMessageEvent messages. If the channel is empty, it uses tea.Tick to
+// schedule a check later, preventing the UI from freezing while avoiding high CPU usage.
+func readWSMsg(wsMsgChan chan WSMessageEvent) tea.Cmd {
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg {
+		select {
+		case ev := <-wsMsgChan:
+			return ev
+		default:
+			return wsMsgCheckMsg{}
+		}
+	})
 }
