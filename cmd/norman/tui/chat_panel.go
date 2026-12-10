@@ -132,38 +132,23 @@ func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// Handle viewport updates if it has focus
-	if p.viewportFocused {
-		var viewportCmd tea.Cmd
-		switch msg := msg.(type) {
-		case tea.MouseMsg:
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		case tea.KeyMsg:
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		default:
+	// Always pass relevant messages to viewport to maintain its internal state
+	var viewportCmd tea.Cmd
+	switch msg := msg.(type) {
+	case tea.MouseMsg:
+		p.viewport, viewportCmd = p.viewport.Update(msg)
+	case tea.KeyMsg:
+		// Only let viewport handle scroll keys if it has focus
+		if p.viewportFocused {
 			p.viewport, viewportCmd = p.viewport.Update(msg)
 		}
-
-		if viewportCmd != nil {
-			cmds = append(cmds, viewportCmd)
-		}
+	default:
+		// For non-key/mouse messages (like viewport internal messages), always update viewport
+		p.viewport, viewportCmd = p.viewport.Update(msg)
 	}
 
-	// If neither textInput nor viewport is focused, pass events to viewport as fallback
-	if !p.textInputFocused && !p.viewportFocused {
-		var viewportCmd tea.Cmd
-		switch msg := msg.(type) {
-		case tea.MouseMsg:
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		case tea.KeyMsg:
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		default:
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		}
-
-		if viewportCmd != nil {
-			cmds = append(cmds, viewportCmd)
-		}
+	if viewportCmd != nil {
+		cmds = append(cmds, viewportCmd)
 	}
 
 	var finalCmd tea.Cmd

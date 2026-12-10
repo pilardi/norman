@@ -209,6 +209,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, readWSMsg(m.wsMsg)
 
+	case SendMessageResponseMsg:
+		// Update session history from the server's response to the send message request
+		m.chatPanel.AppendMessage(ChatMessage{
+			Role:      "assistant",
+			Content:   msg.Response,
+			Timestamp: time.Now(),
+		})
+		m.statusBar.SetConnection("Connected")
+		m.state = StateIdle
+
+	case SendMessageErrorMsg:
+		m.statusBar.SetConnection("✗ " + msg.Message)
+		m.chatPanel.AppendMessage(ChatMessage{
+			Role:      "system",
+			Content:   msg.Message,
+			Timestamp: time.Now(),
+		})
+
 	case wsMsgCheckMsg:
 		return m, readWSMsg(m.wsMsg)
 
@@ -488,16 +506,16 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		if m.isSessionScoped(msg) {
 			m.eventPanel.AppendEvent("tool_call", msg.Message)
 		}
+	case "chat_updated":
+		if m.isSessionScoped(msg) {
+			m.eventPanel.AppendEvent("chat_updated", msg.Message)
+		}
 	case "turn_completed":
 		m.statusBar.SetConnection("Connected")
 	case "task_complete":
 	case "task_failed":
-		// Show error in the chat panel
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "assistant",
-			Content:   "[Task failed]",
-			Timestamp: time.Now(),
-		})
+		// Show error in the event panel
+		m.eventPanel.AppendEvent("error", "[Task failed]")
 	case "session_switched":
 		m.sessionID = msg.SessionID
 		m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
@@ -510,18 +528,8 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 
 		if msg.SessionID != "" {
 			m.statusBar.SetConnection(fmt.Sprintf("✓ Using session %s", truncate(msg.SessionID, 12)))
-			m.chatPanel.AppendMessage(ChatMessage{
-				Role:      "system",
-				Content:   fmt.Sprintf("Using existing session in workspace %s — type a message to start.", m.workspaceName),
-				Timestamp: time.Now(),
-			})
 		} else {
 			m.statusBar.SetConnection("✓ New session created")
-			m.chatPanel.AppendMessage(ChatMessage{
-				Role:      "system",
-				Content:   fmt.Sprintf("New session created in workspace %s — type a message to start.", msg.Message),
-				Timestamp: time.Now(),
-			})
 		}
 	case "session_closed":
 		m.statusBar.SetConnection(fmt.Sprintf("✗ Session closed: %s", truncate(msg.Message, 20)))
@@ -529,33 +537,12 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.statusBar.SetConnection("⚠ Session compressed — context trimmed")
 	case "compress_completed":
 		m.statusBar.SetConnection("✓ Session compressed")
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "session_create_error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "error":
 		m.statusBar.SetConnection("✗ " + msg.Message)
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "system",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 		m.done = true // TUI will quit after current view render.
 		m.fatalError = fmt.Errorf("%s", msg.Message)
-	case "assistant_response":
-		m.chatPanel.AppendMessage(ChatMessage{
-			Role:      "assistant",
-			Content:   msg.Message,
-			Timestamp: time.Now(),
-		})
 	case "connection_error":
 		// Ignore connection errors that are due to intentional closure (e.g., session switch)
 		if strings.Contains(msg.Message, "use of closed network connection") ||
@@ -569,16 +556,9 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.eventPanel.AppendEvent("error", msg.Message)
 	case "task_progress":
 		if m.isSessionScoped(msg) {
-			// Check if this is a streaming text chunk or a progress message
-			msgStr := msg.Message
-
-			if !isProgressMessage(msgStr) {
-				// It's a streaming text chunk - append to chat panel's streaming message
-				m.chatPanel.AppendStreamingChunk(msgStr)
-			} else {
-				// It's a progress message - add to events panel
-				m.eventPanel.AppendEvent("progress", msgStr)
-			}
+			// All task_progress events go to the event panel, not the chat panel
+			// The session history is updated ONLY from the server response to the send message request
+			m.eventPanel.AppendEvent("progress", msg.Message)
 		}
 	case "thinking_progress":
 		if m.isSessionScoped(msg) {

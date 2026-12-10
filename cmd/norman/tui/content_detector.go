@@ -67,19 +67,3 @@ func hasMarkdown(s string) bool {
 	}
 	return false
 }
-
-// isProgressMessage checks if a message is a progress/event message rather than streaming text.
-func isProgressMessage(msg string) bool {
-	// Progress messages typically start with specific phrases
-	lowerMsg := strings.ToLower(msg)
-	return strings.HasPrefix(lowerMsg, "executing task...") ||
-		strings.HasPrefix(lowerMsg, "llm turn") ||
-		strings.HasPrefix(lowerMsg, "executing tool:") ||
-		strings.HasPrefix(lowerMsg, "tool '") ||
-		strings.HasPrefix(lowerMsg, "tool completed:") ||
-		strings.HasPrefix(lowerMsg, "tool '") && strings.Contains(lowerMsg, "completed:") ||
-		strings.Contains(lowerMsg, "item.started") ||
-		strings.Contains(lowerMsg, "item.completed") ||
-		strings.Contains(lowerMsg, "turn completed") ||
-		strings.Contains(lowerMsg, "turn failed")
-}
