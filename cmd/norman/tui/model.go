@@ -64,6 +64,9 @@ type Model struct {
 	previewModal    *PreviewModal
 	messagePicker   *MessagePickerModel
 
+	// Index of the last previewed assistant message in chatPanel.messages (or -1 if not set)
+	lastPreviewedAssistantMsgIdx int
+
 	// WebSocket message channel for persistent event streaming.
 	wsMsg chan WSMessageEvent
 	// Buffered to prevent blocking on channel send (max 100 pending events).
@@ -234,6 +237,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fullHeight := m.chatPanel.height + 14
 		renderedContent := renderFullMarkdownPreview(msg.Message.Content, fullWidth, fullHeight)
 		m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+
+		// Store the index of the previewed message in chatPanel.messages
+		idx := -1
+		for i, mMsg := range m.chatPanel.messages {
+			if mMsg.Role == "assistant" && mMsg.Content == msg.Message.Content {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			m.lastPreviewedAssistantMsgIdx = idx
+		}
+
 		m.messagePicker = nil // Close the message picker explicitly
 		m.statusBar.SetConnection("Preview mode opened (press Esc to go back to message list)")
 		return m, nil
@@ -333,10 +349,30 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Close preview modal
 				m.previewModal = nil
 
-				// Reopen message picker
+				// Reopen message picker with focus on the last previewed message if available
 				fullWidth := m.chatPanel.width
 				fullHeight := m.chatPanel.height + 14
+
+				// Create message picker
 				m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
+
+				// Set cursor to last previewed message index if available
+				if m.lastPreviewedAssistantMsgIdx >= 0 {
+					// Find the index in the message picker's list items
+					// The list items are assistant messages only, in order
+					listIndex := 0
+					for i := 0; i < len(m.chatPanel.messages); i++ {
+						if m.chatPanel.messages[i].Role == "assistant" {
+							if i == m.lastPreviewedAssistantMsgIdx {
+								// Set selected item to listIndex
+								m.messagePicker.SetSelectedIndex(listIndex)
+								break
+							}
+							listIndex++
+						}
+					}
+				}
+
 				m.statusBar.SetConnection("Message picker reopened (press Enter to preview, Esc to cancel)")
 
 				return m, nil
@@ -397,15 +433,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.chatPanel.viewportFocused {
 				// If viewport is focused, open preview for the last assistant message or streaming message
 				var msgToPreview ChatMessage
+				var previewedIdx = -1
 				hasStreaming := m.chatPanel.streamingMessage != nil
 				if hasStreaming {
 					msgToPreview = *m.chatPanel.streamingMessage
+					// streamingMessage is not in chatPanel.messages, so previewedIdx remains -1
 				} else {
 					// Find the last assistant message
 					found := false
 					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
 						if m.chatPanel.messages[i].Role == "assistant" {
 							msgToPreview = m.chatPanel.messages[i]
+							previewedIdx = i
 							found = true
 							break
 						}
@@ -418,6 +457,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
 						return m, nil
 					}
+				}
+
+				// Store the index of the previewed message
+				if previewedIdx >= 0 {
+					m.lastPreviewedAssistantMsgIdx = previewedIdx
 				}
 
 				// Open preview modal for this message

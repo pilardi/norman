@@ -191,3 +191,8 @@ func (m *MessagePickerModel) IsShowing() bool {
 type MessagePickerSelectedMsg struct {
 	Message ChatMessage
 }
+
+// SetSelectedIndex sets the selected item index in the list
+func (m *MessagePickerModel) SetSelectedIndex(index int) {
+	m.list.Select(index)
+}
