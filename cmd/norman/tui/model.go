@@ -395,11 +395,37 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.chatPanel.viewportFocused {
-				// If viewport is focused, open message picker
+				// If viewport is focused, open preview for the last assistant message or streaming message
+				var msgToPreview ChatMessage
+				hasStreaming := m.chatPanel.streamingMessage != nil
+				if hasStreaming {
+					msgToPreview = *m.chatPanel.streamingMessage
+				} else {
+					// Find the last assistant message
+					found := false
+					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
+						if m.chatPanel.messages[i].Role == "assistant" {
+							msgToPreview = m.chatPanel.messages[i]
+							found = true
+							break
+						}
+					}
+					if !found {
+						// No assistant message found, fall back to opening message picker
+						fullWidth := m.chatPanel.width
+						fullHeight := m.chatPanel.height + 14
+						m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
+						m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
+						return m, nil
+					}
+				}
+
+				// Open preview modal for this message
 				fullWidth := m.chatPanel.width
 				fullHeight := m.chatPanel.height + 14
-				m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-				m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
+				renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
+				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+				m.statusBar.SetConnection("Preview mode opened (press Esc to close)")
 				return m, nil
 			}
 			input := m.chatPanel.textInput.Value()
