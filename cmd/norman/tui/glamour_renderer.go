@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"strings"
 
 	"charm.land/glamour/v2"
@@ -11,16 +12,22 @@ import (
 // glamourRenderer is a singleton instance of the glamour term renderer.
 var glamourRenderer *glamour.TermRenderer
 
-// initGlamourRenderer initializes the glamour renderer with default dark theme.
+// initGlamourRenderer initializes the glamour renderer with style from GLAMOUR_STYLE environment variable or default dark theme.
 func initGlamourRenderer() {
 	if glamourRenderer != nil {
 		return
 	}
 
-	// Create glamour term renderer with dark theme
+	// Determine style: respect GLAMOUR_STYLE environment variable, fallback to dark
+	glamourStyle := os.Getenv("GLAMOUR_STYLE")
+	if glamourStyle == "" {
+		glamourStyle = styles.DarkStyle
+	}
+
+	// Create glamour term renderer
 	// Glamour uses goldmark as the markdown parser and chroma for syntax highlighting
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(styles.DarkStyleConfig),
+		glamour.WithStandardStyle(glamourStyle),
 		glamour.WithWordWrap(0), // Word wrap is handled at the chat panel level
 	)
 	if err != nil {
