@@ -251,7 +251,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.messagePicker = nil // Close the message picker explicitly
-		m.statusBar.SetConnection("Preview mode opened (press Esc to go back to message list)")
 		return m, nil
 
 	case wsMsgCheckMsg:
@@ -373,8 +372,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 
-				m.statusBar.SetConnection("Message picker reopened (press Enter to preview, Esc to cancel)")
-
 				return m, nil
 			}
 			// Let the preview modal component handle other keys (viewport scrolling, etc.)
@@ -454,7 +451,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						fullWidth := m.chatPanel.width
 						fullHeight := m.chatPanel.height + 14
 						m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-						m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
 						return m, nil
 					}
 				}
@@ -469,7 +465,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				fullHeight := m.chatPanel.height + 14
 				renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
 				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
-				m.statusBar.SetConnection("Preview mode opened (press Esc to close)")
 				return m, nil
 			}
 			input := m.chatPanel.textInput.Value()
@@ -561,7 +556,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			fullWidth := m.chatPanel.width
 			fullHeight := m.chatPanel.height + 14
 			m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-			m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
 			return m, nil
 		}
 
