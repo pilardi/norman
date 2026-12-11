@@ -3,9 +3,9 @@ package tui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // assistantMessageItem represents an assistant message in the message picker list.
@@ -160,7 +160,30 @@ func (m *MessagePickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View implements tea.Model interface.
-func (m *MessagePickerModel) View() string {
+func (m *MessagePickerModel) View() tea.View {
+	if !m.showing {
+		return tea.NewView("")
+	}
+
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
+	header := styles["primary"].Bold(true).Render("📄 Select Message to Preview")
+	footer := styles["secondary"].Render(m.closeHint)
+
+	// Join header, list, and footer
+	view := lipgloss.JoinVertical(lipgloss.Center,
+		header,
+		m.list.View(),
+		footer,
+	)
+
+	// Place the view in the center of the screen
+	return tea.NewView(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view))
+}
+
+// RenderString returns the message picker view as a string.
+func (m *MessagePickerModel) RenderString() string {
 	if !m.showing {
 		return ""
 	}

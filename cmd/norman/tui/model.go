@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/cursor"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/gorilla/websocket"
 	"github.com/norman/norman/pkg/client"
 )
@@ -146,7 +146,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Update viewport width
-		m.chatPanel.viewport.Width = contentWidth
+		m.chatPanel.viewport.SetWidth(contentWidth)
 
 		// Update textarea width
 		m.chatPanel.textInput.SetWidth(contentWidth)
@@ -160,14 +160,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if eventContentWidth < 0 {
 			eventContentWidth = 0
 		}
-		m.eventPanel.viewport.Width = eventContentWidth
+		m.eventPanel.viewport.SetWidth(eventContentWidth)
 
 		// Event panel viewport height: panel height - 1 for header
 		eventViewportHeight := m.chatPanel.height - 1
 		if eventViewportHeight < 0 {
 			eventViewportHeight = 0
 		}
-		m.eventPanel.viewport.Height = eventViewportHeight
+		m.eventPanel.viewport.SetHeight(eventViewportHeight)
 		m.eventPanel.width = eventWidth
 		m.eventPanel.height = m.chatPanel.height
 
@@ -691,7 +691,7 @@ func (m *Model) isSessionScoped(msg WSMessageEvent) bool {
 }
 
 // View renders the TUI layout.
-func (m *Model) View() string {
+func (m *Model) View() tea.View {
 	var out string
 
 	// Status bar at top
@@ -713,29 +713,29 @@ func (m *Model) View() string {
 
 	// Phase 3: session switcher modal on top (takes full width)
 	if m.state == StateShowingSessionSwitcher {
-		out = m.sessionSwitcher.showModal() + "\n"
+		out = m.sessionSwitcher.showModal()
 	}
 
 	// Phase 3: permission modal on top (takes full width)
 	if m.state == StateWaitingForPermission && m.permissionModal != nil {
-		out = m.permissionModal.View() + "\n"
+		out = m.permissionModal.RenderString() + "\n"
 	}
 
 	// Phase 3: preview modal on top (takes full width)
 	if m.previewModal != nil && m.previewModal.IsShowing() {
-		out = m.previewModal.View() + "\n"
+		out = m.previewModal.RenderString() + "\n"
 	}
 
 	// Phase 3: message picker on top (takes full width)
 	if m.messagePicker != nil && m.messagePicker.IsShowing() {
-		out = m.messagePicker.View() + "\n"
+		out = m.messagePicker.RenderString() + "\n"
 	}
 
 	if m.done {
 		out += "\nSession closed.\n"
 	}
 
-	return out
+	return tea.NewView(out)
 }
 
 // readWSMsg returns a tea.Cmd that reads from the wsMsg channel and returns

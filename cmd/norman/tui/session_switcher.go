@@ -3,8 +3,8 @@ package tui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	"github.com/norman/norman/pkg/client"
 )
 
@@ -26,13 +26,18 @@ func (s *sessionSwitcher) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View implements tea.Model interface.
-func (s *sessionSwitcher) View() string {
+func (s *sessionSwitcher) View() tea.View {
+	return tea.NewView(s.list.View())
+}
+
+// RenderString returns the session switcher view as a string.
+func (s *sessionSwitcher) RenderString() string {
 	return s.list.View()
 }
 
-// showModal renders the session switcher modal (alias for View).
+// showModal renders the session switcher modal (alias for RenderString).
 func (s *sessionSwitcher) showModal() string {
-	return s.View()
+	return s.RenderString() + "\n"
 }
 
 func switchToSession(sessionID string) tea.Cmd {

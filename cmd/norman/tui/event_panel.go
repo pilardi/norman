@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // EventPanel is the event/task panel with focus-aware border styling.
@@ -24,7 +24,7 @@ type EventPanel struct {
 func NewEventPanel() EventPanel {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	viewportModel := viewport.New(30, 20)
+	viewportModel := viewport.New(viewport.WithWidth(30), viewport.WithHeight(20))
 	viewportModel.Style = styles["border-default"]
 	return EventPanel{
 		width:    30,
@@ -44,7 +44,7 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 
 	// Max line length for the content line (timestamp + message)
 	// viewport.Width is the content width of the viewport
-	maxLineLen := p.viewport.Width - 2
+	maxLineLen := p.viewport.Width() - 2
 	if maxLineLen < 30 {
 		maxLineLen = 30
 	}
@@ -172,8 +172,8 @@ func (p *EventPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View implements tea.Model interface.
-func (p *EventPanel) View() string {
-	return p.Render()
+func (p *EventPanel) View() tea.View {
+	return tea.NewView(p.Render())
 }
 
 // Render renders the event panel view with focus-aware border.

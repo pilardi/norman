@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/norman/norman/pkg/client"
 	"github.com/norman/norman/pkg/protocol"
 )
@@ -28,7 +28,7 @@ func Main(workspaceName, sessionID string, provider string) {
 	defer cancel()
 	c, err := client.GetProtocolClient()
 	if err != nil || c == nil {
-		p := tea.NewProgram(model, tea.WithAltScreen())
+		p := tea.NewProgram(model)
 		finalModel, runErr := p.Run()
 		if runErr != nil {
 			fmt.Fprintf(os.Stderr, "TUI error: program was killed: %v\n", runErr)
@@ -47,7 +47,7 @@ func Main(workspaceName, sessionID string, provider string) {
 
 	// Test a quick RPC call to confirm the server is actually responding.
 	if _, err = c.GetVersion(ctx); err != nil {
-		p := tea.NewProgram(model, tea.WithAltScreen())
+		p := tea.NewProgram(model)
 		finalModel, runErr := p.Run()
 		if runErr != nil {
 			fmt.Fprintf(os.Stderr, "TUI error: program was killed: %v\n", runErr)
@@ -64,7 +64,7 @@ func Main(workspaceName, sessionID string, provider string) {
 		return
 	}
 
-	p := tea.NewProgram(model, tea.WithAltScreen())
+	p := tea.NewProgram(model)
 	finalModel, err := p.Run()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "TUI error: program was killed: %v\n", err)

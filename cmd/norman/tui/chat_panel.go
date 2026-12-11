@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -34,7 +34,7 @@ func NewChatPanel() ChatPanel {
 	ti.SetWidth(78)
 	ti.ShowLineNumbers = false
 
-	viewportModel := viewport.New(78, 30)
+	viewportModel := viewport.New(viewport.WithWidth(78), viewport.WithHeight(30))
 	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 
 	return ChatPanel{
@@ -52,11 +52,13 @@ func (p *ChatPanel) setStyles() {
 	styles := cs.ToLipglossStyles()
 
 	// Text input styles
+	ts := p.textInput.Styles()
 	if p.textInputFocused {
-		p.textInput.FocusedStyle.Base = styles["border-focused"].Border(lipgloss.RoundedBorder())
+		ts.Focused.Base = styles["border-focused"].Border(lipgloss.RoundedBorder())
 	} else {
-		p.textInput.BlurredStyle.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
+		ts.Blurred.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
 	}
+	p.textInput.SetStyles(ts)
 
 	// Viewport styles
 	if p.viewportFocused {
@@ -78,7 +80,7 @@ func (p *ChatPanel) updateViewportHeight() {
 	p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder()).MaxHeight(vh)
 	// Also set a fixed height so the viewport always takes exactly this much space,
 	// guaranteeing the text input is visible below it.
-	p.viewport.Height = vh
+	p.viewport.SetHeight(vh)
 }
 
 // AppendMessage adds a message to the chat stream and updates the viewport.
@@ -308,7 +310,7 @@ func (p *ChatPanel) updateViewport() {
 			if isLargeMessage(msg.Content) {
 				// Render snippet for large messages
 				snippet := getMessageSnippet(msg.Content, 5)
-				viewportWidth := p.viewport.Width
+				viewportWidth := p.viewport.Width()
 				if viewportWidth <= 0 {
 					viewportWidth = 78 // fallback to default width
 				}
@@ -316,7 +318,7 @@ func (p *ChatPanel) updateViewport() {
 				lines = append(lines, renderedSnippet)
 			} else {
 				// Render full content for small messages
-				viewportWidth := p.viewport.Width
+				viewportWidth := p.viewport.Width()
 				if viewportWidth <= 0 {
 					viewportWidth = 78 // fallback to default width
 				}
@@ -449,6 +451,6 @@ func (p *ChatPanel) BlurViewport() {
 }
 
 // View implements tea.Model interface.
-func (p *ChatPanel) View() string {
-	return p.Render()
+func (p *ChatPanel) View() tea.View {
+	return tea.NewView(p.Render())
 }
