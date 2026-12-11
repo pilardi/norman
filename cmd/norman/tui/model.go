@@ -394,6 +394,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusBar.SetConnection("Working, please wait...")
 				return m, nil
 			}
+			if m.chatPanel.viewportFocused {
+				// If viewport is focused, open message picker
+				fullWidth := m.chatPanel.width
+				fullHeight := m.chatPanel.height + 14
+				m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
+				m.statusBar.SetConnection("Message picker opened (press Enter to preview, Esc to cancel)")
+				return m, nil
+			}
 			input := m.chatPanel.textInput.Value()
 			if input == "" {
 				return m, nil
