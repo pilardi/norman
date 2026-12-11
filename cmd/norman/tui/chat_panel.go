@@ -304,14 +304,25 @@ func (p *ChatPanel) updateViewport() {
 			ts := msg.Timestamp.Format("15:04:05")
 			lines = append(lines, "["+ts+"] "+speaker+":")
 
-			// Render content using glamour markdown renderer to properly handle code blocks
-			// Pass viewport width for proper text wrapping
-			viewportWidth := p.viewport.Width
-			if viewportWidth <= 0 {
-				viewportWidth = 78 // fallback to default width
+			// Check if message is large
+			if isLargeMessage(msg.Content) {
+				// Render snippet for large messages
+				snippet := getMessageSnippet(msg.Content, 5)
+				viewportWidth := p.viewport.Width
+				if viewportWidth <= 0 {
+					viewportWidth = 78 // fallback to default width
+				}
+				renderedSnippet := renderMarkdownWithGlamour(snippet, viewportWidth)
+				lines = append(lines, renderedSnippet)
+			} else {
+				// Render full content for small messages
+				viewportWidth := p.viewport.Width
+				if viewportWidth <= 0 {
+					viewportWidth = 78 // fallback to default width
+				}
+				renderedContent := renderMarkdownWithGlamour(msg.Content, viewportWidth)
+				lines = append(lines, renderedContent)
 			}
-			renderedContent := renderMarkdownWithGlamour(msg.Content, viewportWidth)
-			lines = append(lines, renderedContent)
 			lines = append(lines, "")
 		}
 	}
@@ -319,6 +330,39 @@ func (p *ChatPanel) updateViewport() {
 	p.viewport.SetContent(content)
 	// Scroll to bottom of visible area.
 	p.viewport.GotoBottom()
+}
+
+// isLargeMessage determines if a message is considered "large" based on lines or characters.
+func isLargeMessage(content string) bool {
+	// Check by characters first
+	if len(content) > 500 {
+		return true
+	}
+	// Check by lines
+	lines := strings.Split(content, "\n")
+	return len(lines) > 10
+}
+
+// getMessageSnippet generates a snippet of the message content for display in the session history.
+func getMessageSnippet(content string, maxLines int) string {
+	lines := strings.Split(content, "\n")
+
+	// Return first maxLines+1 lines, with the last line having " ..." appended
+	includeLines := maxLines + 1
+	if len(lines) > includeLines {
+		snippetLines := lines[:includeLines]
+		// Append " ..." to the last line
+		lastLine := snippetLines[len(snippetLines)-1]
+		snippetLines[len(snippetLines)-1] = lastLine + " ..."
+		return strings.Join(snippetLines, "\n")
+	}
+
+	// If lines <= includeLines, but content is still large by characters (>500), truncate by characters
+	if len(content) > 500 {
+		return content[:500] + " ..."
+	}
+
+	return content
 }
 
 // wrapString wraps a long string to fit within maxWidth characters,
