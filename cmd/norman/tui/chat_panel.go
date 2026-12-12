@@ -246,7 +246,11 @@ func (p *ChatPanel) generateHistoryContent() string {
 
 	// Simpler highlighting: use background color for selected entry
 	selectedStyle := styles["primary"].Background(lipgloss.Color("#3b4261")).Bold(true)
-	normalStyle := styles["secondary"].Foreground(lipgloss.Color("#cccccc"))
+
+	// Title style for non-selected: primary color with bold
+	titleNormalStyle := styles["primary"].Bold(true)
+	// Snippet style for non-selected: secondary color
+	snippetNormalStyle := styles["secondary"]
 
 	var content strings.Builder
 
@@ -267,7 +271,7 @@ func (p *ChatPanel) generateHistoryContent() string {
 		if isSelected {
 			titleStyle = selectedStyle
 		} else {
-			titleStyle = normalStyle
+			titleStyle = titleNormalStyle
 		}
 
 		// Render title
@@ -281,7 +285,7 @@ func (p *ChatPanel) generateHistoryContent() string {
 			if isSelected {
 				snippetStyle = selectedStyle
 			} else {
-				snippetStyle = normalStyle
+				snippetStyle = snippetNormalStyle
 			}
 			// Indent snippet lines
 			indentedLine := "  " + sLine
