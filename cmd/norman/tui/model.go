@@ -145,13 +145,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			contentWidth = 0
 		}
 
-		// Update viewport width
-		m.chatPanel.viewport.SetWidth(contentWidth)
+		// Update session list width and height
+		m.chatPanel.sessionList.SetWidth(contentWidth)
+		m.chatPanel.updateSessionListHeight()
 
 		// Update textarea width
 		m.chatPanel.textInput.SetWidth(contentWidth)
-
-		m.chatPanel.updateViewportHeight()
 
 		// Update event panel viewport width and height
 		eventWidth := m.chatPanel.width - chatWidth
@@ -410,10 +409,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.chatPanel.textInputFocused {
 				// Current: chat box focused -> switch to session history focused
 				m.chatPanel.BlurTextInput()
-				m.chatPanel.FocusViewport()
-			} else if m.chatPanel.viewportFocused {
+				m.chatPanel.FocusSessionList()
+			} else if m.chatPanel.sessionListFocused {
 				// Current: session history focused -> switch to event history focused
-				m.chatPanel.BlurViewport()
+				m.chatPanel.BlurSessionList()
 				m.eventPanel.Focus()
 			} else {
 				// Current: event history focused -> switch to chat box focused
@@ -427,18 +426,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusBar.SetConnection("Working, please wait...")
 				return m, nil
 			}
-			if m.chatPanel.viewportFocused {
-				// If viewport is focused, open preview for the message that is visible in the viewport
+			if m.chatPanel.sessionListFocused {
+				// If session list is focused, open preview for the selected message in the list
 				var msgToPreview ChatMessage
 				var previewedIdx = -1
 
-				// Get the visible message index from the viewport
-				visibleMsgIdx := m.chatPanel.GetVisibleMessageIndex()
-
-				if visibleMsgIdx >= 0 && visibleMsgIdx < len(m.chatPanel.messages) {
-					// Use the visible message
-					msgToPreview = m.chatPanel.messages[visibleMsgIdx]
-					previewedIdx = visibleMsgIdx
+				// Get the selected item from the session list
+				selectedItem := m.chatPanel.sessionList.SelectedItem()
+				if item, ok := selectedItem.(chatMessageItem); ok {
+					msgToPreview = item.message
+					// Find the index of this message in chatPanel.messages
+					for i, msg := range m.chatPanel.messages {
+						if msg == item.message {
+							previewedIdx = i
+							break
+						}
+					}
 				} else {
 					// Fallback: find the last assistant message
 					found := false
@@ -569,8 +572,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-		// Forward keys to chat panel viewport when it's focused
-		if m.chatPanel.viewportFocused {
+		// Forward keys to chat panel session list when it's focused
+		if m.chatPanel.sessionListFocused {
 			_, cmd := m.chatPanel.Update(msg)
 			return m, cmd
 		}

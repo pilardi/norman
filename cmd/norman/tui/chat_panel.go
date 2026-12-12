@@ -1,27 +1,58 @@
 package tui
 
 import (
-	"encoding/json"
 	"strings"
-	"time"
 
+	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textarea"
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/norman/norman/pkg/protocol"
 )
 
-// ChatPanel is a scrollable chat message display with input textarea.
+// chatMessageItem represents a chat message in the session history list.
+type chatMessageItem struct {
+	message   ChatMessage
+	snippet   string
+	timestamp string
+}
+
+// FilterValue implements list.Item.
+func (item chatMessageItem) FilterValue() string {
+	return item.message.Content
+}
+
+// Title implements list.Item.
+func (item chatMessageItem) Title() string {
+	speaker := "Assistant"
+	if item.message.Role == "user" {
+		speaker = "You"
+	}
+	return speaker + " • " + item.timestamp
+}
+
+// Description implements list.Item.
+func (item chatMessageItem) Description() string {
+	return item.snippet
+}
+
+// SetFilterMatches implements list.Item.
+func (item *chatMessageItem) SetFilterMatches(matches []bool) {}
+
+// FilterMatches implements list.Item.
+func (item chatMessageItem) FilterMatches() []bool {
+	return nil
+}
+
+// ChatPanel is a scrollable chat message display with input textarea and session history list.
 type ChatPanel struct {
-	textInputFocused bool
-	viewportFocused  bool
-	width            int
-	height           int
-	messages         []ChatMessage
-	viewport         viewport.Model
-	textInput        textarea.Model
-	streamingMessage *ChatMessage // Accumulates streaming chunks from the LLM
+	textInputFocused   bool
+	sessionListFocused bool
+	width              int
+	height             int
+	messages           []ChatMessage
+	sessionList        list.Model
+	textInput          textarea.Model
+	streamingMessage   *ChatMessage // Accumulates streaming chunks from the LLM
 }
 
 // NewChatPanel creates a new chat panel with default settings.
@@ -34,19 +65,38 @@ func NewChatPanel() ChatPanel {
 	ti.SetWidth(78)
 	ti.ShowLineNumbers = false
 
-	viewportModel := viewport.New(viewport.WithWidth(78), viewport.WithHeight(30))
-	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	// Create list delegate
+	delegate := list.NewDefaultDelegate()
+	delegate.ShowDescription = true
+
+	// Create list model (initially no items)
+	listWidth := 78 - 4 // Leave padding for border
+	if listWidth < 40 {
+		listWidth = 40
+	}
+	listHeight := 30 - 4 // Leave room for header and textarea
+
+	l := list.New(nil, delegate, listWidth, listHeight)
+	l.Title = "Chat History"
+	l.SetShowHelp(true)
+	l.SetShowFilter(false)
+	l.SetShowPagination(true)
+	l.SetShowStatusBar(true)
+
+	l.Styles.Title = styles["primary"].Bold(true).PaddingLeft(1)
 
 	return ChatPanel{
-		width:            80,
-		height:           30,
-		textInput:        ti,
-		viewport:         viewportModel,
-		textInputFocused: true,
+		width:              80,
+		height:             30,
+		textInput:          ti,
+		sessionList:        l,
+		textInputFocused:   true,
+		sessionListFocused: false,
+		messages:           []ChatMessage{},
 	}
 }
 
-// setStyles applies focused/blurred border styles to the textarea and viewport.
+// setStyles applies focused/blurred border styles to the textarea and session list.
 func (p *ChatPanel) setStyles() {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
@@ -60,30 +110,21 @@ func (p *ChatPanel) setStyles() {
 	}
 	p.textInput.SetStyles(ts)
 
-	// Viewport styles
-	if p.viewportFocused {
-		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
-	} else {
-		p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
-	}
+	// Session list styles - list uses its own styling through l.Styles
+	// We don't need to apply border styles to the list directly
 }
 
-// updateViewportHeight adjusts the viewport to leave room for the header and input.
-func (p *ChatPanel) updateViewportHeight() {
-	// Reserve 1 line for header + 2 lines for text input (prompt + cursor line)
-	vh := p.height - 3
-	if vh < 1 {
-		vh = 1
+// updateSessionListHeight adjusts the session list to leave room for the header and input.
+func (p *ChatPanel) updateSessionListHeight() {
+	// Reserve 1 line for header + 3 lines for text input (placeholder + 2 lines)
+	listHeight := p.height - 4
+	if listHeight < 1 {
+		listHeight = 1
 	}
-	cs := DefaultDarkColorScheme()
-	styles := cs.ToLipglossStyles()
-	p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder()).MaxHeight(vh)
-	// Also set a fixed height so the viewport always takes exactly this much space,
-	// guaranteeing the text input is visible below it.
-	p.viewport.SetHeight(vh)
+	p.sessionList.SetHeight(listHeight)
 }
 
-// AppendMessage adds a message to the chat stream and updates the viewport.
+// AppendMessage adds a message to the chat stream and updates the session list.
 func (p *ChatPanel) AppendMessage(msg ChatMessage) {
 	// If there's a streaming message, finish it as a regular message
 	if p.streamingMessage != nil {
@@ -91,258 +132,31 @@ func (p *ChatPanel) AppendMessage(msg ChatMessage) {
 		p.streamingMessage = nil
 	}
 	p.messages = append(p.messages, msg)
-	p.updateViewport()
+	p.updateSessionList()
 }
 
-// AppendStreamingChunk appends a chunk to the streaming message, or creates a new one if none exists.
-func (p *ChatPanel) AppendStreamingChunk(chunk string) {
-	if p.streamingMessage == nil {
-		p.streamingMessage = &ChatMessage{
-			Role:      "assistant",
-			Content:   chunk,
-			Timestamp: time.Now(),
-		}
-	} else {
-		p.streamingMessage.Content += chunk
+// updateSessionList updates the session history list with current messages.
+func (p *ChatPanel) updateSessionList() {
+	// Create list items from messages
+	var items []list.Item
+	for _, msg := range p.messages {
+		ts := msg.Timestamp.Format("15:04:05")
+		snippet := getMessageSnippet(msg.Content, 3)
+		items = append(items, chatMessageItem{
+			message:   msg,
+			snippet:   snippet,
+			timestamp: ts,
+		})
 	}
-	p.updateStreamingViewport()
+
+	// Update the list items
+	p.sessionList.SetItems(items)
 }
 
 // Clear removes all messages from the panel.
 func (p *ChatPanel) Clear() {
 	p.messages = nil
-	p.viewport.SetContent("")
-}
-
-// Init implements tea.Model interface.
-func (p *ChatPanel) Init() tea.Cmd {
-	// Set initial empty-state content and adjust height to avoid visibleLines panic.
-	p.updateViewport()
-	return nil
-}
-
-// Update handles messages for this panel.
-func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmds []tea.Cmd
-
-	// Handle text input updates if it has focus
-	if p.textInputFocused {
-		var textInputCmd tea.Cmd
-		p.textInput, textInputCmd = p.textInput.Update(msg)
-		if textInputCmd != nil {
-			cmds = append(cmds, textInputCmd)
-		}
-	}
-
-	// Always pass relevant messages to viewport to maintain its internal state
-	var viewportCmd tea.Cmd
-	switch msg := msg.(type) {
-	case tea.MouseMsg:
-		p.viewport, viewportCmd = p.viewport.Update(msg)
-	case tea.KeyMsg:
-		// Only let viewport handle scroll keys if it has focus
-		if p.viewportFocused {
-			p.viewport, viewportCmd = p.viewport.Update(msg)
-		}
-	default:
-		// For non-key/mouse messages (like viewport internal messages), always update viewport
-		p.viewport, viewportCmd = p.viewport.Update(msg)
-	}
-
-	if viewportCmd != nil {
-		cmds = append(cmds, viewportCmd)
-	}
-
-	var finalCmd tea.Cmd
-	if len(cmds) > 0 {
-		finalCmd = tea.Batch(cmds...)
-	}
-
-	return p, finalCmd
-}
-
-func (p *ChatPanel) updateStreamingViewport() {
-	if p.streamingMessage == nil {
-		return
-	}
-
-	// Detect content type of the accumulated streaming content
-	_, renderHint := detectContentType(p.streamingMessage.Content)
-
-	var lines []string
-	speaker := "Assistant"
-	ts := p.streamingMessage.Timestamp.Format("15:04:05")
-	lines = append(lines, "["+ts+"] "+speaker+":")
-
-	// Render based on detected content type
-	switch renderHint {
-	case protocol.Json:
-		// For JSON, render as JSON tree
-		var jsonMap map[string]interface{}
-		if err := json.Unmarshal([]byte(p.streamingMessage.Content), &jsonMap); err == nil {
-			lines = append(lines, renderJSONTree(&jsonMap))
-		} else {
-			// Fallback to text if JSON is incomplete
-			content := p.streamingMessage.Content
-			allocatedWidth := int(float64(p.width) * 0.7)
-			maxWidth := allocatedWidth - 23
-			if maxWidth < 0 {
-				maxWidth = 0
-			}
-			content = wrapString(content, maxWidth)
-			lines = append(lines, "  "+content)
-		}
-	case protocol.Html:
-		// For HTML, render as HTML text
-		content := p.streamingMessage.Content
-		allocatedWidth := int(float64(p.width) * 0.7)
-		maxWidth := allocatedWidth - 23
-		if maxWidth < 0 {
-			maxWidth = 0
-		}
-		content = wrapString(content, maxWidth)
-		lines = append(lines, "  "+content)
-	case protocol.Markdown:
-		// For markdown, render with glamour renderer
-		allocatedWidth := int(float64(p.width) * 0.7)
-		maxWidth := allocatedWidth - 23
-		if maxWidth < 0 {
-			maxWidth = 0
-		}
-		lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
-	case protocol.Text:
-		// For text, wrap and display as plain text
-		content := p.streamingMessage.Content
-		allocatedWidth := int(float64(p.width) * 0.7)
-		maxWidth := allocatedWidth - 23
-		if maxWidth < 0 {
-			maxWidth = 0
-		}
-		content = wrapString(content, maxWidth)
-		lines = append(lines, "  "+content)
-	default:
-		// Fallback to text
-		content := p.streamingMessage.Content
-		allocatedWidth := int(float64(p.width) * 0.7)
-		maxWidth := allocatedWidth - 23
-		if maxWidth < 0 {
-			maxWidth = 0
-		}
-		content = wrapString(content, maxWidth)
-		lines = append(lines, "  "+content)
-	}
-
-	content := joinLines(lines)
-	p.viewport.SetContent(content)
-	// Scroll to bottom of visible area.
-	p.viewport.GotoBottom()
-}
-
-func (p *ChatPanel) updateViewport() {
-	var lines []string
-	if len(p.messages) == 0 && p.streamingMessage == nil {
-		// No initial message, rely on textarea placeholder for commands
-	} else {
-		// First, render streaming message if it exists
-		if p.streamingMessage != nil {
-			_, renderHint := detectContentType(p.streamingMessage.Content)
-
-			speaker := "Assistant"
-			ts := p.streamingMessage.Timestamp.Format("15:04:05")
-			lines = append(lines, "["+ts+"] "+speaker+":")
-
-			switch renderHint {
-			case protocol.Json:
-				var jsonMap map[string]interface{}
-				if err := json.Unmarshal([]byte(p.streamingMessage.Content), &jsonMap); err == nil {
-					lines = append(lines, renderJSONTree(&jsonMap))
-				} else {
-					content := p.streamingMessage.Content
-					allocatedWidth := int(float64(p.width) * 0.7)
-					maxWidth := allocatedWidth - 23
-					if maxWidth < 0 {
-						maxWidth = 0
-					}
-					content = wrapString(content, maxWidth)
-					lines = append(lines, "  "+content)
-				}
-			case protocol.Html:
-				content := p.streamingMessage.Content
-				allocatedWidth := int(float64(p.width) * 0.7)
-				maxWidth := allocatedWidth - 23
-				if maxWidth < 0 {
-					maxWidth = 0
-				}
-				content = wrapString(content, maxWidth)
-				lines = append(lines, "  "+content)
-			case protocol.Markdown:
-				allocatedWidth := int(float64(p.width) * 0.7)
-				maxWidth := allocatedWidth - 23
-				if maxWidth < 0 {
-					maxWidth = 0
-				}
-				lines = append(lines, renderMarkdownWithGlamour(p.streamingMessage.Content, maxWidth))
-			case protocol.Text:
-				fallthrough
-			default:
-				content := p.streamingMessage.Content
-				allocatedWidth := int(float64(p.width) * 0.7)
-				maxWidth := allocatedWidth - 23
-				if maxWidth < 0 {
-					maxWidth = 0
-				}
-				content = wrapString(content, maxWidth)
-				lines = append(lines, "  "+content)
-			}
-			lines = append(lines, "")
-		}
-
-		// Then, render regular messages
-		for _, msg := range p.messages {
-			speaker := "Assistant"
-			if msg.Role == "user" {
-				speaker = "You"
-			}
-			ts := msg.Timestamp.Format("15:04:05")
-			lines = append(lines, "["+ts+"] "+speaker+":")
-
-			// Check if message is large
-			if isLargeMessage(msg.Content) {
-				// Render snippet for large messages
-				snippet := getMessageSnippet(msg.Content, 5)
-				viewportWidth := p.viewport.Width()
-				if viewportWidth <= 0 {
-					viewportWidth = 78 // fallback to default width
-				}
-				renderedSnippet := renderMarkdownWithGlamour(snippet, viewportWidth)
-				lines = append(lines, renderedSnippet)
-			} else {
-				// Render full content for small messages
-				viewportWidth := p.viewport.Width()
-				if viewportWidth <= 0 {
-					viewportWidth = 78 // fallback to default width
-				}
-				renderedContent := renderMarkdownWithGlamour(msg.Content, viewportWidth)
-				lines = append(lines, renderedContent)
-			}
-			lines = append(lines, "")
-		}
-	}
-	content := joinLines(lines)
-	p.viewport.SetContent(content)
-	// Scroll to bottom of visible area.
-	p.viewport.GotoBottom()
-}
-
-// isLargeMessage determines if a message is considered "large" based on lines or characters.
-func isLargeMessage(content string) bool {
-	// Check by characters first
-	if len(content) > 500 {
-		return true
-	}
-	// Check by lines
-	lines := strings.Split(content, "\n")
-	return len(lines) > 10
+	p.updateSessionList()
 }
 
 // getMessageSnippet generates a snippet of the message content for display in the session history.
@@ -367,72 +181,25 @@ func getMessageSnippet(content string, maxLines int) string {
 	return content
 }
 
-// wrapString wraps a long string to fit within maxWidth characters,
-// breaking on word boundaries (spaces), while preserving newlines.
-func wrapString(s string, maxWidth int) string {
-	if maxWidth <= 0 || len(s) == 0 {
-		return s
-	}
-
-	// Process line by line to preserve newlines
-	lines := strings.Split(s, "\n")
-	var result strings.Builder
-
-	for i, line := range lines {
-		if i > 0 {
-			result.WriteByte('\n')
-		}
-
-		// Wrap this line
-		words := strings.Fields(line)
-		var lineBuilder strings.Builder
-		for _, w := range words {
-			if lineBuilder.Len()+len(w)+1 > maxWidth && lineBuilder.Len() > 0 {
-				result.WriteString(lineBuilder.String())
-				result.WriteByte('\n')
-				lineBuilder.Reset()
-			}
-			if lineBuilder.Len() > 0 {
-				lineBuilder.WriteByte(' ')
-			}
-			lineBuilder.WriteString(w)
-		}
-		if lineBuilder.Len() > 0 {
-			result.WriteString(lineBuilder.String())
-		}
-	}
-
-	return result.String()
-}
-
-func joinLines(lines []string) string {
-	var sb strings.Builder
-	for _, l := range lines {
-		sb.WriteString(l)
-		sb.WriteByte('\n')
-	}
-	return sb.String()
-}
-
 // Render returns the chat panel view.
 func (p *ChatPanel) Render() string {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
 	header := styles["primary"].Bold(true).PaddingTop(1).PaddingLeft(2).Render("Chat")
-	return lipgloss.JoinVertical(lipgloss.Left, header, p.viewport.View(), p.textInput.View())
+	return lipgloss.JoinVertical(lipgloss.Left, header, p.sessionList.View(), p.textInput.View())
 }
 
 // FocusTextInput sets the text input to focused state and updates styles.
 func (p *ChatPanel) FocusTextInput() tea.Cmd {
 	p.textInputFocused = true
-	p.viewportFocused = false
+	p.sessionListFocused = false
 	p.setStyles()
 	return p.textInput.Focus()
 }
 
-// FocusViewport sets the viewport to focused state and updates styles.
-func (p *ChatPanel) FocusViewport() {
-	p.viewportFocused = true
+// FocusSessionList sets the session list to focused state and updates styles.
+func (p *ChatPanel) FocusSessionList() {
+	p.sessionListFocused = true
 	p.textInputFocused = false
 	p.setStyles()
 }
@@ -444,71 +211,57 @@ func (p *ChatPanel) BlurTextInput() {
 	p.setStyles()
 }
 
-// BlurViewport removes focus from the viewport.
-func (p *ChatPanel) BlurViewport() {
-	p.viewportFocused = false
+// BlurSessionList removes focus from the session list.
+func (p *ChatPanel) BlurSessionList() {
+	p.sessionListFocused = false
 	p.setStyles()
 }
 
-// GetVisibleMessageIndex returns the index of the message that is currently visible in the viewport.
-// Returns -1 if no message is visible or if there's a streaming message.
-func (p *ChatPanel) GetVisibleMessageIndex() int {
-	if p.streamingMessage != nil {
-		return -1 // Streaming message is not in messages slice
-	}
+// Init implements tea.Model interface.
+func (p *ChatPanel) Init() tea.Cmd {
+	p.updateSessionList()
+	return nil
+}
 
-	yOffset := p.viewport.YOffset()
-	totalLines := p.viewport.TotalLineCount()
-	visibleLines := p.viewport.VisibleLineCount()
+// Update handles messages for this panel.
+func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
 
-	// The last visible line index is yOffset + visibleLines - 1
-	// But we should cap it at totalLines - 1
-	lastVisibleLineIdx := yOffset + visibleLines - 1
-	if lastVisibleLineIdx >= totalLines {
-		lastVisibleLineIdx = totalLines - 1
-	}
-	if lastVisibleLineIdx < 0 {
-		lastVisibleLineIdx = 0
-	}
-
-	content := p.viewport.GetContent()
-	lines := strings.Split(content, "\n")
-
-	// Find the last header line index that is <= lastVisibleLineIdx
-	// Header lines are like "[15:04:05] Assistant:" or "[15:04:05] You:"
-	lastHeaderLineIdx := -1
-	for i, line := range lines {
-		if i > lastVisibleLineIdx {
-			break
+	// Handle text input updates if it has focus
+	if p.textInputFocused {
+		var textInputCmd tea.Cmd
+		p.textInput, textInputCmd = p.textInput.Update(msg)
+		if textInputCmd != nil {
+			cmds = append(cmds, textInputCmd)
 		}
-		// Check if line is a message header: "[HH:MM:SS] Assistant:" or "[HH:MM:SS] You:"
-		if strings.HasPrefix(line, "[") {
-			// Check if it contains "] Assistant:" or "] You:"
-			if strings.Contains(line, "] Assistant:") || strings.Contains(line, "] You:") {
-				lastHeaderLineIdx = i
+	}
+
+	// Handle session list updates if it has focus
+	var listCmd tea.Cmd
+	if p.sessionListFocused {
+		p.sessionList, listCmd = p.sessionList.Update(msg)
+		if listCmd != nil {
+			cmds = append(cmds, listCmd)
+		}
+	} else {
+		// For non-key/mouse messages, always update the list
+		switch msg.(type) {
+		case tea.KeyMsg, tea.MouseMsg:
+			// Ignore key/mouse messages for list if not focused
+		default:
+			p.sessionList, listCmd = p.sessionList.Update(msg)
+			if listCmd != nil {
+				cmds = append(cmds, listCmd)
 			}
 		}
 	}
 
-	if lastHeaderLineIdx == -1 {
-		return -1
+	var finalCmd tea.Cmd
+	if len(cmds) > 0 {
+		finalCmd = tea.Batch(cmds...)
 	}
 
-	// Count how many header lines are there before and including lastHeaderLineIdx
-	messageIdx := 0
-	for i := 0; i <= lastHeaderLineIdx && i < len(lines); i++ {
-		line := lines[i]
-		if strings.HasPrefix(line, "[") {
-			if strings.Contains(line, "] Assistant:") || strings.Contains(line, "] You:") {
-				if i == lastHeaderLineIdx {
-					return messageIdx
-				}
-				messageIdx++
-			}
-		}
-	}
-
-	return -1
+	return p, finalCmd
 }
 
 // View implements tea.Model interface.
