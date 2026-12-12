@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/cursor"
 	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/gorilla/websocket"
@@ -144,9 +145,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			contentWidth = 0
 		}
 
-		// Update session list width and height
-		m.chatPanel.sessionList.SetWidth(contentWidth)
-		m.chatPanel.updateSessionListHeight()
+		// Update session history viewport width and height
+		// Re-create viewport with new width
+		newVp := viewport.New(viewport.WithWidth(contentWidth), viewport.WithHeight(m.chatPanel.historyViewport.Height()))
+		newVp.SetContent(m.chatPanel.generateHistoryContent())
+		m.chatPanel.historyViewport = newVp
+		m.chatPanel.updateHistoryViewportSize()
 
 		// Update textarea width
 		m.chatPanel.textInput.SetWidth(contentWidth)
@@ -339,16 +343,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Allow quitting even when state is not Idle (e.g., StateCompressingSession, StateLoadingSessions)
 			m.done = true
 			return m, tea.Quit
+		case "esc", "q":
+			// esc and q should never exit the application from the main view
+			return m, nil
 		case "tab":
 			// Cycle focus between: 1) chat box (text input), 2) session history (viewport), 3) event history (event panel)
 			var cmd tea.Cmd
 			if m.chatPanel.textInputFocused {
 				// Current: chat box focused -> switch to session history focused
 				m.chatPanel.BlurTextInput()
-				m.chatPanel.FocusSessionList()
-			} else if m.chatPanel.sessionListFocused {
+				m.chatPanel.FocusSessionHistory()
+			} else if m.chatPanel.sessionHistoryFocused {
 				// Current: session history focused -> switch to event history focused
-				m.chatPanel.BlurSessionList()
+				m.chatPanel.BlurSessionHistory()
 				m.eventPanel.Focus()
 			} else {
 				// Current: event history focused -> switch to chat box focused
@@ -362,43 +369,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusBar.SetConnection("Working, please wait...")
 				return m, nil
 			}
-			if m.chatPanel.sessionListFocused {
-				// If session list is focused, open preview for the selected message in the list
-				var msgToPreview ChatMessage
-				var previewedIdx = -1
+			if m.chatPanel.sessionHistoryFocused {
+				// If session history viewport is focused, open preview for the selected message
+				if m.chatPanel.historySelectedIdx >= 0 && m.chatPanel.historySelectedIdx < len(m.chatPanel.messages) {
+					msgToPreview := m.chatPanel.messages[m.chatPanel.historySelectedIdx]
 
-				// Get the selected item from the session list
-				selectedItem := m.chatPanel.sessionList.SelectedItem()
-				if item, ok := selectedItem.(chatMessageItem); ok {
-					msgToPreview = item.message
-					// Find the index of this message in chatPanel.messages
-					for i, msg := range m.chatPanel.messages {
-						if msg == item.message {
-							previewedIdx = i
-							break
-						}
-					}
-				} else {
-					// Fallback: find the last assistant message
-					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
-						if m.chatPanel.messages[i].Role == "assistant" {
-							msgToPreview = m.chatPanel.messages[i]
-							previewedIdx = i
-							break
-						}
-					}
+					// Store the index of the previewed message
+					m.lastPreviewedAssistantMsgIdx = m.chatPanel.historySelectedIdx
+
+					// Open preview modal for this message
+					fullWidth := m.chatPanel.width
+					fullHeight := m.chatPanel.height + 14
+					renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
+					m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+					return m, nil
 				}
-
-				// Store the index of the previewed message
-				if previewedIdx >= 0 {
-					m.lastPreviewedAssistantMsgIdx = previewedIdx
-				}
-
-				// Open preview modal for this message
-				fullWidth := m.chatPanel.width
-				fullHeight := m.chatPanel.height + 14
-				renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
-				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
 				return m, nil
 			}
 			input := m.chatPanel.textInput.Value()
@@ -492,8 +477,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-		// Forward keys to chat panel session list when it's focused
-		if m.chatPanel.sessionListFocused {
+		// Forward keys to chat panel session history viewport when it's focused
+		if m.chatPanel.sessionHistoryFocused {
 			_, cmd := m.chatPanel.Update(msg)
 			return m, cmd
 		}

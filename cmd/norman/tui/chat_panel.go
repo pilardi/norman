@@ -3,100 +3,59 @@ package tui
 import (
 	"strings"
 
-	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
-// chatMessageItem represents a chat message in the session history list.
-type chatMessageItem struct {
-	message   ChatMessage
-	snippet   string
-	timestamp string
-}
-
-// FilterValue implements list.Item.
-func (item chatMessageItem) FilterValue() string {
-	return item.message.Content
-}
-
-// Title implements list.Item.
-func (item chatMessageItem) Title() string {
-	speaker := "Assistant"
-	if item.message.Role == "user" {
-		speaker = "You"
-	}
-	return speaker + " • " + item.timestamp
-}
-
-// Description implements list.Item.
-func (item chatMessageItem) Description() string {
-	return item.snippet
-}
-
-// SetFilterMatches implements list.Item.
-func (item *chatMessageItem) SetFilterMatches(matches []bool) {}
-
-// FilterMatches implements list.Item.
-func (item chatMessageItem) FilterMatches() []bool {
-	return nil
-}
-
-// ChatPanel is a scrollable chat message display with input textarea and session history list.
+// ChatPanel is a scrollable chat message display with input textarea and session history viewport.
 type ChatPanel struct {
-	textInputFocused   bool
-	sessionListFocused bool
-	width              int
-	height             int
-	messages           []ChatMessage
-	sessionList        list.Model
-	textInput          textarea.Model
-	streamingMessage   *ChatMessage // Accumulates streaming chunks from the LLM
+	textInputFocused      bool
+	sessionHistoryFocused bool
+	width                 int
+	height                int
+	messages              []ChatMessage
+	textInput             textarea.Model
+	streamingMessage      *ChatMessage // Accumulates streaming chunks from the LLM
+	historyViewport       viewport.Model
+	historySelectedIdx    int
 }
 
 // NewChatPanel creates a new chat panel with default settings.
 func NewChatPanel() ChatPanel {
 	cs := DefaultDarkColorScheme()
-	styles := cs.ToLipglossStyles()
+	_ = cs // styles are used in generateHistoryContent
 	ti := textarea.New()
 	ti.Placeholder = "Type a message... [Tab: toggle focus, Enter: send, Ctrl+L: clear, Ctrl+H or /: help, Ctrl+S: sessions, Ctrl+N: new session, Ctrl+T: focus events]"
 	ti.CharLimit = 10000
 	ti.SetWidth(78)
 	ti.ShowLineNumbers = false
 
-	// Create list delegate
-	delegate := list.NewDefaultDelegate()
-	delegate.ShowDescription = true
-
-	// Create list model (initially no items)
-	listWidth := 78 - 4 // Leave padding for border
-	if listWidth < 40 {
-		listWidth = 40
+	// Create viewport for session history
+	viewportWidth := 78 - 4 // Leave padding for border
+	if viewportWidth < 40 {
+		viewportWidth = 40
 	}
-	listHeight := 30 - 4 // Leave room for header and textarea
+	viewportHeight := 30 - 4 // Leave room for header and textarea
 
-	l := list.New(nil, delegate, listWidth, listHeight)
-	l.Title = "Chat History"
-	l.SetShowHelp(true)
-	l.SetShowFilter(false)
-	l.SetShowPagination(true)
-	l.SetShowStatusBar(true)
-
-	l.Styles.Title = styles["primary"].Bold(true).PaddingLeft(1)
+	vp := viewport.New(viewport.WithWidth(viewportWidth), viewport.WithHeight(viewportHeight))
+	// Generate initial empty content
+	vp.SetContent("")
 
 	return ChatPanel{
-		width:              80,
-		height:             30,
-		textInput:          ti,
-		sessionList:        l,
-		textInputFocused:   true,
-		sessionListFocused: false,
-		messages:           []ChatMessage{},
+		width:                 80,
+		height:                30,
+		textInput:             ti,
+		historyViewport:       vp,
+		textInputFocused:      true,
+		sessionHistoryFocused: false,
+		messages:              []ChatMessage{},
+		historySelectedIdx:    -1,
 	}
 }
 
-// setStyles applies focused/blurred border styles to the textarea and session list.
+// setStyles applies focused/blurred border styles to the textarea.
 func (p *ChatPanel) setStyles() {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
@@ -109,22 +68,26 @@ func (p *ChatPanel) setStyles() {
 		ts.Blurred.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
 	}
 	p.textInput.SetStyles(ts)
-
-	// Session list styles - list uses its own styling through l.Styles
-	// We don't need to apply border styles to the list directly
 }
 
-// updateSessionListHeight adjusts the session list to leave room for the header and input.
-func (p *ChatPanel) updateSessionListHeight() {
+// updateHistoryViewportSize adjusts the history viewport to leave room for the header and input.
+func (p *ChatPanel) updateHistoryViewportSize() {
 	// Reserve 1 line for header + 3 lines for text input (placeholder + 2 lines)
-	listHeight := p.height - 4
-	if listHeight < 1 {
-		listHeight = 1
+	viewportHeight := p.height - 4
+	if viewportHeight < 1 {
+		viewportHeight = 1
 	}
-	p.sessionList.SetHeight(listHeight)
+	// Re-create viewport with new height, keeping the current width
+	currentWidth := 78 - 4
+	if currentWidth < 40 {
+		currentWidth = 40
+	}
+	newVp := viewport.New(viewport.WithWidth(currentWidth), viewport.WithHeight(viewportHeight))
+	newVp.SetContent(p.generateHistoryContent())
+	p.historyViewport = newVp
 }
 
-// AppendMessage adds a message to the chat stream and updates the session list.
+// AppendMessage adds a message to the chat stream and updates the session history viewport.
 func (p *ChatPanel) AppendMessage(msg ChatMessage) {
 	// If there's a streaming message, finish it as a regular message
 	if p.streamingMessage != nil {
@@ -132,74 +95,206 @@ func (p *ChatPanel) AppendMessage(msg ChatMessage) {
 		p.streamingMessage = nil
 	}
 	p.messages = append(p.messages, msg)
-	p.updateSessionList()
+	// Set historySelectedIdx to the last message
+	if len(p.messages) > 0 {
+		p.historySelectedIdx = len(p.messages) - 1
+	}
+	p.updateHistoryViewport()
 }
 
-// updateSessionList updates the session history list with current messages.
-func (p *ChatPanel) updateSessionList() {
-	// Create list items from messages
-	var items []list.Item
-	for _, msg := range p.messages {
-		ts := msg.Timestamp.Format("15:04:05")
-		snippet := getMessageSnippet(msg.Content, 3)
-		items = append(items, chatMessageItem{
-			message:   msg,
-			snippet:   snippet,
-			timestamp: ts,
-		})
+// getSelectedEntryLineOffset calculates the line offset in the viewport content for a given selected index.
+func getSelectedEntryLineOffset(messages []ChatMessage, selectedIdx int) int {
+	if selectedIdx < 0 || selectedIdx >= len(messages) {
+		return 0
 	}
 
-	// Update the list items
-	p.sessionList.SetItems(items)
+	offset := 0
+	for i := 0; i < selectedIdx; i++ {
+		// Title line: 1
+		offset += 1
+
+		// Snippet lines
+		snippet := getMessageSnippet(messages[i].Content, 3)
+		snippetLines := strings.Split(snippet, "\n")
+		offset += len(snippetLines)
+
+		// Blank line after entry: 1
+		offset += 1
+	}
+	return offset
+}
+
+// updateHistoryViewport updates the session history viewport with current messages.
+func (p *ChatPanel) updateHistoryViewport() {
+	// If no messages, set selected index to -1
+	if len(p.messages) == 0 {
+		p.historySelectedIdx = -1
+		vpContent := p.generateHistoryContent()
+		p.historyViewport.SetContent(vpContent)
+		return
+	}
+
+	// Ensure historySelectedIdx is within bounds
+	if p.historySelectedIdx < 0 {
+		p.historySelectedIdx = 0
+	} else if p.historySelectedIdx >= len(p.messages) {
+		p.historySelectedIdx = len(p.messages) - 1
+	}
+
+	vpContent := p.generateHistoryContent()
+	p.historyViewport.SetContent(vpContent)
+
+	// Scroll to the selected item
+	lineOffset := getSelectedEntryLineOffset(p.messages, p.historySelectedIdx)
+	// Ensure the offset is within bounds
+	totalLines := p.historyViewport.TotalLineCount()
+	visibleLines := p.historyViewport.VisibleLineCount()
+	maxOffset := totalLines - visibleLines
+	if maxOffset < 0 {
+		maxOffset = 0
+	}
+	if lineOffset > maxOffset {
+		lineOffset = maxOffset
+	}
+	p.historyViewport.SetYOffset(lineOffset)
 }
 
 // Clear removes all messages from the panel.
 func (p *ChatPanel) Clear() {
 	p.messages = nil
-	p.updateSessionList()
+	p.historySelectedIdx = -1
+	p.updateHistoryViewport()
 }
 
 // getMessageSnippet generates a snippet of the message content for display in the session history.
 func getMessageSnippet(content string, maxLines int) string {
-	lines := strings.Split(content, "\n")
+	// Wrap content to a max width of 60 characters per line
+	maxWidth := 60
+	lines := wrapLines(content, maxWidth)
 
-	// Return first maxLines+1 lines, with the last line having " ..." appended
-	includeLines := maxLines + 1
-	if len(lines) > includeLines {
-		snippetLines := lines[:includeLines]
+	// Return first maxLines lines, with the last line having " ..." appended if truncated
+	if len(lines) > maxLines {
+		snippetLines := lines[:maxLines]
 		// Append " ..." to the last line
 		lastLine := snippetLines[len(snippetLines)-1]
-		snippetLines[len(snippetLines)-1] = lastLine + " ..."
+		// Ensure we don't double-append if it already ends with ...
+		if !strings.HasSuffix(lastLine, "...") {
+			snippetLines[len(snippetLines)-1] = lastLine + " ..."
+		}
 		return strings.Join(snippetLines, "\n")
 	}
 
-	// If lines <= includeLines, but content is still large by characters (>500), truncate by characters
-	if len(content) > 500 {
-		return content[:500] + " ..."
+	return strings.Join(lines, "\n")
+}
+
+func wrapLines(content string, maxWidth int) []string {
+	lines := strings.Split(content, "\n")
+	var wrapped []string
+	for _, line := range lines {
+		if line == "" {
+			wrapped = append(wrapped, "")
+			continue
+		}
+		// Wrap line to maxWidth
+		wrappedLine := wrapText(line, maxWidth)
+		wrapped = append(wrapped, wrappedLine)
+	}
+	return wrapped
+}
+
+func wrapText(text string, maxWidth int) string {
+	if len(text) <= maxWidth {
+		return text
+	}
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return text
+	}
+	lines := []string{words[0]}
+	for _, word := range words[1:] {
+		if len(lines[len(lines)-1])+1+len(word) <= maxWidth {
+			lines[len(lines)-1] += " " + word
+		} else {
+			lines = append(lines, word)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (p *ChatPanel) generateHistoryContent() string {
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
+	// Simpler highlighting: use background color for selected entry
+	selectedStyle := styles["primary"].Background(lipgloss.Color("#3b4261")).Bold(true)
+	normalStyle := styles["secondary"].Foreground(lipgloss.Color("#cccccc"))
+
+	var content strings.Builder
+
+	for i, msg := range p.messages {
+		ts := msg.Timestamp.Format("15:04:05")
+		speaker := "Assistant"
+		if msg.Role == "user" {
+			speaker = "You"
+		}
+		title := speaker + " • " + ts
+
+		snippet := getMessageSnippet(msg.Content, 3)
+		// snippet is already wrapped to max 3 lines with ... if truncated
+
+		isSelected := i == p.historySelectedIdx
+
+		var titleStyle lipgloss.Style
+		if isSelected {
+			titleStyle = selectedStyle
+		} else {
+			titleStyle = normalStyle
+		}
+
+		// Render title
+		titleStr := titleStyle.Render(title)
+		content.WriteString(titleStr + "\n")
+
+		// Render snippet lines
+		snippetLines := strings.Split(snippet, "\n")
+		for _, sLine := range snippetLines {
+			var snippetStyle lipgloss.Style
+			if isSelected {
+				snippetStyle = selectedStyle
+			} else {
+				snippetStyle = normalStyle
+			}
+			// Indent snippet lines
+			indentedLine := "  " + sLine
+			content.WriteString(snippetStyle.Render(indentedLine) + "\n")
+		}
+
+		// Blank line after entry
+		content.WriteString("\n")
 	}
 
-	return content
+	return content.String()
 }
 
 // Render returns the chat panel view.
 func (p *ChatPanel) Render() string {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	header := styles["primary"].Bold(true).PaddingTop(1).PaddingLeft(2).Render("Chat")
-	return lipgloss.JoinVertical(lipgloss.Left, header, p.sessionList.View(), p.textInput.View())
+	header := styles["primary"].Bold(true).PaddingTop(1).PaddingLeft(2).Render("Session History")
+	return lipgloss.JoinVertical(lipgloss.Left, header, p.historyViewport.View(), p.textInput.View())
 }
 
 // FocusTextInput sets the text input to focused state and updates styles.
 func (p *ChatPanel) FocusTextInput() tea.Cmd {
 	p.textInputFocused = true
-	p.sessionListFocused = false
+	p.sessionHistoryFocused = false
 	p.setStyles()
 	return p.textInput.Focus()
 }
 
-// FocusSessionList sets the session list to focused state and updates styles.
-func (p *ChatPanel) FocusSessionList() {
-	p.sessionListFocused = true
+// FocusSessionHistory sets the session history viewport to focused state and updates styles.
+func (p *ChatPanel) FocusSessionHistory() {
+	p.sessionHistoryFocused = true
 	p.textInputFocused = false
 	p.setStyles()
 }
@@ -211,15 +306,15 @@ func (p *ChatPanel) BlurTextInput() {
 	p.setStyles()
 }
 
-// BlurSessionList removes focus from the session list.
-func (p *ChatPanel) BlurSessionList() {
-	p.sessionListFocused = false
+// BlurSessionHistory removes focus from the session history viewport.
+func (p *ChatPanel) BlurSessionHistory() {
+	p.sessionHistoryFocused = false
 	p.setStyles()
 }
 
 // Init implements tea.Model interface.
 func (p *ChatPanel) Init() tea.Cmd {
-	p.updateSessionList()
+	p.updateHistoryViewport()
 	return nil
 }
 
@@ -236,22 +331,45 @@ func (p *ChatPanel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// Handle session list updates if it has focus
-	var listCmd tea.Cmd
-	if p.sessionListFocused {
-		p.sessionList, listCmd = p.sessionList.Update(msg)
-		if listCmd != nil {
-			cmds = append(cmds, listCmd)
+	// Handle session history viewport updates
+	if p.sessionHistoryFocused {
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			switch msg.String() {
+			case "up", "k":
+				if p.historySelectedIdx > 0 {
+					p.historySelectedIdx--
+					p.updateHistoryViewport()
+				}
+				return p, nil
+			case "down", "j":
+				if p.historySelectedIdx < len(p.messages)-1 {
+					p.historySelectedIdx++
+					p.updateHistoryViewport()
+				}
+				return p, nil
+			case "enter":
+				// Trigger preview modal - signal to main model
+				return p, nil
+			}
+		}
+
+		// Handle viewport updates for non-key messages or scroll
+		var vpCmd tea.Cmd
+		p.historyViewport, vpCmd = p.historyViewport.Update(msg)
+		if vpCmd != nil {
+			cmds = append(cmds, vpCmd)
 		}
 	} else {
-		// For non-key/mouse messages, always update the list
+		// For non-key/mouse messages, always update the viewport
 		switch msg.(type) {
 		case tea.KeyMsg, tea.MouseMsg:
-			// Ignore key/mouse messages for list if not focused
+			// Ignore key/mouse messages for viewport if not focused
 		default:
-			p.sessionList, listCmd = p.sessionList.Update(msg)
-			if listCmd != nil {
-				cmds = append(cmds, listCmd)
+			var vpCmd tea.Cmd
+			p.historyViewport, vpCmd = p.historyViewport.Update(msg)
+			if vpCmd != nil {
+				cmds = append(cmds, vpCmd)
 			}
 		}
 	}
