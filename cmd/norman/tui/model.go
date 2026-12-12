@@ -8,7 +8,6 @@ import (
 
 	"charm.land/bubbles/v2/cursor"
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/gorilla/websocket"
@@ -145,11 +144,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			contentWidth = 0
 		}
 
-		// Update session history viewport width and height
-		// Re-create viewport with new width
-		newVp := viewport.New(viewport.WithWidth(contentWidth), viewport.WithHeight(m.chatPanel.historyViewport.Height()))
-		newVp.SetContent(m.chatPanel.generateHistoryContent())
-		m.chatPanel.historyViewport = newVp
+		// Update session history viewport size
 		m.chatPanel.updateHistoryViewportSize()
 
 		// Update textarea width

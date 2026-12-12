@@ -55,7 +55,7 @@ func NewChatPanel() ChatPanel {
 	}
 }
 
-// setStyles applies focused/blurred border styles to the textarea.
+// setStyles applies focused/blurred border styles to the textarea and viewport.
 func (p *ChatPanel) setStyles() {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
@@ -68,21 +68,40 @@ func (p *ChatPanel) setStyles() {
 		ts.Blurred.Base = styles["border-default"].Border(lipgloss.RoundedBorder())
 	}
 	p.textInput.SetStyles(ts)
+
+	// Viewport styles
+	if p.sessionHistoryFocused {
+		p.historyViewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
+		p.historyViewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
 }
 
 // updateHistoryViewportSize adjusts the history viewport to leave room for the header and input.
 func (p *ChatPanel) updateHistoryViewportSize() {
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
 	// Reserve 1 line for header + 3 lines for text input (placeholder + 2 lines)
 	viewportHeight := p.height - 4
 	if viewportHeight < 1 {
 		viewportHeight = 1
 	}
-	// Re-create viewport with new height, keeping the current width
-	currentWidth := 78 - 4
-	if currentWidth < 40 {
-		currentWidth = 40
+
+	// Calculate viewport width based on panel width (70% of total, minus 2 for border)
+	chatWidth := int(float64(p.width) * 0.7)
+	viewportWidth := chatWidth - 2
+	if viewportWidth < 40 {
+		viewportWidth = 40
 	}
-	newVp := viewport.New(viewport.WithWidth(currentWidth), viewport.WithHeight(viewportHeight))
+
+	newVp := viewport.New(viewport.WithWidth(viewportWidth), viewport.WithHeight(viewportHeight))
+	// Set default border style (same as text input)
+	if p.sessionHistoryFocused {
+		newVp.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
+		newVp.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
 	newVp.SetContent(p.generateHistoryContent())
 	p.historyViewport = newVp
 }
