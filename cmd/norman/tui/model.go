@@ -62,7 +62,6 @@ type Model struct {
 	sessionSwitcher sessionSwitcher
 	permissionModal *permissionModal
 	previewModal    *PreviewModal
-	messagePicker   *MessagePickerModel
 
 	// Index of the last previewed assistant message in chatPanel.messages (or -1 if not set)
 	lastPreviewedAssistantMsgIdx int
@@ -230,28 +229,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Timestamp: time.Now(),
 		})
 
-	case MessagePickerSelectedMsg:
-		// Open preview modal for the selected message
-		fullWidth := m.chatPanel.width
-		fullHeight := m.chatPanel.height + 14
-		renderedContent := renderFullMarkdownPreview(msg.Message.Content, fullWidth, fullHeight)
-		m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
-
-		// Store the index of the previewed message in chatPanel.messages
-		idx := -1
-		for i, mMsg := range m.chatPanel.messages {
-			if mMsg.Role == "assistant" && mMsg.Content == msg.Message.Content {
-				idx = i
-				break
-			}
-		}
-		if idx >= 0 {
-			m.lastPreviewedAssistantMsgIdx = idx
-		}
-
-		m.messagePicker = nil // Close the message picker explicitly
-		return m, nil
-
 	case wsMsgCheckMsg:
 		return m, readWSMsg(m.wsMsg)
 
@@ -324,53 +301,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-		// Phase 3: message picker dismissal / interaction
-		if m.messagePicker != nil && m.messagePicker.IsShowing() {
-			switch msg.String() {
-			case "esc", "q":
-				m.messagePicker.showing = false
-				m.messagePicker = nil
-				return m, nil
-			}
-			// Let the message picker component handle other keys (list navigation, etc.)
-			mp, cmd := m.messagePicker.Update(msg)
-			if mpPicker, ok := mp.(*MessagePickerModel); ok {
-				m.messagePicker = mpPicker
-			}
-			return m, cmd
-		}
-
 		// Phase 3: preview modal dismissal / interaction
 		if m.previewModal != nil && m.previewModal.IsShowing() {
 			switch msg.String() {
-			case "esc", "q", "ctrl+p":
+			case "esc", "q":
 				// Close preview modal
 				m.previewModal = nil
-
-				// Reopen message picker with focus on the last previewed message if available
-				fullWidth := m.chatPanel.width
-				fullHeight := m.chatPanel.height + 14
-
-				// Create message picker
-				m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-
-				// Set cursor to last previewed message index if available
-				if m.lastPreviewedAssistantMsgIdx >= 0 {
-					// Find the index in the message picker's list items
-					// The list items are assistant messages only, in order
-					listIndex := 0
-					for i := 0; i < len(m.chatPanel.messages); i++ {
-						if m.chatPanel.messages[i].Role == "assistant" {
-							if i == m.lastPreviewedAssistantMsgIdx {
-								// Set selected item to listIndex
-								m.messagePicker.SetSelectedIndex(listIndex)
-								break
-							}
-							listIndex++
-						}
-					}
-				}
-
 				return m, nil
 			}
 			// Let the preview modal component handle other keys (viewport scrolling, etc.)
@@ -444,21 +380,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				} else {
 					// Fallback: find the last assistant message
-					found := false
 					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
 						if m.chatPanel.messages[i].Role == "assistant" {
 							msgToPreview = m.chatPanel.messages[i]
 							previewedIdx = i
-							found = true
 							break
 						}
-					}
-					if !found {
-						// No assistant message found, fall back to opening message picker
-						fullWidth := m.chatPanel.width
-						fullHeight := m.chatPanel.height + 14
-						m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-						return m, nil
 					}
 				}
 
@@ -556,13 +483,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.helpOverlay.showing = false
 			}
-			return m, nil
-
-		case "ctrl+p":
-			// Open message picker for all assistant messages
-			fullWidth := m.chatPanel.width
-			fullHeight := m.chatPanel.height + 14
-			m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
 			return m, nil
 		}
 
@@ -731,11 +651,6 @@ func (m *Model) View() tea.View {
 	// Phase 3: preview modal on top (takes full width)
 	if m.previewModal != nil && m.previewModal.IsShowing() {
 		out = m.previewModal.RenderString() + "\n"
-	}
-
-	// Phase 3: message picker on top (takes full width)
-	if m.messagePicker != nil && m.messagePicker.IsShowing() {
-		out = m.messagePicker.RenderString() + "\n"
 	}
 
 	if m.done {
