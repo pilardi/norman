@@ -18,6 +18,9 @@ import (
 
 // Main launches the TUI application with the given workspace, optional session ID, and provider.
 func Main(workspaceName, sessionID string, provider string) {
+	// Clear the terminal screen and scrollback buffer before starting the TUI
+	fmt.Print("\x1b[2J\x1b[1;1H\x1b[3J")
+
 	model := NewModel(workspaceName, provider)
 	if sessionID != "" {
 		model.sessionID = sessionID
