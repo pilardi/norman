@@ -12,8 +12,19 @@ type sessionSwitcher struct {
 	list list.Model
 }
 
-func newSessionSwitcher(items []list.Item) sessionSwitcher {
+func newSessionSwitcher(items []list.Item, currentSessionID string) sessionSwitcher {
 	l := list.New(items, list.NewDefaultDelegate(), 20, 15)
+
+	// Find the index of the current session ID and select it
+	for i, item := range items {
+		if sessionItem, ok := item.(SessionItem); ok {
+			if sessionItem.ID == currentSessionID {
+				l.Select(i)
+				break
+			}
+		}
+	}
+
 	return sessionSwitcher{list: l}
 }
 

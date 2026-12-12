@@ -487,7 +487,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		switch msg := msg.(type) {
 		case sessionListMsg:
-			m.sessionSwitcher = newSessionSwitcher(msg.items)
+			m.sessionSwitcher = newSessionSwitcher(msg.items, msg.currentSessionID)
 			m.state = StateShowingSessionSwitcher
 			return m, nil
 		}
