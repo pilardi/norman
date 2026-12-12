@@ -458,14 +458,27 @@ func (p *ChatPanel) GetVisibleMessageIndex() int {
 	}
 
 	yOffset := p.viewport.YOffset()
+	totalLines := p.viewport.TotalLineCount()
+	visibleLines := p.viewport.VisibleLineCount()
+
+	// The last visible line index is yOffset + visibleLines - 1
+	// But we should cap it at totalLines - 1
+	lastVisibleLineIdx := yOffset + visibleLines - 1
+	if lastVisibleLineIdx >= totalLines {
+		lastVisibleLineIdx = totalLines - 1
+	}
+	if lastVisibleLineIdx < 0 {
+		lastVisibleLineIdx = 0
+	}
+
 	content := p.viewport.GetContent()
 	lines := strings.Split(content, "\n")
 
-	// Find the last header line index that is <= yOffset
+	// Find the last header line index that is <= lastVisibleLineIdx
 	// Header lines are like "[15:04:05] Assistant:" or "[15:04:05] You:"
 	lastHeaderLineIdx := -1
 	for i, line := range lines {
-		if i > yOffset {
+		if i > lastVisibleLineIdx {
 			break
 		}
 		// Check if line is a message header: "[HH:MM:SS] Assistant:" or "[HH:MM:SS] You:"
