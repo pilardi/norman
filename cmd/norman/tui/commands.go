@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	"github.com/norman/norman/pkg/client"
 	"github.com/norman/norman/pkg/protocol"
 )
@@ -188,7 +188,7 @@ func loadSessionsList(m *Model) tea.Cmd {
 			}
 		}
 
-		return sessionListMsg{items: items}
+		return sessionListMsg{items: items, currentSessionID: m.sessionID}
 	}
 }
 
@@ -208,7 +208,8 @@ func (s SessionItem) FilterValue() string { return s.Name + " " + s.Status }
 
 // sessionListMsg is the tea.Msg returned when sessions are loaded.
 type sessionListMsg struct {
-	items []list.Item
+	items            []list.Item
+	currentSessionID string
 }
 
 // formatTime formats a *time.Time to a readable string, returning "N/A" if nil.

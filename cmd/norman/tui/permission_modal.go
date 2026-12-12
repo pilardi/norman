@@ -3,8 +3,8 @@ package tui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 )
 
 // permissionModal renders a modal dialog for asking user permission or answering questions.
@@ -39,11 +39,11 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.Type {
-		case tea.KeyEnter:
+		switch msg.String() {
+		case "enter":
 			// Submit the response - state is managed by the parent Model
 			return m, tea.Quit
-		case tea.KeyEsc:
+		case "esc":
 			// Cancel - state is managed by the parent Model
 			return m, tea.Quit
 		}
@@ -54,7 +54,29 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View implements tea.Model interface.
-func (m *permissionModal) View() string {
+func (m *permissionModal) View() tea.View {
+	var ansStr string
+	if len(m.answers) > 0 {
+		ansStr = fmt.Sprintf("Valid responses: %s\n", fmtJoin(m.answers, ", "))
+	}
+
+	view := fmt.Sprintf(
+		"╔══════════════════════════════════════╗\n"+
+			"║ %s ║\n"+
+			"║                                      ║\n"+
+			"║ %s ║\n"+
+			"║                                      ║\n"+
+			"║ Response: %s ║\n"+
+			"╚══════════════════════════════════════╝",
+		centerText("Question / Permission Request", 38),
+		centerText(ansStr, 38),
+		centerText(m.textInput.View(), 38),
+	)
+	return tea.NewView(view)
+}
+
+// RenderString returns the permission modal view as a string.
+func (m *permissionModal) RenderString() string {
 	var ansStr string
 	if len(m.answers) > 0 {
 		ansStr = fmt.Sprintf("Valid responses: %s\n", fmtJoin(m.answers, ", "))

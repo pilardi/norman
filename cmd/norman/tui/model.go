@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/cursor"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/gorilla/websocket"
 	"github.com/norman/norman/pkg/client"
 )
@@ -62,7 +62,6 @@ type Model struct {
 	sessionSwitcher sessionSwitcher
 	permissionModal *permissionModal
 	previewModal    *PreviewModal
-	messagePicker   *MessagePickerModel
 
 	// Index of the last previewed assistant message in chatPanel.messages (or -1 if not set)
 	lastPreviewedAssistantMsgIdx int
@@ -98,7 +97,7 @@ func NewModel(workspaceName string, provider string) *Model {
 
 // Init is the bubbletea initialization hook.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spinner.Tick}
+	cmds := []tea.Cmd{m.spinner.Tick, func() tea.Msg { return tea.ClearScreen() }}
 
 	// Only auto-create a session if no sessionID was provided.
 	if m.sessionID == "" {
@@ -145,13 +144,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			contentWidth = 0
 		}
 
-		// Update viewport width
-		m.chatPanel.viewport.Width = contentWidth
+		// Update session history viewport size
+		m.chatPanel.updateHistoryViewportSize()
 
 		// Update textarea width
 		m.chatPanel.textInput.SetWidth(contentWidth)
-
-		m.chatPanel.updateViewportHeight()
 
 		// Update event panel viewport width and height
 		eventWidth := m.chatPanel.width - chatWidth
@@ -160,14 +157,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if eventContentWidth < 0 {
 			eventContentWidth = 0
 		}
-		m.eventPanel.viewport.Width = eventContentWidth
+		m.eventPanel.viewport.SetWidth(eventContentWidth)
 
 		// Event panel viewport height: panel height - 1 for header
 		eventViewportHeight := m.chatPanel.height - 1
 		if eventViewportHeight < 0 {
 			eventViewportHeight = 0
 		}
-		m.eventPanel.viewport.Height = eventViewportHeight
+		m.eventPanel.viewport.SetHeight(eventViewportHeight)
 		m.eventPanel.width = eventWidth
 		m.eventPanel.height = m.chatPanel.height
 
@@ -230,28 +227,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Content:   msg.Message,
 			Timestamp: time.Now(),
 		})
-
-	case MessagePickerSelectedMsg:
-		// Open preview modal for the selected message
-		fullWidth := m.chatPanel.width
-		fullHeight := m.chatPanel.height + 14
-		renderedContent := renderFullMarkdownPreview(msg.Message.Content, fullWidth, fullHeight)
-		m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
-
-		// Store the index of the previewed message in chatPanel.messages
-		idx := -1
-		for i, mMsg := range m.chatPanel.messages {
-			if mMsg.Role == "assistant" && mMsg.Content == msg.Message.Content {
-				idx = i
-				break
-			}
-		}
-		if idx >= 0 {
-			m.lastPreviewedAssistantMsgIdx = idx
-		}
-
-		m.messagePicker = nil // Close the message picker explicitly
-		return m, nil
 
 	case wsMsgCheckMsg:
 		return m, readWSMsg(m.wsMsg)
@@ -325,53 +300,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-		// Phase 3: message picker dismissal / interaction
-		if m.messagePicker != nil && m.messagePicker.IsShowing() {
-			switch msg.String() {
-			case "esc", "q":
-				m.messagePicker.showing = false
-				m.messagePicker = nil
-				return m, nil
-			}
-			// Let the message picker component handle other keys (list navigation, etc.)
-			mp, cmd := m.messagePicker.Update(msg)
-			if mpPicker, ok := mp.(*MessagePickerModel); ok {
-				m.messagePicker = mpPicker
-			}
-			return m, cmd
-		}
-
 		// Phase 3: preview modal dismissal / interaction
 		if m.previewModal != nil && m.previewModal.IsShowing() {
 			switch msg.String() {
-			case "esc", "q", "ctrl+p":
+			case "esc", "q":
 				// Close preview modal
 				m.previewModal = nil
-
-				// Reopen message picker with focus on the last previewed message if available
-				fullWidth := m.chatPanel.width
-				fullHeight := m.chatPanel.height + 14
-
-				// Create message picker
-				m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-
-				// Set cursor to last previewed message index if available
-				if m.lastPreviewedAssistantMsgIdx >= 0 {
-					// Find the index in the message picker's list items
-					// The list items are assistant messages only, in order
-					listIndex := 0
-					for i := 0; i < len(m.chatPanel.messages); i++ {
-						if m.chatPanel.messages[i].Role == "assistant" {
-							if i == m.lastPreviewedAssistantMsgIdx {
-								// Set selected item to listIndex
-								m.messagePicker.SetSelectedIndex(listIndex)
-								break
-							}
-							listIndex++
-						}
-					}
-				}
-
 				return m, nil
 			}
 			// Let the preview modal component handle other keys (viewport scrolling, etc.)
@@ -404,16 +338,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Allow quitting even when state is not Idle (e.g., StateCompressingSession, StateLoadingSessions)
 			m.done = true
 			return m, tea.Quit
+		case "esc", "q":
+			// esc and q should never exit the application from the main view
+			return m, nil
 		case "tab":
 			// Cycle focus between: 1) chat box (text input), 2) session history (viewport), 3) event history (event panel)
 			var cmd tea.Cmd
 			if m.chatPanel.textInputFocused {
 				// Current: chat box focused -> switch to session history focused
 				m.chatPanel.BlurTextInput()
-				m.chatPanel.FocusViewport()
-			} else if m.chatPanel.viewportFocused {
+				m.chatPanel.FocusSessionHistory()
+			} else if m.chatPanel.sessionHistoryFocused {
 				// Current: session history focused -> switch to event history focused
-				m.chatPanel.BlurViewport()
+				m.chatPanel.BlurSessionHistory()
 				m.eventPanel.Focus()
 			} else {
 				// Current: event history focused -> switch to chat box focused
@@ -427,44 +364,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.statusBar.SetConnection("Working, please wait...")
 				return m, nil
 			}
-			if m.chatPanel.viewportFocused {
-				// If viewport is focused, open preview for the last assistant message or streaming message
-				var msgToPreview ChatMessage
-				var previewedIdx = -1
-				hasStreaming := m.chatPanel.streamingMessage != nil
-				if hasStreaming {
-					msgToPreview = *m.chatPanel.streamingMessage
-					// streamingMessage is not in chatPanel.messages, so previewedIdx remains -1
-				} else {
-					// Find the last assistant message
-					found := false
-					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
-						if m.chatPanel.messages[i].Role == "assistant" {
-							msgToPreview = m.chatPanel.messages[i]
-							previewedIdx = i
-							found = true
-							break
-						}
-					}
-					if !found {
-						// No assistant message found, fall back to opening message picker
-						fullWidth := m.chatPanel.width
-						fullHeight := m.chatPanel.height + 14
-						m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-						return m, nil
-					}
-				}
+			if m.chatPanel.sessionHistoryFocused {
+				// If session history viewport is focused, open preview for the selected message
+				if m.chatPanel.historySelectedIdx >= 0 && m.chatPanel.historySelectedIdx < len(m.chatPanel.messages) {
+					msgToPreview := m.chatPanel.messages[m.chatPanel.historySelectedIdx]
 
-				// Store the index of the previewed message
-				if previewedIdx >= 0 {
-					m.lastPreviewedAssistantMsgIdx = previewedIdx
-				}
+					// Store the index of the previewed message
+					m.lastPreviewedAssistantMsgIdx = m.chatPanel.historySelectedIdx
 
-				// Open preview modal for this message
-				fullWidth := m.chatPanel.width
-				fullHeight := m.chatPanel.height + 14
-				renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
-				m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+					// Open preview modal for this message
+					fullWidth := m.chatPanel.width
+					fullHeight := m.chatPanel.height + 14
+					renderedContent := renderFullMarkdownPreview(msgToPreview.Content, fullWidth, fullHeight)
+					m.previewModal = NewPreviewModal(renderedContent, fullWidth, fullHeight)
+					return m, nil
+				}
 				return m, nil
 			}
 			input := m.chatPanel.textInput.Value()
@@ -550,13 +464,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.helpOverlay.showing = false
 			}
 			return m, nil
-
-		case "ctrl+p":
-			// Open message picker for all assistant messages
-			fullWidth := m.chatPanel.width
-			fullHeight := m.chatPanel.height + 14
-			m.messagePicker = NewMessagePickerModel(m.chatPanel.messages, fullWidth, fullHeight)
-			return m, nil
 		}
 
 		// Forward all other keys to textinput when focused (arrows, backspace, etc.)
@@ -565,8 +472,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-		// Forward keys to chat panel viewport when it's focused
-		if m.chatPanel.viewportFocused {
+		// Forward keys to chat panel session history viewport when it's focused
+		if m.chatPanel.sessionHistoryFocused {
 			_, cmd := m.chatPanel.Update(msg)
 			return m, cmd
 		}
@@ -580,7 +487,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		switch msg := msg.(type) {
 		case sessionListMsg:
-			m.sessionSwitcher = newSessionSwitcher(msg.items)
+			m.sessionSwitcher = newSessionSwitcher(msg.items, msg.currentSessionID)
 			m.state = StateShowingSessionSwitcher
 			return m, nil
 		}
@@ -691,7 +598,7 @@ func (m *Model) isSessionScoped(msg WSMessageEvent) bool {
 }
 
 // View renders the TUI layout.
-func (m *Model) View() string {
+func (m *Model) View() tea.View {
 	var out string
 
 	// Status bar at top
@@ -713,29 +620,20 @@ func (m *Model) View() string {
 
 	// Phase 3: session switcher modal on top (takes full width)
 	if m.state == StateShowingSessionSwitcher {
-		out = m.sessionSwitcher.showModal() + "\n"
+		out = m.sessionSwitcher.showModal()
 	}
 
 	// Phase 3: permission modal on top (takes full width)
 	if m.state == StateWaitingForPermission && m.permissionModal != nil {
-		out = m.permissionModal.View() + "\n"
+		out = m.permissionModal.RenderString() + "\n"
 	}
 
 	// Phase 3: preview modal on top (takes full width)
 	if m.previewModal != nil && m.previewModal.IsShowing() {
-		out = m.previewModal.View() + "\n"
+		out = m.previewModal.RenderString() + "\n"
 	}
 
-	// Phase 3: message picker on top (takes full width)
-	if m.messagePicker != nil && m.messagePicker.IsShowing() {
-		out = m.messagePicker.View() + "\n"
-	}
-
-	if m.done {
-		out += "\nSession closed.\n"
-	}
-
-	return out
+	return tea.NewView(out)
 }
 
 // readWSMsg returns a tea.Cmd that reads from the wsMsg channel and returns

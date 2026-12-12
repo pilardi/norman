@@ -65,14 +65,15 @@ For a richer terminal experience, you can use the TUI client which provides a vi
 **TUI Keyboard shortcuts:**
 | Shortcut | Effect |
 |---|---|
-| `Tab` | Toggle focus between chat and events panels |
-| `Enter` | Send message |
+| `Tab` | Cycle focus: chat box → session history → event panel |
+| `Up/Down` or `j/k` | Navigate session history viewport (when session history is focused) |
+| `Enter` | Send message (when chat box focused), or open preview modal for selected message (when session history focused) |
 | `Ctrl+L` | Clear chat |
 | `Ctrl+H or /` | Open help overlay (shows full command list) |
 | `Ctrl+S` | Open sessions switcher |
 | `Ctrl+N` | Create new session |
-| `Ctrl+T` | Focus event panel |
 | `Ctrl+Z` | Compress session |
+| `Esc` | Exit preview modal or specific states; never exits from the main view |
 
 Commands are also displayed in the textarea placeholder for immediate visibility.
 

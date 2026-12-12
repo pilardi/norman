@@ -1,26 +1,33 @@
 package tui
 
 import (
+	"os"
 	"strings"
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 // glamourRenderer is a singleton instance of the glamour term renderer.
 var glamourRenderer *glamour.TermRenderer
 
-// initGlamourRenderer initializes the glamour renderer with default dark theme.
+// initGlamourRenderer initializes the glamour renderer with style from GLAMOUR_STYLE environment variable or default dark theme.
 func initGlamourRenderer() {
 	if glamourRenderer != nil {
 		return
 	}
 
-	// Create glamour term renderer with dark theme
+	// Determine style: respect GLAMOUR_STYLE environment variable, fallback to dark
+	glamourStyle := os.Getenv("GLAMOUR_STYLE")
+	if glamourStyle == "" {
+		glamourStyle = styles.DarkStyle
+	}
+
+	// Create glamour term renderer
 	// Glamour uses goldmark as the markdown parser and chroma for syntax highlighting
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(styles.DarkStyleConfig),
+		glamour.WithStandardStyle(glamourStyle),
 		glamour.WithWordWrap(0), // Word wrap is handled at the chat panel level
 	)
 	if err != nil {
@@ -29,35 +36,6 @@ func initGlamourRenderer() {
 	}
 
 	glamourRenderer = renderer
-}
-
-// renderMarkdownWithGlamour renders markdown content using glamour and returns ANSI-styled text.
-func renderMarkdownWithGlamour(content string, maxWidth int) string {
-	if glamourRenderer == nil {
-		initGlamourRenderer()
-		if glamourRenderer == nil {
-			// Fallback to basic rendering if glamour is not available
-			return renderMarkdownFallback(content, maxWidth)
-		}
-	}
-
-	// Glamour's Render method returns ANSI-styled text
-	rendered, err := glamourRenderer.Render(content)
-	if err != nil {
-		// Fallback to basic rendering if glamour fails
-		return renderMarkdownFallback(content, maxWidth)
-	}
-
-	// Glamour's output may have trailing newlines, clean them up
-	rendered = strings.TrimSpace(rendered)
-
-	// Glamour handles word wrapping internally, but we need to respect maxWidth
-	// Glamour's WithWordWrap(0) means no wrapping, but we can wrap the output if needed
-	if maxWidth > 0 {
-		rendered = wrapGlamourOutput(rendered, maxWidth)
-	}
-
-	return rendered
 }
 
 // wrapGlamourOutput wraps glamour's ANSI-styled output to fit within maxWidth characters.
@@ -156,11 +134,4 @@ func wrapStyledLinePreservingAnsi(s string, maxWidth int) string {
 // lipglossWidth returns the visible width of a string, excluding ANSI codes.
 func lipglossWidth(s string) int {
 	return lipgloss.Width(s)
-}
-
-// renderMarkdownFallback is a fallback markdown renderer when glamour is not available.
-func renderMarkdownFallback(content string, maxWidth int) string {
-	var lines []string
-	renderMarkdownTextWithScheme(content, &lines, DefaultDarkColorScheme(), maxWidth)
-	return strings.Join(lines, "\n")
 }
