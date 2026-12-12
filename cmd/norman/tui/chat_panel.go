@@ -450,6 +450,54 @@ func (p *ChatPanel) BlurViewport() {
 	p.setStyles()
 }
 
+// GetVisibleMessageIndex returns the index of the message that is currently visible in the viewport.
+// Returns -1 if no message is visible or if there's a streaming message.
+func (p *ChatPanel) GetVisibleMessageIndex() int {
+	if p.streamingMessage != nil {
+		return -1 // Streaming message is not in messages slice
+	}
+
+	yOffset := p.viewport.YOffset()
+	content := p.viewport.GetContent()
+	lines := strings.Split(content, "\n")
+
+	// Find the last header line index that is <= yOffset
+	// Header lines are like "[15:04:05] Assistant:" or "[15:04:05] You:"
+	lastHeaderLineIdx := -1
+	for i, line := range lines {
+		if i > yOffset {
+			break
+		}
+		// Check if line is a message header: "[HH:MM:SS] Assistant:" or "[HH:MM:SS] You:"
+		if strings.HasPrefix(line, "[") {
+			// Check if it contains "] Assistant:" or "] You:"
+			if strings.Contains(line, "] Assistant:") || strings.Contains(line, "] You:") {
+				lastHeaderLineIdx = i
+			}
+		}
+	}
+
+	if lastHeaderLineIdx == -1 {
+		return -1
+	}
+
+	// Count how many header lines are there before and including lastHeaderLineIdx
+	messageIdx := 0
+	for i := 0; i <= lastHeaderLineIdx && i < len(lines); i++ {
+		line := lines[i]
+		if strings.HasPrefix(line, "[") {
+			if strings.Contains(line, "] Assistant:") || strings.Contains(line, "] You:") {
+				if i == lastHeaderLineIdx {
+					return messageIdx
+				}
+				messageIdx++
+			}
+		}
+	}
+
+	return -1
+}
+
 // View implements tea.Model interface.
 func (p *ChatPanel) View() tea.View {
 	return tea.NewView(p.Render())

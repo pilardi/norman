@@ -428,15 +428,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.chatPanel.viewportFocused {
-				// If viewport is focused, open preview for the last assistant message or streaming message
+				// If viewport is focused, open preview for the message that is visible in the viewport
 				var msgToPreview ChatMessage
 				var previewedIdx = -1
-				hasStreaming := m.chatPanel.streamingMessage != nil
-				if hasStreaming {
-					msgToPreview = *m.chatPanel.streamingMessage
-					// streamingMessage is not in chatPanel.messages, so previewedIdx remains -1
+
+				// Get the visible message index from the viewport
+				visibleMsgIdx := m.chatPanel.GetVisibleMessageIndex()
+
+				if visibleMsgIdx >= 0 && visibleMsgIdx < len(m.chatPanel.messages) {
+					// Use the visible message
+					msgToPreview = m.chatPanel.messages[visibleMsgIdx]
+					previewedIdx = visibleMsgIdx
 				} else {
-					// Find the last assistant message
+					// Fallback: find the last assistant message
 					found := false
 					for i := len(m.chatPanel.messages) - 1; i >= 0; i-- {
 						if m.chatPanel.messages[i].Role == "assistant" {
