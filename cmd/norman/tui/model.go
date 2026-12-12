@@ -97,7 +97,7 @@ func NewModel(workspaceName string, provider string) *Model {
 
 // Init is the bubbletea initialization hook.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spinner.Tick}
+	cmds := []tea.Cmd{m.spinner.Tick, func() tea.Msg { return tea.ClearScreen() }}
 
 	// Only auto-create a session if no sessionID was provided.
 	if m.sessionID == "" {
