@@ -633,10 +633,6 @@ func (m *Model) View() tea.View {
 		out = m.previewModal.RenderString() + "\n"
 	}
 
-	if m.done {
-		out += "\nSession closed.\n"
-	}
-
 	return tea.NewView(out)
 }
 
