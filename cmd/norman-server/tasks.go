@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 	"github.com/norman/norman/pkg/scheduler"
 )
@@ -90,7 +90,7 @@ func (s *server) ListScheduledTasks(c echo.Context) error {
 		}
 		id, err := uuid.Parse(entry.ID)
 		if err != nil {
-			log.Printf("list scheduled tasks: bad UUID %q: %v", entry.ID, err)
+			logging.Error("list scheduled tasks: bad UUID %q: %v", entry.ID, err)
 			continue
 		}
 		result = append(result, protocol.ScheduledTask{
@@ -193,7 +193,7 @@ func (s *server) TailTaskLog(c echo.Context, id string, params protocol.TailTask
 
 	logs, err := s.loop.Ws.GetLogs(c.Request().Context(), task.SessionId)
 	if err != nil {
-		log.Printf("tail task log: failed to get logs for session %s: %v", task.SessionId, err)
+		logging.Error("tail task log: failed to get logs for session %s: %v", task.SessionId, err)
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"lines": lines,
 			"data":  []string{"no logs available"},

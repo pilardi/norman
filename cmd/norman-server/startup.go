@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,9 +17,9 @@ func printStartupInfo(srv *server, startTime time.Time) {
 		return
 	}
 
-	log.Println("──────────────────────────────────────────────")
-	log.Println("  Norman Agent Server — Startup Diagnostics")
-	log.Println("──────────────────────────────────────────────")
+	logging.Debug("──────────────────────────────────────────────")
+	logging.Debug("  Norman Agent Server — Startup Diagnostics")
+	logging.Debug("──────────────────────────────────────────────")
 
 	// Config source
 	cfgPath := config.DefaultConfigPath()
@@ -28,48 +27,48 @@ func printStartupInfo(srv *server, startTime time.Time) {
 	if configExists {
 		info, err := os.Stat(cfgPath)
 		if err == nil {
-			log.Printf("  [config] Loaded from: %s (modified: %s)", cfgPath, info.ModTime().Format(time.RFC3339))
+			logging.Debug("  [config] Loaded from: %s (modified: %s)", cfgPath, info.ModTime().Format(time.RFC3339))
 		} else {
-			log.Printf("  [config] Loaded from: %s (stat error: %v)", cfgPath, err)
+			logging.Debug("  [config] Loaded from: %s (stat error: %v)", cfgPath, err)
 		}
 	} else {
-		log.Printf("  [config] No config file at %s — using embedded defaults", cfgPath)
+		logging.Debug("  [config] No config file at %s — using embedded defaults", cfgPath)
 	}
 
 	// Provider info
 	if srv.providerName != "" {
 		provCfg, err := srv.cfg.System.ResolveProvider(srv.providerName)
 		if err != nil {
-			log.Printf("  [provider] WARNING: resolved provider %q not found: %v", srv.providerName, err)
+			logging.Warn("  [provider] WARNING: resolved provider %q not found: %v", srv.providerName, err)
 		} else {
-			log.Printf("  [provider] Active provider: %s (type=%s, model=%s)",
+			logging.Debug("  [provider] Active provider: %s (type=%s, model=%s)",
 				srv.providerName, provCfg.Type, provCfg.Model)
 			if provCfg.Endpoint != "" {
-				log.Printf("                endpoint: %s", maskSecret(provCfg.Endpoint))
+				logging.Debug("                endpoint: %s", maskSecret(provCfg.Endpoint))
 			}
 			if provCfg.MaxTokens > 0 {
-				log.Printf("                max_tokens: %d", provCfg.MaxTokens)
+				logging.Debug("                max_tokens: %d", provCfg.MaxTokens)
 			}
 			if provCfg.Temperature > 0 {
-				log.Printf("                temperature: %.2f", provCfg.Temperature)
+				logging.Debug("                temperature: %.2f", provCfg.Temperature)
 			}
 		}
 	} else {
-		log.Println("  [provider] No provider configured — using OpenAI-compatible defaults")
+		logging.Debug("  [provider] No provider configured — using OpenAI-compatible defaults")
 	}
 
 	// Server bind info
-	log.Printf("  [server] Listening on %s:%d", srv.cfg.System.Host, srv.cfg.System.ServerPort)
+	logging.Info("  [server] Listening on %s:%d", srv.cfg.System.Host, srv.cfg.System.ServerPort)
 	if srv.cfg.System.ServerURL != "" {
-		log.Printf("  [server] External URL: %s", maskSecret(srv.cfg.System.ServerURL))
+		logging.Info("  [server] External URL: %s", maskSecret(srv.cfg.System.ServerURL))
 	}
 
 	// OpenShell gateway
 	gwAddr := srv.cfg.System.OpenShell.Address
 	if gwAddr == "" {
-		log.Println("  [openshell] Gateway address auto-resolved from metadata.json")
+		logging.Debug("  [openshell] Gateway address auto-resolved from metadata.json")
 	} else {
-		log.Printf("  [openshell] Gateway: %s", gwAddr)
+		logging.Debug("  [openshell] Gateway: %s", gwAddr)
 	}
 
 	// Memory store
@@ -77,34 +76,34 @@ func printStartupInfo(srv *server, startTime time.Time) {
 	if storeDir == "" {
 		storeDir = filepath.Join(srv.cfg.System.BaseDirPath(), "store")
 	}
-	log.Printf("  [memory] Store directory: %s", storeDir)
+	logging.Debug("  [memory] Store directory: %s", storeDir)
 
 	// Raw sources
 	rawSourcesDir := os.Getenv("NORMAN_RAW_SOURCES_DIR")
 	if rawSourcesDir == "" {
 		rawSourcesDir = filepath.Join(srv.cfg.System.BaseDirPath(), "raw_sources")
 	}
-	log.Printf("  [raw-sources] Directory: %s", rawSourcesDir)
+	logging.Debug("  [raw-sources] Directory: %s", rawSourcesDir)
 
 	// Skills
-	log.Printf("  [skills] Discovery paths: %v", srv.cfg.System.Skills.DiscoveryPaths)
-	log.Printf("  [skills] Max active skills: %d", srv.cfg.System.Skills.MaxActive)
+	logging.Debug("  [skills] Discovery paths: %v", srv.cfg.System.Skills.DiscoveryPaths)
+	logging.Debug("  [skills] Max active skills: %d", srv.cfg.System.Skills.MaxActive)
 
 	// Scheduler
 	taskCount, lastTick := srv.scheduler.Status()
-	log.Printf("  [scheduler] Loaded tasks: %d (last tick: %s)", taskCount, lastTick.Format(time.RFC3339))
+	logging.Debug("  [scheduler] Loaded tasks: %d (last tick: %s)", taskCount, lastTick.Format(time.RFC3339))
 
 	// Notification
-	log.Printf("  [notify] Bell enabled: %v", srv.cfg.System.Notify.BellEnabled)
+	logging.Debug("  [notify] Bell enabled: %v", srv.cfg.System.Notify.BellEnabled)
 	if srv.cfg.System.Notify.SlackWebhook != "" {
-		log.Printf("  [notify] Slack webhook: configured")
+		logging.Debug("  [notify] Slack webhook: configured")
 	}
-	log.Printf("  [notify] Rate limit: %d/min", srv.cfg.System.Notify.RateLimitPerMin)
+	logging.Debug("  [notify] Rate limit: %d/min", srv.cfg.System.Notify.RateLimitPerMin)
 
 	// Uptime
 	uptime := time.Since(startTime)
-	log.Printf("  [timing] Startup completed in %s", uptime.Round(time.Millisecond))
-	log.Println("──────────────────────────────────────────────")
+	logging.Debug("  [timing] Startup completed in %s", uptime.Round(time.Millisecond))
+	logging.Debug("──────────────────────────────────────────────")
 }
 
 // fileExists returns true if the file exists and is a regular file.

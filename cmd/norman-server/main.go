@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +17,7 @@ import (
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/docs"
 	"github.com/norman/norman/pkg/env"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -136,7 +136,7 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 	// API reference documentation (Scalar-powered).
 	e.GET("/docs", docs.Handler("api-spec.yaml", "Norman API Reference", false, ":root{--bg-color:#000000;--color-gold:#D4AF37;--color-red:#A52A2A;--color-silver:#E5E5E5;--color-charcoal:#1C1C1C}"))
 
-	log.Printf("Norman Agent Server starting on %s:%d", host, port)
+	logging.Info("Norman Agent Server starting on %s:%d", host, port)
 
 	// Start HTTP listener in a goroutine so we can react to binding errors immediately.
 	errCh := make(chan error, 1)
@@ -152,14 +152,16 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 
 	// Parse session idle timeout from config.
 	if srv.cfg.System.SessionIdleTimeout == "never" {
-		log.Printf("idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
+		logging.Info("idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
 	} else {
 		idleTimeout, err := time.ParseDuration(srv.cfg.System.SessionIdleTimeout)
 		if err != nil {
-			log.Fatalf("idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
+			logging.Error("idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
+			os.Exit(1)
 		}
 		if idleTimeout <= 0 {
-			log.Fatalf("idle cleanup: session_idle_timeout must be greater than 0")
+			logging.Error("idle cleanup: session_idle_timeout must be greater than 0")
+			os.Exit(1)
 		}
 
 		// Start idle timeout auto-cleanup goroutine.
@@ -172,12 +174,12 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 
 	select {
 	case err := <-errCh:
-		log.Printf("http server error: %v", err)
+		logging.Error("http server error: %v", err)
 		schedCancel()
 		_ = e.Close()
 		return err
 	case <-sigCh:
-		log.Println("shutting down...")
+		logging.Info("shutting down...")
 		schedCancel()
 		_ = e.Close()
 		return nil
