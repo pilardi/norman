@@ -36,7 +36,7 @@ func (s *server) GetConfig(c echo.Context, params protocol.GetConfigParams) erro
 
 	result := make(map[string]interface{})
 	cfgCopy := *s.cfg.System
-	cfgCopy.Logging = config.LoggingConfig{Verbose: false}
+	cfgCopy.Logging = config.LoggingConfig{Level: "info", JSON: false}
 	result["system"] = cfgCopy
 	result["llm_providers"] = s.cfg.System.LlmProviders
 	result["openshell"] = resolveGatewayAddress()

@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/norman/norman/pkg/config"
+	"github.com/norman/norman/pkg/logging"
 )
 
-// printStartupInfo prints diagnostic information about the server startup when verbose mode is enabled.
+// printStartupInfo prints diagnostic information about the server startup when debug logging is enabled.
 // It encapsulates all startup logging in a single place rather than scattering it across bootstrap/main.
 func printStartupInfo(srv *server, startTime time.Time) {
-	if !srv.cfg.System.Logging.Verbose {
+	loggingLevel := logging.LevelFromString(srv.cfg.System.Logging.Level)
+	if loggingLevel != logging.LevelDebug {
 		return
 	}
 

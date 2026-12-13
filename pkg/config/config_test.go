@@ -172,29 +172,29 @@ func TestEnvVarServerURLOverride(t *testing.T) {
 	}
 }
 
-func TestEnvVarVerboseOverride(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "true")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarLoggingLevelDebugOverride(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "debug")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	if err := ApplyEnvOverrides(cfg.System); err != nil {
 		t.Fatalf("ApplyEnvOverrides failed: %v", err)
 	}
-	if !cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=true, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "debug" {
+		t.Errorf("expected Logging.Level=debug, got %v", cfg.System.Logging.Level)
 	}
 }
 
-func TestEnvVarVerboseFalse(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "false")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarLoggingLevelInfo(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "info")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	if err := ApplyEnvOverrides(cfg.System); err != nil {
 		t.Fatalf("ApplyEnvOverrides failed: %v", err)
 	}
-	if cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=false, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "info" {
+		t.Errorf("expected Logging.Level=info, got %v", cfg.System.Logging.Level)
 	}
 }
 
@@ -225,17 +225,17 @@ func TestEnvVarInvalidPort(t *testing.T) {
 	}
 }
 
-func TestEnvVarInvalidVerbose(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "maybe")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarInvalidLoggingLevel(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "invalid_level")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	err := ApplyEnvOverrides(cfg.System)
 	if err != nil {
-		t.Fatalf("ApplyEnvOverrides should not fail for 'maybe' (treated as false): %v", err)
+		t.Fatalf("ApplyEnvOverrides should not fail for invalid level (treated as info): %v", err)
 	}
-	if cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=false, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "invalid_level" {
+		t.Errorf("expected Logging.Level=invalid_level, got %v", cfg.System.Logging.Level)
 	}
 }
 

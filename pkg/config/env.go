@@ -68,16 +68,6 @@ var allEnvVars = []EnvVar{
 		},
 	},
 	{
-		Name:     "NORMAN_VERBOSE",
-		Type:     "bool",
-		Default:  "false",
-		HelpText: "Enable verbose/debug logging (true/false or 1/0)",
-		Apply: func(sc *SystemConfig, raw string) error {
-			sc.Logging.Verbose = (raw == "true" || raw == "1")
-			return nil
-		},
-	},
-	{
 		Name:     "NORMAN_STORE_DIR",
 		Type:     "string",
 		Default:  filepath.Join(filepath.Dir(EmbeddedDefaults().System.BaseDir), "store"),
@@ -234,16 +224,6 @@ func ClientEnvVars() []EnvVar {
 					return fmt.Errorf("invalid NORMAN_PORT value %q: %w", raw, err)
 				}
 				sc.ServerPort = n
-				return nil
-			},
-		},
-		{
-			Name:     "NORMAN_VERBOSE",
-			Type:     "bool",
-			Default:  "false",
-			HelpText: "Enable verbose/debug logging (true/false or 1/0) [deprecated: use NORMAN_LOGGING_LEVEL]",
-			Apply: func(sc *SystemConfig, raw string) error {
-				sc.Logging.Verbose = (raw == "true" || raw == "1")
 				return nil
 			},
 		},

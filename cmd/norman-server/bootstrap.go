@@ -34,7 +34,7 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 
 	// Apply CLI flags (passed from main).
 	if verbose {
-		cfg.System.Logging.Verbose = true
+		cfg.System.Logging.Level = "debug"
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.
@@ -137,15 +137,12 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	loggingLevel := logging.LevelInfo
 	if cfg.System.Logging.Level != "" {
 		loggingLevel = logging.LevelFromString(cfg.System.Logging.Level)
-	} else if cfg.System.Logging.Verbose {
-		// Backward compatibility for verbose flag
-		loggingLevel = logging.LevelDebug
 	}
 
 	logging.Init(loggingLevel, cfg.System.Logging.JSON)
 
-	// Enable debug message logging if verbose mode or debug level is set.
-	isDebug := loggingLevel == logging.LevelDebug || cfg.System.Logging.Verbose
+	// Enable debug message logging if debug level is set.
+	isDebug := loggingLevel == logging.LevelDebug
 	if isDebug {
 		loop = loop.WithDebug(true)
 	}
