@@ -16,6 +16,7 @@ import (
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -132,8 +133,20 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	// Inject immutable facts (identity, origin, capabilities) as system prompt.
 	loop = loop.WithSystemPrompt(agent.ParseFacts().AsSystemPrompt())
 
-	// Enable debug message logging if verbose mode is set.
-	if cfg.System.Logging.Verbose {
+	// Initialize logger based on config
+	loggingLevel := logging.LevelInfo
+	if cfg.System.Logging.Level != "" {
+		loggingLevel = logging.LevelFromString(cfg.System.Logging.Level)
+	} else if cfg.System.Logging.Verbose {
+		// Backward compatibility for verbose flag
+		loggingLevel = logging.LevelDebug
+	}
+
+	logging.Init(loggingLevel, cfg.System.Logging.JSON)
+
+	// Enable debug message logging if verbose mode or debug level is set.
+	isDebug := loggingLevel == logging.LevelDebug || cfg.System.Logging.Verbose
+	if isDebug {
 		loop = loop.WithDebug(true)
 	}
 

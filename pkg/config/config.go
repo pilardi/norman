@@ -175,7 +175,9 @@ type NotifyConfig struct {
 
 // LoggingConfig holds logging settings.
 type LoggingConfig struct {
-	Verbose bool `yaml:"verbose"` // enable verbose/debug output
+	Level   string `yaml:"level"`   // "debug", "info", "warn", "error" (default: "info")
+	JSON    bool   `yaml:"json"`    // enable JSON output format
+	Verbose bool   `yaml:"verbose"` // deprecated: use level="debug" instead
 }
 
 // OpenShellConfig holds OpenShell gateway connection settings.
