@@ -26,15 +26,18 @@ import (
 
 // bootstrap initializes all server dependencies and returns the fully-configured
 // server struct ready for route registration.
-func bootstrap(verbose bool, selectedProvider string) *server {
+func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	cfg, err := config.LoadDefault()
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
 	// Apply CLI flags (passed from main).
-	if verbose {
-		cfg.System.Logging.Level = "debug"
+	if logLevel != "" {
+		cfg.System.Logging.Level = logLevel
+	}
+	if logJSON {
+		cfg.System.Logging.JSON = logJSON
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.

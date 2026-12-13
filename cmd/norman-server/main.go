@@ -63,10 +63,16 @@ Configuration loaded from (priority order):
 OpenShell gateway auto-discovered from ~/.config/openshell/gateways/opensshell/metadata.json when address is empty.`,
 		EnableShellCompletion: true,
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "log-level",
+				Aliases: []string{"l"},
+				Usage:   "Set logging level: debug, info, warn, error (default: info)",
+				Value:   "info",
+			},
 			&cli.BoolFlag{
-				Name:    "verbose",
-				Aliases: []string{"v"},
-				Usage:   "Enable verbose debug output (overrides config.yaml Logging.Verbose)",
+				Name:  "log-json",
+				Usage: "Enable JSON output format for logs",
+				Value: false,
 			},
 			&cli.StringFlag{
 				Name:    "provider",
@@ -87,7 +93,13 @@ OpenShell gateway auto-discovered from ~/.config/openshell/gateways/opensshell/m
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if err := runServer(cmd.Bool("verbose"), cmd.String("provider")); err != nil {
+			logLevel := ""
+			if cmd.IsSet("log-level") {
+				logLevel = cmd.String("log-level")
+			}
+			logJSON := cmd.Bool("log-json")
+			selectedProvider := cmd.String("provider")
+			if err := runServer(logLevel, logJSON, selectedProvider); err != nil {
 				return err
 			}
 			return nil
@@ -105,11 +117,11 @@ func strPtr(s string) *string { return &s }
 // intPtr returns a pointer to the given int.
 func intPtr(i int) *int { return &i }
 
-func runServer(verbose bool, selectedProvider string) error {
+func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 	fmt.Fprintf(os.Stderr, "%s - server starting...\n", version.String("norman-server"))
 
 	startTime := time.Now()
-	srv := bootstrap(verbose, selectedProvider)
+	srv := bootstrap(logLevel, logJSON, selectedProvider)
 
 	// Print startup diagnostics if verbose mode is enabled.
 	printStartupInfo(srv, startTime)
