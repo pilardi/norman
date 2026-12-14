@@ -88,6 +88,26 @@ var allEnvVars = []EnvVar{
 			return nil
 		},
 	},
+	{
+		Name:     "NORMAN_LOGGING_LEVEL",
+		Type:     "string",
+		Default:  "info",
+		HelpText: "Logging level: debug, info, warn, error (default: info)",
+		Apply: func(sc *SystemConfig, raw string) error {
+			sc.Logging.Level = raw
+			return nil
+		},
+	},
+	{
+		Name:     "NORMAN_LOGGING_JSON",
+		Type:     "bool",
+		Default:  "false",
+		HelpText: "Enable JSON output format for logs (true/false or 1/0)",
+		Apply: func(sc *SystemConfig, raw string) error {
+			sc.Logging.JSON = (raw == "true" || raw == "1")
+			return nil
+		},
+	},
 }
 
 // GetEnvVarNames returns the list of supported NORMAN_* environment variable names.
