@@ -3,7 +3,7 @@
 ## Status
 - **Phase 1**: Infrastructure Setup - ✅ Completed
 - **Phase 2**: CLI and Server Integration - ✅ Completed
-- **Phase 3**: Code Migration - 🔄 In Progress (`pkg/agent/loop.go`, `pkg/agent/tasks.go` migrated; remaining packages pending)
+- **Phase 3**: Code Migration - ✅ Completed
 - **Target Go Version**: 1.21+ (requires `log/slog` standard library)
 
 ## Background
@@ -304,16 +304,16 @@ norman-server --log-level info --log-json
 2. Updated `cmd/norman-server/routes.go` to add `request_id` to HTTP request logs via Echo middleware
 3. Updated `cmd/norman-server/config.go` and `cmd/norman-server/startup.go` to use the new logging configuration
 
-### Phase 3: Code Migration - 🔄 In Progress
+### Phase 3: Code Migration - ✅ Completed
 1. ✅ Migrated `pkg/agent/loop.go` to `log/slog` via `logging` package
 2. ✅ Migrated `pkg/agent/tasks.go` to `log/slog` via `logging` package
-3. 🔄 Migrate `pkg/llm/...` files to `log/slog` (pending: `pkg/llm/client.go`, `pkg/llm/internal/llamacpp/provider.go`, `pkg/llm/internal/sse/sse_reader.go`)
-4. 🔄 Migrate `pkg/env/...` files to `log/slog` (pending: `pkg/env/workspace.go`, `pkg/env/client.go`)
-5. 🔄 Migrate `pkg/scheduler/...` files to `log/slog` (pending: `pkg/scheduler/scheduler.go`)
-6. 🔄 Migrate `pkg/skills/...` files to `log/slog` (pending: `pkg/skills/activate.go`, `pkg/skills/discover.go`)
-7. 🔄 Migrate `pkg/notify/...` files to `log/slog` (pending: `pkg/notify/notifier.go`)
+3. ✅ Migrated `pkg/llm/...` files to `log/slog` (completed: `pkg/llm/client.go`, `pkg/llm/internal/llamacpp/provider.go`, `pkg/llm/internal/sse/sse_reader.go`)
+4. ✅ Migrated `pkg/env/...` files to `log/slog` (completed: `pkg/env/workspace.go`, `pkg/env/client.go`)
+5. ✅ Migrated `pkg/scheduler/...` files to `log/slog` (completed: `pkg/scheduler/scheduler.go`)
+6. ✅ Migrated `pkg/skills/...` files to `log/slog` (completed: `pkg/skills/activate.go`, `pkg/skills/discover.go`)
+7. ✅ Migrated `pkg/notify/...` files to `log/slog` (completed: `pkg/notify/notifier.go`)
 
-### Phase 4: Deprecation and Cleanup - N/A
+### Phase 4: Deprecation and Cleanup - ✅ Completed
 No deprecation phase needed as backward compatibility with `verbose` was removed entirely.
 
 ---

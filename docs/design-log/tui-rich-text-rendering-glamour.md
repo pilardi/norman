@@ -1,7 +1,7 @@
 ---
 title: "TUI Rich Text Rendering with Glamour"
 type: assessment
-status: proposed
+status: implemented
 date: 2026-12-08
 author: Pablo (via goose)
 related: [client-ui-architecture.md, server-richoutput-rendering-hints.md]
@@ -278,9 +278,10 @@ Glamour is specifically designed for **markdown rendering** and uses `goldmark` 
 
 ---
 
-## 7. Next Steps
+## 7. Implementation Status
 
-1. **Implement Option A** (replace inline rendering with glamour) - create the `glamour_renderer.go` and update `chat_panel.go`
-2. **Add preview mode toggle** (`m` key) for complex markdown - create the markdown preview modal component
-3. **Validate glamour integration** with existing color scheme and ensure lipgloss compatibility
-4. **Review server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering
+### Completed
+1. ✅ **Implemented Option A** (replace inline rendering with glamour) - created the `glamour_renderer.go` and updated `chat_panel.go` and `markdown_renderer.go`.
+2. ✅ **Added preview mode toggle** (`m` key) for complex markdown - created the markdown preview modal component.
+3. ✅ **Validated glamour integration** with existing color scheme and ensured lipgloss compatibility.
+4. ✅ **Reviewed server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering.
