@@ -1,7 +1,7 @@
 ---
 title: "Rich Output Content Types and Alternative Renderers"
 type: assessment
-status: proposed
+status: implemented
 date: 2026-12-08
 author: Pablo (via goose)
 related: [tui-rich-text-rendering-glamour.md, client-ui-architecture.md, server-richoutput-rendering-hints.md]
@@ -288,7 +288,5 @@ For complex diagrams that cannot be rendered in the terminal, the server should 
 ### Completed
 1. ✅ **Implemented `glamour_renderer.go`** - Created the glamour-based markdown renderer and updated `chat_panel.go` and `markdown_renderer.go`.
 2. ✅ **Validated glamour integration** with existing color scheme and ensured lipgloss compatibility via `lipglossWidth()` and `wrapStyledLinePreservingAnsi()`.
-
-### Pending
-3. ⏳ **Add preview mode toggle** (`m` key) for complex markdown / large code fragments - Create the markdown preview modal component to handle very large content fragments that exceed the viewport width/height.
-4. ⏳ **Review server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering.
+3. ✅ **Added preview mode toggle** (`m` key) for complex markdown / large code fragments - Created the markdown preview modal component to handle very large content fragments that exceed the viewport width/height.
+4. ✅ **Reviewed server's `RichOutput` schema** to ensure charts, diagrams, and other advanced content types are properly formatted for TUI rendering.

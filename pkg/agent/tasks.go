@@ -291,6 +291,11 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 		Step:    intPtr(3),
 	})
 
+	// Set task status to running before starting the LLM loop
+	l.mu.Lock()
+	task.Status = protocol.TaskStatusRunning
+	l.mu.Unlock()
+
 	// Run LLM-based multi-turn loop against the existing workspace.
 	output, err := l.executeWithLLM(ctx, task)
 	if err != nil {

@@ -253,12 +253,17 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// Collect entries to execute under RLock to avoid holding the lock during task execution
+			var entriesToExecute []*TaskEntry
+			var isDeferredMap = make(map[string]bool)
+			var nextRunMap = make(map[string]time.Time)
+
 			s.mu.RLock()
+			now := time.Now()
 			for _, entry := range s.tasks {
 				if entry.State != TaskScheduled && entry.State != TaskRunning {
 					continue
 				}
-				now := time.Now()
 				if now.Before(entry.NextRun) {
 					continue
 				}
@@ -268,25 +273,31 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 				// Deferred tasks run once and are marked inactive after execution.
 				isDeferred := !entry.DeferUntil.IsZero() && entry.NextRun.Equal(entry.DeferUntil)
 
-				s.mu.RUnlock()
+				entriesToExecute = append(entriesToExecute, entry)
+				isDeferredMap[entry.ID] = isDeferred
+				nextRunMap[entry.ID] = now
+			}
+			s.mu.RUnlock()
 
+			// Execute tasks outside the lock
+			for _, entry := range entriesToExecute {
 				// Mark as running before execution
 				entry.MarkRunning()
 
 				result := s.executeTask(entry)
 				s.results <- result
 
+				// Update state under Lock
 				s.mu.Lock()
-
 				if result.Err != nil {
 					entry.MarkFailed()
-				} else if isDeferred {
+				} else if isDeferredMap[entry.ID] {
 					entry.MarkCompleted()
 				} else {
-					entry.NextRun = now.Add(1 * time.Minute) // approximate; cron handles precise scheduling
+					entry.NextRun = nextRunMap[entry.ID].Add(1 * time.Minute) // approximate; cron handles precise scheduling
 				}
+				s.mu.Unlock()
 			}
-			s.mu.RUnlock()
 		}
 	}
 }
