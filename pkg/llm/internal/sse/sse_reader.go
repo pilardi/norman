@@ -5,11 +5,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 
 	"github.com/norman/norman/pkg/llm/api"
+	"github.com/norman/norman/pkg/logging"
 )
 
 // sseStreamReader yields incremental chunks from a streaming SSE response.
@@ -54,13 +54,13 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		rawData := strings.TrimPrefix(line, "data: ")
 
 		// Debug: expose raw SSE data for troubleshooting.
-		log.Printf("[llm][%s] SSE raw data: %s", s.providerName, rawData)
+		logging.Debug("[llm][%s] SSE raw data: %s", s.providerName, rawData)
 
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
 			// Do not silently skip — log the full raw data for debugging.
-			log.Printf("[llm][%s] SSE parse error: %v (raw: %q)", s.providerName, err, rawData)
+			logging.Error("[llm][%s] SSE parse error: %v (raw: %q)", s.providerName, err, rawData)
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
@@ -69,7 +69,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		for k := range delta {
 			keys = append(keys, k)
 		}
-		log.Printf("[llm][%s] SSE delta keys: %v", s.providerName, keys)
+		logging.Debug("[llm][%s] SSE delta keys: %v", s.providerName, keys)
 
 		chunk := api.Chunk{}
 
@@ -98,9 +98,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				}
 			}
 			// Extract timings
-			log.Printf("[llm][%s] Checking timings map: exists=%v", s.providerName, delta["timings"] != nil)
+			logging.Debug("[llm][%s] Checking timings map: exists=%v", s.providerName, delta["timings"] != nil)
 			if timingsMap, ok := delta["timings"].(map[string]interface{}); ok {
-				log.Printf("[llm][%s] Timings map extracted successfully, keys: %v", s.providerName, getMapKeys(timingsMap))
+				logging.Debug("[llm][%s] Timings map extracted successfully, keys: %v", s.providerName, getMapKeys(timingsMap))
 				if s.usage == nil {
 					s.usage = &api.Usage{}
 				}
@@ -131,9 +131,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				if predictPerSecond, ok := extractFloat(timingsMap, "predicted_per_second"); ok {
 					s.usage.PredictPerSecond = predictPerSecond
 				}
-				log.Printf("[llm][%s] Timings extracted: CacheN=%d PromptN=%d PredictN=%d PromptMS=%f PredictMS=%f", s.providerName, s.usage.CacheN, s.usage.PromptN, s.usage.PredictN, s.usage.PromptMS, s.usage.PredictMS)
+				logging.Debug("[llm][%s] Timings extracted: CacheN=%d PromptN=%d PredictN=%d PromptMS=%f PredictMS=%f", s.providerName, s.usage.CacheN, s.usage.PromptN, s.usage.PredictN, s.usage.PromptMS, s.usage.PredictMS)
 			} else {
-				log.Printf("[llm][%s] Failed to extract timings map from delta", s.providerName)
+				logging.Error("[llm][%s] Failed to extract timings map from delta", s.providerName)
 			}
 			chunk.FinishReason = "[done]"
 			if s.usage != nil {
@@ -240,7 +240,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 			}
 		}
 
-		log.Printf("[llm][%s] SSE parsed: delta=%q finish_reason=%q tool_calls=%d reasoning_content=%q", s.providerName, chunk.Delta, chunk.FinishReason, len(chunk.ToolCalls), chunk.ReasoningContent)
+		logging.Debug("[llm][%s] SSE parsed: delta=%q finish_reason=%q tool_calls=%d reasoning_content=%q", s.providerName, chunk.Delta, chunk.FinishReason, len(chunk.ToolCalls), chunk.ReasoningContent)
 
 		return chunk, nil
 	}

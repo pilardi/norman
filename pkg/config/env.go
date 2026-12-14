@@ -68,16 +68,6 @@ var allEnvVars = []EnvVar{
 		},
 	},
 	{
-		Name:     "NORMAN_VERBOSE",
-		Type:     "bool",
-		Default:  "false",
-		HelpText: "Enable verbose/debug logging (true/false or 1/0)",
-		Apply: func(sc *SystemConfig, raw string) error {
-			sc.Logging.Verbose = (raw == "true" || raw == "1")
-			return nil
-		},
-	},
-	{
 		Name:     "NORMAN_STORE_DIR",
 		Type:     "string",
 		Default:  filepath.Join(filepath.Dir(EmbeddedDefaults().System.BaseDir), "store"),
@@ -95,6 +85,26 @@ var allEnvVars = []EnvVar{
 		HelpText: fmt.Sprintf("Path to the raw sources store directory (default: %s)", filepath.Join(filepath.Dir(EmbeddedDefaults().System.BaseDir), "raw_sources")),
 		Apply: func(sc *SystemConfig, raw string) error {
 			_ = os.Setenv("NORMAN_RAW_SOURCES_DIR", raw)
+			return nil
+		},
+	},
+	{
+		Name:     "NORMAN_LOGGING_LEVEL",
+		Type:     "string",
+		Default:  "info",
+		HelpText: "Logging level: debug, info, warn, error (default: info)",
+		Apply: func(sc *SystemConfig, raw string) error {
+			sc.Logging.Level = raw
+			return nil
+		},
+	},
+	{
+		Name:     "NORMAN_LOGGING_JSON",
+		Type:     "bool",
+		Default:  "false",
+		HelpText: "Enable JSON output format for logs (true/false or 1/0)",
+		Apply: func(sc *SystemConfig, raw string) error {
+			sc.Logging.JSON = (raw == "true" || raw == "1")
 			return nil
 		},
 	},
@@ -238,12 +248,22 @@ func ClientEnvVars() []EnvVar {
 			},
 		},
 		{
-			Name:     "NORMAN_VERBOSE",
+			Name:     "NORMAN_LOGGING_LEVEL",
+			Type:     "string",
+			Default:  "info",
+			HelpText: "Logging level: debug, info, warn, error (default: info)",
+			Apply: func(sc *SystemConfig, raw string) error {
+				sc.Logging.Level = raw
+				return nil
+			},
+		},
+		{
+			Name:     "NORMAN_LOGGING_JSON",
 			Type:     "bool",
 			Default:  "false",
-			HelpText: "Enable verbose/debug logging (true/false or 1/0)",
+			HelpText: "Enable JSON output format for logs (true/false or 1/0)",
 			Apply: func(sc *SystemConfig, raw string) error {
-				sc.Logging.Verbose = (raw == "true" || raw == "1")
+				sc.Logging.JSON = (raw == "true" || raw == "1")
 				return nil
 			},
 		},

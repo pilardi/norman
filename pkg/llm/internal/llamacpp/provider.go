@@ -10,13 +10,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/llm/api"
+	"github.com/norman/norman/pkg/logging"
 )
 
 // --- Request / Response Types ---
@@ -327,7 +327,7 @@ func (p *Provider) ProviderInfo() api.ProviderMetadata {
 
 // Logf logs with a [llm][{provider}] prefix.
 func (p *Provider) Logf(format string, args ...any) {
-	log.Printf("[llm][%s] "+format, append([]any{p.providerName}, args...)...)
+	logging.Debug("[llm][%s] "+format, append([]any{p.providerName}, args...)...)
 }
 
 // --- Helpers ---
@@ -448,12 +448,12 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 		rawData := strings.TrimPrefix(line, "data: ")
 
 		// Debug: expose raw SSE data for troubleshooting.
-		log.Printf("[llm][%s] SSE raw data: %s", s.providerName, rawData)
+		logging.Debug("[llm][%s] SSE raw data: %s", s.providerName, rawData)
 
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
-			log.Printf("[llm][%s] SSE parse error: %v (raw: %q)", s.providerName, err, rawData)
+			logging.Error("[llm][%s] SSE parse error: %v (raw: %q)", s.providerName, err, rawData)
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
@@ -462,7 +462,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 		for k := range delta {
 			keys = append(keys, k)
 		}
-		log.Printf("[llm][%s] SSE delta keys: %v", s.providerName, keys)
+		logging.Debug("[llm][%s] SSE delta keys: %v", s.providerName, keys)
 
 		chunk := api.Chunk{}
 
@@ -487,7 +487,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			} `json:"timings,omitempty"`
 		}
 		if err := json.Unmarshal([]byte(rawData), &nativeResp); err != nil {
-			log.Printf("[llm][%s] SSE native parse error: %v (raw: %q)", s.providerName, err, rawData)
+			logging.Error("[llm][%s] SSE native parse error: %v (raw: %q)", s.providerName, err, rawData)
 			return api.Chunk{}, fmt.Errorf("SSE native parse error: %w", err)
 		}
 
@@ -582,7 +582,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			}
 		} else if nativeResp.Stop || nativeResp.StopType != "" {
 			// Final chunk with token usage
-			log.Printf("[llm][%s] SSE parsed (native final): stop_type=%q tokens_evaluated=%d tokens_cached=%d tokens_predicted=%d", s.providerName, nativeResp.StopType, nativeResp.TokensEvaluated, nativeResp.TokensCached, nativeResp.TokensPredicted)
+			logging.Debug("[llm][%s] SSE parsed (native final): stop_type=%q tokens_evaluated=%d tokens_cached=%d tokens_predicted=%d", s.providerName, nativeResp.StopType, nativeResp.TokensEvaluated, nativeResp.TokensCached, nativeResp.TokensPredicted)
 
 			s.usage = &api.Usage{}
 			promptTokens := nativeResp.TokensEvaluated
@@ -619,7 +619,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 					s.usage.PredictPerSecond = nativeResp.Timings.PredictPerSecond
 				}
 
-				log.Printf("[llm][%s] SSE parsed (native final) usage: prompt=%d completion=%d total=%d cached=%d", s.providerName, promptTokens, completionTokens, totalTokens, nativeResp.TokensCached)
+				logging.Debug("[llm][%s] SSE parsed (native final) usage: prompt=%d completion=%d total=%d cached=%d", s.providerName, promptTokens, completionTokens, totalTokens, nativeResp.TokensCached)
 			}
 		}
 
@@ -633,7 +633,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			chunk.ReasoningContent = s.reasoningBuilder.String()
 		}
 
-		log.Printf("[llm][%s] SSE parsed (llamacpp): delta=%q finish_reason=%q reasoning_content_len=%d", s.providerName, chunk.Delta, chunk.FinishReason, len(chunk.ReasoningContent))
+		logging.Debug("[llm][%s] SSE parsed (llamacpp): delta=%q finish_reason=%q reasoning_content_len=%d", s.providerName, chunk.Delta, chunk.FinishReason, len(chunk.ReasoningContent))
 
 		return chunk, nil
 	}

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/llm/internal/sse"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -201,7 +201,7 @@ func (c *Client) Logf(format string, args ...any) {
 	if name == "" {
 		name = string(protocol.ProviderConfigTypeOpenai)
 	}
-	log.Printf("[llm][%s] "+format, append([]any{name}, args...)...)
+	logging.Debug("[llm][%s] "+format, append([]any{name}, args...)...)
 }
 
 // --- Helpers ---

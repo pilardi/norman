@@ -4,7 +4,6 @@ package skills
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm/api"
+	"github.com/norman/norman/pkg/logging"
 	"gopkg.in/yaml.v3"
 )
 
@@ -71,7 +71,7 @@ func Discover(paths []string) (*DiscoverResult, error) {
 			skillPath := filepath.Join("pkg", "skills", "builtin", skillName)
 			metadata, err := readSkillMetadata(skillPath)
 			if err != nil {
-				log.Printf("[skills] builtin skill '%s': %v (skipping)", skillName, err)
+				logging.Error("[skills] builtin skill '%s': %v (skipping)", skillName, err)
 				result.Scanned++
 				continue
 			}
@@ -214,7 +214,7 @@ func InstallDependencies(entry SkillEntry, session *env.Session) error {
 		if err != nil {
 			return fmt.Errorf("pip install in sandbox '%s': %w (output: %s)", session.SessionID(), err, output)
 		}
-		log.Printf("[skills] installed dependencies for '%s' in sandbox '%s'", entry.Name, session.SessionID())
+		logging.Info("[skills] installed dependencies for '%s' in sandbox '%s'", entry.Name, session.SessionID())
 		return nil
 	}
 
@@ -234,7 +234,7 @@ func InstallDependencies(entry SkillEntry, session *env.Session) error {
 		return fmt.Errorf("pip install failed for %s: %w (output: %s)", entry.Name, err, string(out))
 	}
 
-	log.Printf("[skills] installed dependencies for '%s' in %s/.venv", entry.Name, skillDir)
+	logging.Info("[skills] installed dependencies for '%s' in %s/.venv", entry.Name, skillDir)
 	return nil
 }
 

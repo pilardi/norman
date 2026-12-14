@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +17,7 @@ import (
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/docs"
 	"github.com/norman/norman/pkg/env"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -63,10 +63,16 @@ Configuration loaded from (priority order):
 OpenShell gateway auto-discovered from ~/.config/openshell/gateways/opensshell/metadata.json when address is empty.`,
 		EnableShellCompletion: true,
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "log-level",
+				Aliases: []string{"l"},
+				Usage:   "Set logging level: debug, info, warn, error (default: info)",
+				Value:   "info",
+			},
 			&cli.BoolFlag{
-				Name:    "verbose",
-				Aliases: []string{"v"},
-				Usage:   "Enable verbose debug output (overrides config.yaml Logging.Verbose)",
+				Name:  "log-json",
+				Usage: "Enable JSON output format for logs",
+				Value: false,
 			},
 			&cli.StringFlag{
 				Name:    "provider",
@@ -87,7 +93,13 @@ OpenShell gateway auto-discovered from ~/.config/openshell/gateways/opensshell/m
 			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if err := runServer(cmd.Bool("verbose"), cmd.String("provider")); err != nil {
+			logLevel := ""
+			if cmd.IsSet("log-level") {
+				logLevel = cmd.String("log-level")
+			}
+			logJSON := cmd.Bool("log-json")
+			selectedProvider := cmd.String("provider")
+			if err := runServer(logLevel, logJSON, selectedProvider); err != nil {
 				return err
 			}
 			return nil
@@ -105,11 +117,11 @@ func strPtr(s string) *string { return &s }
 // intPtr returns a pointer to the given int.
 func intPtr(i int) *int { return &i }
 
-func runServer(verbose bool, selectedProvider string) error {
+func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 	fmt.Fprintf(os.Stderr, "%s - server starting...\n", version.String("norman-server"))
 
 	startTime := time.Now()
-	srv := bootstrap(verbose, selectedProvider)
+	srv := bootstrap(logLevel, logJSON, selectedProvider)
 
 	// Print startup diagnostics if verbose mode is enabled.
 	printStartupInfo(srv, startTime)
@@ -124,7 +136,7 @@ func runServer(verbose bool, selectedProvider string) error {
 	// API reference documentation (Scalar-powered).
 	e.GET("/docs", docs.Handler("api-spec.yaml", "Norman API Reference", false, ":root{--bg-color:#000000;--color-gold:#D4AF37;--color-red:#A52A2A;--color-silver:#E5E5E5;--color-charcoal:#1C1C1C}"))
 
-	log.Printf("Norman Agent Server starting on %s:%d", host, port)
+	logging.Info("Norman Agent Server starting on %s:%d", host, port)
 
 	// Start HTTP listener in a goroutine so we can react to binding errors immediately.
 	errCh := make(chan error, 1)
@@ -140,14 +152,16 @@ func runServer(verbose bool, selectedProvider string) error {
 
 	// Parse session idle timeout from config.
 	if srv.cfg.System.SessionIdleTimeout == "never" {
-		log.Printf("idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
+		logging.Info("idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
 	} else {
 		idleTimeout, err := time.ParseDuration(srv.cfg.System.SessionIdleTimeout)
 		if err != nil {
-			log.Fatalf("idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
+			logging.Error("idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
+			os.Exit(1)
 		}
 		if idleTimeout <= 0 {
-			log.Fatalf("idle cleanup: session_idle_timeout must be greater than 0")
+			logging.Error("idle cleanup: session_idle_timeout must be greater than 0")
+			os.Exit(1)
 		}
 
 		// Start idle timeout auto-cleanup goroutine.
@@ -160,12 +174,12 @@ func runServer(verbose bool, selectedProvider string) error {
 
 	select {
 	case err := <-errCh:
-		log.Printf("http server error: %v", err)
+		logging.Error("http server error: %v", err)
 		schedCancel()
 		_ = e.Close()
 		return err
 	case <-sigCh:
-		log.Println("shutting down...")
+		logging.Info("shutting down...")
 		schedCancel()
 		_ = e.Close()
 		return nil

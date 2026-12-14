@@ -172,29 +172,29 @@ func TestEnvVarServerURLOverride(t *testing.T) {
 	}
 }
 
-func TestEnvVarVerboseOverride(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "true")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarLoggingLevelDebugOverride(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "debug")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	if err := ApplyEnvOverrides(cfg.System); err != nil {
 		t.Fatalf("ApplyEnvOverrides failed: %v", err)
 	}
-	if !cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=true, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "debug" {
+		t.Errorf("expected Logging.Level=debug, got %v", cfg.System.Logging.Level)
 	}
 }
 
-func TestEnvVarVerboseFalse(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "false")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarLoggingLevelInfo(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "info")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	if err := ApplyEnvOverrides(cfg.System); err != nil {
 		t.Fatalf("ApplyEnvOverrides failed: %v", err)
 	}
-	if cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=false, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "info" {
+		t.Errorf("expected Logging.Level=info, got %v", cfg.System.Logging.Level)
 	}
 }
 
@@ -225,17 +225,17 @@ func TestEnvVarInvalidPort(t *testing.T) {
 	}
 }
 
-func TestEnvVarInvalidVerbose(t *testing.T) {
-	_ = os.Setenv("NORMAN_VERBOSE", "maybe")
-	defer func() { _ = os.Unsetenv("NORMAN_VERBOSE") }()
+func TestEnvVarInvalidLoggingLevel(t *testing.T) {
+	_ = os.Setenv("NORMAN_LOGGING_LEVEL", "invalid_level")
+	defer func() { _ = os.Unsetenv("NORMAN_LOGGING_LEVEL") }()
 
 	cfg := DefaultConfig()
 	err := ApplyEnvOverrides(cfg.System)
 	if err != nil {
-		t.Fatalf("ApplyEnvOverrides should not fail for 'maybe' (treated as false): %v", err)
+		t.Fatalf("ApplyEnvOverrides should not fail for invalid level (treated as info): %v", err)
 	}
-	if cfg.System.Logging.Verbose {
-		t.Errorf("expected Logging.Verbose=false, got %v", cfg.System.Logging.Verbose)
+	if cfg.System.Logging.Level != "invalid_level" {
+		t.Errorf("expected Logging.Level=invalid_level, got %v", cfg.System.Logging.Level)
 	}
 }
 
@@ -441,9 +441,9 @@ func TestClientEnvVarsSubset(t *testing.T) {
 		names[i] = v.Name
 	}
 
-	expected := []string{"NORMAN_SERVER_URL", "NORMAN_HOST", "NORMAN_PORT", "NORMAN_VERBOSE"}
-	if len(clientVars) != 4 {
-		t.Errorf("expected 4 client env vars, got %d", len(clientVars))
+	expected := []string{"NORMAN_SERVER_URL", "NORMAN_HOST", "NORMAN_PORT", "NORMAN_LOGGING_LEVEL", "NORMAN_LOGGING_JSON"}
+	if len(clientVars) != 5 {
+		t.Errorf("expected 5 client env vars, got %d", len(clientVars))
 	}
 	for i, exp := range expected {
 		if names[i] != exp {
@@ -451,10 +451,10 @@ func TestClientEnvVarsSubset(t *testing.T) {
 		}
 	}
 
-	// Verify server vars include all 7 (NORMAN_HOME removed in favor of NORMAN_BASE_DIR)
+	// Verify server vars include all 8 (NORMAN_HOME removed in favor of NORMAN_BASE_DIR, plus logging vars)
 	serverVars := ServerEnvVars()
-	if len(serverVars) != 7 {
-		t.Errorf("expected 7 server env vars, got %d", len(serverVars))
+	if len(serverVars) != 8 {
+		t.Errorf("expected 8 server env vars, got %d", len(serverVars))
 	}
 }
 
@@ -466,8 +466,8 @@ func TestClientEnvVarHelpText(t *testing.T) {
 	if !strings.Contains(help, "NORMAN_SERVER_URL") {
 		t.Error("client help should mention NORMAN_SERVER_URL")
 	}
-	if !strings.Contains(help, "NORMAN_VERBOSE") {
-		t.Error("client help should mention NORMAN_VERBOSE")
+	if !strings.Contains(help, "NORMAN_LOGGING_LEVEL") {
+		t.Error("client help should mention NORMAN_LOGGING_LEVEL")
 	}
 	// Client help should NOT mention directory-specific vars
 	if strings.Contains(help, "STORE_DIR") || strings.Contains(help, "RAW_SOURCES_DIR") {
@@ -484,7 +484,8 @@ func TestServerEnvVarsAll(t *testing.T) {
 
 	expected := []string{
 		"NORMAN_HOST", "NORMAN_PORT", "NORMAN_SERVER_URL",
-		"NORMAN_BASE_DIR", "NORMAN_VERBOSE", "NORMAN_STORE_DIR", "NORMAN_RAW_SOURCES_DIR",
+		"NORMAN_BASE_DIR", "NORMAN_STORE_DIR", "NORMAN_RAW_SOURCES_DIR",
+		"NORMAN_LOGGING_LEVEL", "NORMAN_LOGGING_JSON",
 	}
 	for i, exp := range expected {
 		if names[i] != exp {

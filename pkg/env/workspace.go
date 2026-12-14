@@ -4,10 +4,11 @@ package env
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/norman/norman/pkg/logging"
 )
 
 // SandboxName generates the OpenShell sandbox name from a workspace ID.
@@ -150,7 +151,7 @@ func (m *WorkspaceManager) CreateWorkspace(ctx context.Context, workspace string
 		return "", fmt.Errorf("wait ready workspace %s: %w", workspace, err)
 	}
 
-	log.Printf("[env] Created workspace '%s' → sandbox name='%s' (passed: %q)", workspace, sb.Name, sandboxName)
+	logging.Info("[env] Created workspace '%s' → sandbox name='%s' (passed: %q)", workspace, sb.Name, sandboxName)
 
 	return sb.Name, nil
 }
@@ -189,7 +190,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		return nil, fmt.Errorf("workspace '%s' does not exist (sandbox '%s') - cannot recover", workspace, sandboxName)
 	}
 
-	log.Printf("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
+	logging.Info("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
 	session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
 
 	// Attempt recovery with retries
@@ -199,7 +200,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		cancel()
 
 		if err == nil {
-			log.Printf("[env] Recovered sandbox '%s' (attempt %d)", sandboxName, attempt+1)
+			logging.Info("[env] Recovered sandbox '%s' (attempt %d)", sandboxName, attempt+1)
 			return session, nil
 		}
 
@@ -207,7 +208,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		if backoff > maxBackoff {
 			backoff = maxBackoff
 		}
-		log.Printf("[env] WaitReady failed for '%s' (attempt %d/%d), retrying in %v: %v",
+		logging.Error("[env] WaitReady failed for '%s' (attempt %d/%d), retrying in %v: %v",
 			sandboxName, attempt+1, maxRetries, backoff, err)
 
 		time.Sleep(backoff)
@@ -221,7 +222,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 func (m *WorkspaceManager) CloseAll(ctx context.Context) {
 	for name, session := range m.sessions {
 		if err := session.delete(ctx); err != nil {
-			log.Printf("[env] Error deleting session '%s': %v", name, err)
+			logging.Error("[env] Error deleting session '%s': %v", name, err)
 		}
 	}
 	m.sessions = make(map[string]*Session)
@@ -234,7 +235,7 @@ func (m *WorkspaceManager) StopWorkspace(ctx context.Context, workspace string) 
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	log.Printf("[env] StopWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
+	logging.Info("[env] StopWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
 	return m.client.StopSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -244,7 +245,7 @@ func (m *WorkspaceManager) StartWorkspace(ctx context.Context, workspace string)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	log.Printf("[env] StartWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
+	logging.Info("[env] StartWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
 	return m.client.StartSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -328,7 +329,7 @@ func (m *WorkspaceManager) StartIdleCleanupLoop(timeout time.Duration, stopCh ch
 						// Mark as idle first, then stopped when auto-stopping
 						session.MarkIdle()
 						session.MarkStopped()
-						log.Printf("[env] Auto-stopping idle workspace '%s' (threshold: %v)", name, timeout)
+						logging.Error("[env] Auto-stopping idle workspace '%s' (threshold: %v)", name, timeout)
 						delete(m.sessions, name)
 					}
 				}
@@ -426,7 +427,7 @@ func (m *WorkspaceManager) DeleteSessionsByWorkspace(workspaceName string) error
 
 	for _, id := range sessionIDs {
 		if err := m.DeleteSession(context.Background(), id); err != nil {
-			log.Printf("[env] Error deleting session %s: %v", id, err)
+			logging.Error("[env] Error deleting session %s: %v", id, err)
 		}
 	}
 

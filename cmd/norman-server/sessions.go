@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/norman/norman/pkg/agent"
 	"github.com/norman/norman/pkg/budget"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 	"github.com/norman/norman/pkg/version"
 )
@@ -254,7 +254,7 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 			turn["created_at"] = t.CreatedAt.Format(time.RFC3339)
 		}
 		if err := s.store.PersistSessionTurn(resolvedID, turn); err != nil {
-			log.Printf("warn: failed to persist compressed turn for session %s: %v", resolvedID, err)
+			logging.Warn("warn: failed to persist compressed turn for session %s: %v", resolvedID, err)
 		}
 	}
 
@@ -320,14 +320,14 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": errMsg})
 	}
 
-	log.Printf("server: sendMessage response for session %s - response_len=%d, token_usage=%+v", id, len(resp.Response), resp.TokenUsage)
+	logging.Info("server: sendMessage response for session %s - response_len=%d, token_usage=%+v", id, len(resp.Response), resp.TokenUsage)
 
 	// Persist conversation turns to disk (user + assistant).
 	if err := s.store.PersistSessionTurn(id, map[string]interface{}{
 		"role":    "user",
 		"content": req.Message,
 	}); err != nil {
-		log.Printf("warn: failed to persist user turn for session %s: %v", id, err)
+		logging.Warn("warn: failed to persist user turn for session %s: %v", id, err)
 	}
 	if resp.Response != "" {
 		turn := map[string]interface{}{
@@ -343,7 +343,7 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 			}
 		}
 		if err := s.store.PersistSessionTurn(id, turn); err != nil {
-			log.Printf("warn: failed to persist assistant turn for session %s: %v", id, err)
+			logging.Warn("warn: failed to persist assistant turn for session %s: %v", id, err)
 		}
 	}
 
@@ -515,15 +515,15 @@ func (s *server) idleCleanupLoop(timeout time.Duration) {
 			}
 			updatedAt, err := time.Parse(time.RFC3339, updatedAtStr)
 			if err != nil {
-				log.Printf("idle cleanup: bad updated_at in session file: %v", err)
+				logging.Error("idle cleanup: bad updated_at in session file: %v", err)
 				continue
 			}
 
 			if now.Sub(updatedAt) > timeout {
 				sessionID, _ := sessMap["id"].(string)
-				log.Printf("idle cleanup: deleting session %s (inactive for %v)", sessionID[:8], now.Sub(updatedAt).Round(time.Minute))
+				logging.Info("idle cleanup: deleting session %s (inactive for %v)", sessionID[:8], now.Sub(updatedAt).Round(time.Minute))
 				if err := s.store.DeleteSession(sessionID); err != nil {
-					log.Printf("idle cleanup: failed to delete session %s: %v", sessionID, err)
+					logging.Error("idle cleanup: failed to delete session %s: %v", sessionID, err)
 				} else {
 					s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 						Event:   protocol.SessionEvent,

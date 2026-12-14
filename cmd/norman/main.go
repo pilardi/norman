@@ -33,19 +33,25 @@ func main() {
 		Usage: "Norman CLI — Session-centric chat agent",
 		Description: `Norman CLI — Session-centric chat agent
 
-Usage: norman [-v|--verbose] [-p|--provider NAME] <command> [args...]
+Usage: norman [--log-level LEVEL] [--log-json] [-p|--provider NAME] <command> [args...]
 
 Configuration is loaded from three sources (priority order):
-- environment variables (NORMAN_HOST, NORMAN_PORT, NORMAN_SERVER_URL, NORMAN_BASE_DIR)
+- environment variables (NORMAN_HOST, NORMAN_PORT, NORMAN_SERVER_URL, NORMAN_BASE_DIR, NORMAN_LOGGING_LEVEL, NORMAN_LOGGING_JSON)
 - .env files (~/.norman/.env, ././.env)
 - config.yaml (~/.config/norman/config.yaml)
 
 Use 'norman config --json' to inspect the effective configuration.`,
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "log-level",
+				Aliases: []string{"l"},
+				Usage:   "Set logging level: debug, info, warn, error (default: info)",
+				Value:   "info",
+			},
 			&cli.BoolFlag{
-				Name:    "verbose",
-				Aliases: []string{"v"},
-				Usage:   "Enable verbose/debug output (request details)",
+				Name:  "log-json",
+				Usage: "Enable JSON output format for logs",
+				Value: false,
 			},
 			&cli.StringFlag{
 				Name:    "provider",

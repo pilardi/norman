@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/llm"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -158,7 +158,7 @@ func (s *server) CreateProvider(c echo.Context) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		log.Printf("[WARN] failed to persist provider config: %v", err)
+		logging.Warn("failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -241,7 +241,7 @@ func (s *server) UpdateProvider(c echo.Context, name string) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		log.Printf("[WARN] failed to persist provider config: %v", err)
+		logging.Warn("failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -282,7 +282,7 @@ func (s *server) DeleteProvider(c echo.Context, name string) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		log.Printf("[WARN] failed to persist provider config: %v", err)
+		logging.Warn("failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{

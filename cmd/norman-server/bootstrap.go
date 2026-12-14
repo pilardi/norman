@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -25,15 +25,19 @@ import (
 
 // bootstrap initializes all server dependencies and returns the fully-configured
 // server struct ready for route registration.
-func bootstrap(verbose bool, selectedProvider string) *server {
+func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	cfg, err := config.LoadDefault()
 	if err != nil {
-		log.Fatalf("failed to load config: %v", err)
+		logging.Error("failed to load config: %v", err)
+		os.Exit(1)
 	}
 
 	// Apply CLI flags (passed from main).
-	if verbose {
-		cfg.System.Logging.Verbose = true
+	if logLevel != "" {
+		cfg.System.Logging.Level = logLevel
+	}
+	if logJSON {
+		cfg.System.Logging.JSON = logJSON
 	}
 
 	// Create LLM client — provider resolution is handled internally by the factory.
@@ -43,7 +47,7 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	// so configuration can be performed.
 	llmClient, providerName, err := llm.NewProviderFromConfig(cfg.System, selectedProvider)
 	if err != nil {
-		log.Printf("warning: %v; using empty LLM adapter that will fail any LLM call", err)
+		logging.Warn("warning: %v; using empty LLM adapter that will fail any LLM call", err)
 		llmClient = llm.NewClientAdapter(llm.NewNoProviderLLM())
 	}
 
@@ -56,7 +60,8 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	}
 	store, err := memory.NewStore(storeDir)
 	if err != nil {
-		log.Fatalf("failed to init memory store: %v", err)
+		logging.Error("failed to init memory store: %v", err)
+		os.Exit(1)
 	}
 
 	// Discover skills: built-in + external discovery paths.
@@ -67,7 +72,7 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	allPaths = append(allPaths, cfg.System.Skills.DiscoveryPaths...)
 	skillsResult, err := skills.Discover(allPaths)
 	if err != nil {
-		log.Printf("warning: skill discovery failed: %v (continuing without skills)", err)
+		logging.Warn("warning: skill discovery failed: %v (continuing without skills)", err)
 	}
 
 	// Build registry map
@@ -101,7 +106,8 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	// If the client fails to connect, the server refuses to start (no fake fallback).
 	openShellClient, err := env.NewClientWithTLS(openShellAddr, tlsConfig)
 	if err != nil {
-		log.Fatalf("[server] FATAL: OpenShell gateway connection failed at %s: %v\nServer refusing to start.", openShellAddr, err)
+		logging.Error("[server] FATAL: OpenShell gateway connection failed at %s: %v\nServer refusing to start.", openShellAddr, err)
+		os.Exit(1)
 	}
 
 	// Create workspace manager — handles sandbox creation with context file injection.
@@ -118,7 +124,8 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	}
 	rawSources, err := memory.NewRawSources(rawSourcesDir)
 	if err != nil {
-		log.Fatalf("failed to init raw sources store: %v", err)
+		logging.Error("failed to init raw sources store: %v", err)
+		os.Exit(1)
 	}
 
 	// Create agent loop with workspace abstraction.
@@ -132,8 +139,17 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 	// Inject immutable facts (identity, origin, capabilities) as system prompt.
 	loop = loop.WithSystemPrompt(agent.ParseFacts().AsSystemPrompt())
 
-	// Enable debug message logging if verbose mode is set.
-	if cfg.System.Logging.Verbose {
+	// Initialize logger based on config
+	loggingLevel := logging.LevelInfo
+	if cfg.System.Logging.Level != "" {
+		loggingLevel = logging.LevelFromString(cfg.System.Logging.Level)
+	}
+
+	logging.Init(loggingLevel, cfg.System.Logging.JSON)
+
+	// Enable debug message logging if debug level is set.
+	isDebug := loggingLevel == logging.LevelDebug
+	if isDebug {
 		loop = loop.WithDebug(true)
 	}
 
@@ -197,7 +213,7 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 
 	// Load persisted workspaces from disk on startup
 	if loaded, err := store.ListWorkspaces(); err != nil {
-		log.Printf("server: failed to load workspaces from disk: %v", err)
+		logging.Error("server: failed to load workspaces from disk: %v", err)
 	} else {
 		for _, wsMap := range loaded {
 			if name, ok := wsMap["name"].(string); ok {
@@ -247,12 +263,12 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 				srv.workspaces[name] = ws
 			}
 		}
-		log.Printf("server: loaded %d persisted workspaces from disk", len(srv.workspaces))
+		logging.Info("server: loaded %d persisted workspaces from disk", len(srv.workspaces))
 	}
 
 	// Load persisted scheduled tasks into the scheduler on startup.
 	if scheduled, err := store.LoadScheduledTasks(); err != nil {
-		log.Printf("scheduler: failed to load scheduled tasks from disk: %v", err)
+		logging.Error("scheduler: failed to load scheduled tasks from disk: %v", err)
 	} else if scheduled != nil {
 		for _, entryMap := range scheduled {
 			entry, ok := entryMap.(map[string]interface{})
@@ -277,10 +293,10 @@ func bootstrap(verbose bool, selectedProvider string) *server {
 				State:    stateToSchedulerState(active),
 			}
 			if err := sched.Add(schedEntry); err != nil {
-				log.Printf("scheduler: failed to add task %s: %v", entryID[:8], err)
+				logging.Error("scheduler: failed to add task %s: %v", entryID[:8], err)
 			}
 		}
-		log.Printf("scheduler: loaded %d persisted scheduled tasks from disk", len(scheduled))
+		logging.Info("scheduler: loaded %d persisted scheduled tasks from disk", len(scheduled))
 	}
 
 	return srv

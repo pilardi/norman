@@ -24,8 +24,8 @@ You start the server, then use the CLI (or any HTTP/WebSocket client) to talk to
 **1. Start the server:**
 ```bash
 ./dist/norman-server -p llamacpp   # select provider (llamacpp, openai, etc.)
-# or with verbose debug logging:
-./dist/norman-server --verbose -p default
+# or with debug logging:
+./dist/norman-server --log-level debug -p default
 ```
 
 The server reads config from `~/.norman/config.yaml` and uses the OpenShell gateway for agent isolation. By default it listens on `127.0.0.1:8080`.
@@ -115,8 +115,9 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 The server exposes a live Scalar-powered API reference at `http://localhost:8080/docs`. You can also generate a static HTML file with `make generate-docs`.
 
 **CLI flags (global):**
-All commands share two global flags available on every subcommand:
-- `-v, --verbose` — enable verbose/debug output (request details)
+All commands share global flags available on every subcommand:
+- `--log-level LEVEL, -l LEVEL` — set logging level: debug, info, warn, error (default: info)
+- `--log-json` — enable JSON output format for logs
 - `-p, --provider NAME` — select a configured LLM provider (overrides default)
 
 ### What matters most: agent isolation
@@ -137,6 +138,10 @@ Norman supports three layers of configuration (priority: env vars > `.env` files
 - `NORMAN_HOST` / `NORMAN_PORT` — server bind address and port (defaults: `127.0.0.1:8080`)
 - `NORMAN_SERVER_URL` — external-facing URL; overrides auto-derived `http://host:port`
 - `OPENSHELL_GATEWAY_ADDRESS` — explicit OpenShell gateway endpoint (overrides metadata.json discovery)
+
+**Logging env vars:**
+- `NORMAN_LOGGING_LEVEL` — Logging level: debug, info, warn, error (default: info)
+- `NORMAN_LOGGING_JSON` — Enable JSON output format for logs (default: false)
 
 **Data directory:**
 - `NORMAN_BASE_DIR` — base directory for all Norman data (default: `~/.norman`). All subdirectories (`store/`, `raw_sources/`, `memory/`, `.env`, `config.yaml`) are rooted here.

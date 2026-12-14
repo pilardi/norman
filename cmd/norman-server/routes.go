@@ -3,12 +3,13 @@
 package main
 
 import (
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -16,27 +17,30 @@ import (
 func registerRoutes(e *echo.Echo, srv *server) {
 	e.Use(middleware.Recover())
 
-	// Conditional logging: only log requests when verbose mode is enabled.
-	if srv.cfg.System.Logging.Verbose {
-		e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
-			LogStatus:  true,
-			LogLatency: true,
-			LogMethod:  true,
-			LogURI:     true,
-			LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
-				statusText := http.StatusText(v.Status)
-				msg := fmt.Sprintf("[http] %s %s - status=%d (%s) latency=%v",
-					v.Method,
-					v.URI,
-					v.Status,
-					statusText,
-					v.Latency,
-				)
-				log.Printf("%s", msg)
-				return nil
-			},
-		}))
-	}
+	// Request logging middleware with request_id
+	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
+		LogStatus:  true,
+		LogLatency: true,
+		LogMethod:  true,
+		LogURI:     true,
+		LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
+			requestID := c.Response().Header().Get(echo.HeaderXRequestID)
+			if requestID == "" {
+				requestID = uuid.New().String()
+			}
+
+			statusText := http.StatusText(v.Status)
+			logging.Info("HTTP request",
+				slog.String("request_id", requestID),
+				slog.String("method", v.Method),
+				slog.String("uri", v.URI),
+				slog.Int("status", v.Status),
+				slog.String("status_text", statusText),
+				slog.Duration("latency", v.Latency),
+			)
+			return nil
+		},
+	}))
 
 	// --- Custom routes not covered by auto-generated handlers ---
 

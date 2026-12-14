@@ -2,13 +2,13 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"github.com/labstack/echo/v4"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 	"github.com/norman/norman/pkg/skills"
 )
@@ -319,7 +319,7 @@ func (s *server) InstallSkillToWorkspace(c echo.Context) error {
 	// Deploy skill to workspace via activator (handles git clone or file upload inside sandbox)
 	entry, err := s.activator.DeploySkillToWorkspaceFromSource(req.Name, session, req.Repo, req.Version, skillFiles)
 	if err != nil {
-		log.Printf("[server] DeploySkillToWorkspaceFromSource for '%s' in workspace '%s': %v", req.Name, wsName, err)
+		logging.Error("[server] DeploySkillToWorkspaceFromSource for '%s' in workspace '%s': %v", req.Name, wsName, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("deploy skill to workspace: %v", err),
 		})

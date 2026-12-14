@@ -4,13 +4,13 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"log"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
 	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/robfig/cron/v3"
 )
 
@@ -300,9 +300,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	// 1. Run activation callback (e.g., skill activation via agent loop)
 	if entry.ActivationCallback != nil {
 		if actErr := entry.ActivationCallback(); actErr != nil {
-			log.Printf("[scheduler] activation callback for task %s: %v", entry.ID, actErr)
+			logging.Error("[scheduler] activation callback for task %s: %v", entry.ID, actErr)
 		} else {
-			log.Printf("[scheduler] activation callback completed for task %s (skill: %s)", entry.ID, entry.Skill)
+			logging.Info("[scheduler] activation callback completed for task %s (skill: %s)", entry.ID, entry.Skill)
 		}
 	}
 
@@ -310,9 +310,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	if entry.ActivationCommand != "" {
 		actOutput, actErr := runCommand([]string{"bash", "-c", entry.ActivationCommand})
 		if actErr != nil {
-			log.Printf("[scheduler] activation command for task %s: %v (output: %s)", entry.ID, actErr, actOutput)
+			logging.Error("[scheduler] activation command for task %s: %v (output: %s)", entry.ID, actErr, actOutput)
 		} else {
-			log.Printf("[scheduler] activation command completed for task %s", entry.ID)
+			logging.Info("[scheduler] activation command completed for task %s", entry.ID)
 		}
 	}
 
