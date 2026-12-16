@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/progress"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
@@ -18,15 +20,22 @@ type permissionModal struct {
 	question     string
 	answers      []string // e.g., ["approve", "deny", "continue", "abort"]
 	textInput    textinput.Model
+	progress     progress.Model
 	showing      bool
 	width        int
 	height       int
 	questionType string // "open_ended" or "permission"
-	spinnerFrame int
 }
 
-// spinnerTickMsg is a message used to tick the spinner animation.
-type spinnerTickMsg time.Time
+// timeTickMsg is a message used to tick the progress bar animation.
+type timeTickMsg time.Time
+
+// tickCmd returns a tea.Cmd that ticks the progress bar animation.
+func tickCmd() tea.Cmd {
+	return tea.Tick(50*time.Millisecond, func(t time.Time) tea.Msg {
+		return timeTickMsg(t)
+	})
+}
 
 // newPermissionModal creates a new permission modal with the given question, width, height, and optional answers.
 func newPermissionModal(question string, width int, height int, questionType string, answers ...string) *permissionModal {
@@ -40,10 +49,14 @@ func newPermissionModal(question string, width int, height int, questionType str
 	}
 	ti.Focus()
 
+	// Initialize the progress bar component for indeterminate waiting state
+	p := progress.New()
+
 	m := &permissionModal{
 		question:     question,
 		answers:      answers,
 		textInput:    ti,
+		progress:     p,
 		showing:      true,
 		width:        width,
 		height:       height,
@@ -54,27 +67,24 @@ func newPermissionModal(question string, width int, height int, questionType str
 
 // Init implements tea.Model interface.
 func (m *permissionModal) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.spinnerTickCmd())
-}
-
-// spinnerTickCmd returns a tea.Cmd that ticks the spinner animation.
-func (m *permissionModal) spinnerTickCmd() tea.Cmd {
-	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg {
-		return spinnerTickMsg(t)
-	})
+	return tea.Batch(textinput.Blink, m.progress.Init(), tickCmd())
 }
 
 // Update implements tea.Model interface.
 func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	var progressCmd tea.Cmd
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-	case spinnerTickMsg:
-		m.spinnerFrame = (m.spinnerFrame + 1) % 10
-		return m, m.spinnerTickCmd()
+	case timeTickMsg:
+		// Animate the progress bar using a sine wave for indeterminate waiting state
+		nano := time.Time(msg).Nanosecond()
+		increment := math.Abs(math.Sin(float64(nano) / 10000000))
+		cmd = m.progress.SetPercent(m.progress.Percent() + increment/200)
+		return m, tea.Batch(cmd, tickCmd())
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "enter":
@@ -87,7 +97,8 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	m.textInput, cmd = m.textInput.Update(msg)
-	return m, cmd
+	m.progress, progressCmd = m.progress.Update(msg)
+	return m, tea.Batch(cmd, progressCmd)
 }
 
 // renderQuestion renders the question text using glamour if it's markdown, or plain text otherwise.
@@ -152,10 +163,6 @@ func (m *permissionModal) renderModalView() string {
 		ansStr = fmt.Sprintf("Valid responses: %s", fmtJoin(m.answers, ", "))
 	}
 
-	// Spinner animation frames
-	spinners := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-	spinner := spinners[m.spinnerFrame%len(spinners)]
-
 	// Build the modal content
 	var content []string
 	content = append(content, styles["primary"].Bold(true).Render("Question / Permission Request"))
@@ -169,7 +176,8 @@ func (m *permissionModal) renderModalView() string {
 	content = append(content, styles["primary"].Render("Response:"))
 	content = append(content, m.textInput.View())
 	content = append(content, "")
-	content = append(content, styles["secondary"].Render(fmt.Sprintf("%s Waiting for your response... (Press Enter to submit, Esc to cancel)", spinner)))
+	content = append(content, styles["secondary"].Render("Waiting for your response..."))
+	content = append(content, m.progress.View())
 
 	// Join content vertically
 	modalContent := lipgloss.JoinVertical(lipgloss.Left, content...)
