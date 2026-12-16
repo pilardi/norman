@@ -83,7 +83,7 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 
 					// Check length
 					if len(combined) > maxLineLen {
-						// Wrap
+						// Wrap using proper word-wrapping logic
 						prefixIdx := strings.Index(lastLine, "] ")
 						if prefixIdx != -1 {
 							prefixLen := prefixIdx + 2 // "] "
@@ -91,20 +91,23 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 
 							newText := currentText + linePart
 							if len(newText) > maxLineLen {
-								// Split newText
+								// Use word-wrapping logic to split at word boundaries
 								maxTextLen := maxLineLen
 								if maxTextLen <= 0 {
 									maxTextLen = 20
 								}
 
-								part1 := newText[:maxTextLen]
-								part2 := newText[maxTextLen:]
+								wrappedText := wrapTextToWidth(newText, maxTextLen)
+								wrappedLines := strings.Split(wrappedText, "\n")
 
-								p.events[len(p.events)-1] = lastLine[:prefixLen] + part1
+								// Update the last event line with the first wrapped line
+								p.events[len(p.events)-1] = lastLine[:prefixLen] + wrappedLines[0]
 
-								// Add continuation line
-								contLine := fmt.Sprintf("[%s] %s", ts, part2)
-								p.events = append(p.events, contLine)
+								// Add continuation lines
+								for i := 1; i < len(wrappedLines); i++ {
+									contLine := fmt.Sprintf("[%s] %s", ts, wrappedLines[i])
+									p.events = append(p.events, contLine)
+								}
 								p.updateViewport()
 								continue
 							}
