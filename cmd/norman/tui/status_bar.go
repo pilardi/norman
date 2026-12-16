@@ -17,13 +17,18 @@ type StatusBar struct {
 func NewStatusBar() StatusBar {
 	return StatusBar{
 		connection: "Connecting...",
-		width:      80,
+		width:      0, // 0 means full width
 	}
 }
 
 // SetConnection updates the connection state text.
 func (s *StatusBar) SetConnection(state string) {
 	s.connection = state
+}
+
+// SetWidth updates the status bar width.
+func (s *StatusBar) SetWidth(width int) {
+	s.width = width
 }
 
 // Render returns the status bar view with session and workspace info.

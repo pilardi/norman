@@ -190,7 +190,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		return nil, fmt.Errorf("workspace '%s' does not exist (sandbox '%s') - cannot recover", workspace, sandboxName)
 	}
 
-	logging.Info("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
+	logging.Debug("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
 	session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
 
 	// Attempt recovery with retries
@@ -200,7 +200,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		cancel()
 
 		if err == nil {
-			logging.Info("[env] Recovered sandbox '%s' (attempt %d)", sandboxName, attempt+1)
+			logging.Info("[env] Sandbox '%s' is ready (attempt %d)", sandboxName, attempt+1)
 			return session, nil
 		}
 

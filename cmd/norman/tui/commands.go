@@ -64,7 +64,7 @@ func createNewSession(m *Model) tea.Cmd {
 
 // focusEventPanel switches focus to the event panel.
 func focusEventPanel(m *Model) tea.Cmd {
-	m.chatPanel.BlurTextInput()
+	m.chatBox.BlurTextInput()
 	m.eventPanel.Focus()
 	return nil
 }
@@ -82,16 +82,16 @@ func toggleFocus(m *Model) tea.Cmd {
 
 // sendMessage sends the current message in the chat input.
 func sendMessage(m *Model) tea.Cmd {
-	input := m.chatPanel.textInput.Value()
+	input := m.chatBox.GetTextInputValue()
 	if input == "" {
 		return nil
 	}
-	m.chatPanel.AppendMessage(ChatMessage{
+	m.sessionHistory.AppendMessage(ChatMessage{
 		Role:      "user",
 		Content:   input,
 		Timestamp: time.Now(),
 	})
-	m.chatPanel.textInput.SetValue("")
+	m.chatBox.SetTextInputValue("")
 	m.statusBar.SetConnection("Sending")
 
 	// Create a cancellable context for this request
@@ -105,7 +105,8 @@ func sendMessage(m *Model) tea.Cmd {
 
 // clearChat clears the chat panel.
 func clearChat(m *Model) tea.Cmd {
-	m.chatPanel.Clear()
+	m.sessionHistory.Clear()
+	m.chatBox.Clear()
 	return nil
 }
 

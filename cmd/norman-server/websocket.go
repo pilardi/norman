@@ -158,6 +158,21 @@ func (h *WSHub) BroadcastMessage(msg string) {
 	}
 }
 
+// BroadcastSessionMessage routes a plain text message to the registered session response channel for a specific session.
+func (h *WSHub) BroadcastSessionMessage(sessionID string, msg string) {
+	h.mu.RLock()
+	ch, ok := h.sessionResponseChannels[sessionID]
+	h.mu.RUnlock()
+	if !ok {
+		return
+	}
+	select {
+	case ch <- msg:
+	default:
+		// channel full or closed — skip
+	}
+}
+
 // RegisterResponseChannel creates a response channel for blocking calls (e.g. AskUser).
 // Returns the channel and a unique request ID. The caller should close the channel
 // when done to avoid goroutine leaks.
@@ -244,6 +259,8 @@ func (s *server) ConnectWebSocket(c echo.Context, params protocol.ConnectWebSock
 	s.wsHub.Add(conn, params.SessionId, scope)
 	defer s.wsHub.Remove(conn)
 
+	sessionID := params.SessionId
+
 	for {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
@@ -255,8 +272,8 @@ func (s *server) ConnectWebSocket(c echo.Context, params protocol.ConnectWebSock
 		if err := json.Unmarshal(msg, &event); err == nil {
 			if ev, ok := event["event"].(string); ok && ev == "user_response" {
 				if msgStr, ok := event["message"].(string); ok {
-					// Route user_response to all registered response channels
-					s.wsHub.BroadcastMessage(msgStr)
+					// Route user_response to the session response channel
+					s.wsHub.BroadcastSessionMessage(sessionID, msgStr)
 				}
 			}
 		}
