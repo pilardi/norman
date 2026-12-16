@@ -7,6 +7,8 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	glamourStyles "charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 
 	"github.com/alecthomas/chroma/v2"
@@ -31,7 +33,7 @@ func NewPreviewModal(content string, width int, height int) *PreviewModal {
 	headerHeight := 1
 	footerHeight := 1
 	viewportHeight := height - headerHeight - footerHeight
-	viewportWidth := width - 4 // Leave padding for border
+	viewportWidth := width - 2 // Leave space for border (left and right)
 
 	if viewportHeight < 10 {
 		viewportHeight = 10
@@ -44,8 +46,7 @@ func NewPreviewModal(content string, width int, height int) *PreviewModal {
 	vp.Style = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("38")).
-		Background(lipgloss.Color("#1e1e1e")).
-		Padding(1)
+		Background(lipgloss.Color("#1e1e1e"))
 
 	pm := &PreviewModal{
 		content:   content,
@@ -75,7 +76,7 @@ func (m *PreviewModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		headerHeight := 1
 		footerHeight := 1
 		viewportHeight := msg.Height - headerHeight - footerHeight
-		viewportWidth := msg.Width - 4 // Leave padding for border
+		viewportWidth := msg.Width - 2 // Leave space for border (left and right)
 
 		if viewportHeight < 10 {
 			viewportHeight = 10
@@ -110,18 +111,7 @@ func (m *PreviewModal) View() tea.View {
 		return tea.NewView("")
 	}
 
-	cs := DefaultDarkColorScheme()
-	styles := cs.ToLipglossStyles()
-
-	header := styles["primary"].Bold(true).Render("📄 Markdown Preview")
-	footer := styles["secondary"].Render(m.closeHint)
-
-	// Join header, viewport, and footer
-	view := lipgloss.JoinVertical(lipgloss.Center,
-		header,
-		m.viewport.View(),
-		footer,
-	)
+	view := m.renderModalView()
 
 	// Place the view in the center of the screen with the full window size
 	return tea.NewView(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view))
@@ -133,6 +123,14 @@ func (m *PreviewModal) RenderString() string {
 		return ""
 	}
 
+	view := m.renderModalView()
+
+	// Place the view in the center of the screen with the full window size
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view)
+}
+
+// renderModalView generates the modal view with header, viewport, and footer.
+func (m *PreviewModal) renderModalView() string {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
 
@@ -140,14 +138,11 @@ func (m *PreviewModal) RenderString() string {
 	footer := styles["secondary"].Render(m.closeHint)
 
 	// Join header, viewport, and footer
-	view := lipgloss.JoinVertical(lipgloss.Center,
+	return lipgloss.JoinVertical(lipgloss.Center,
 		header,
 		m.viewport.View(),
 		footer,
 	)
-
-	// Place the view in the center of the screen with the full window size
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view)
 }
 
 // IsShowing returns whether the preview modal is currently visible.
@@ -169,9 +164,28 @@ func (m *PreviewModal) SetContent(content string) {
 
 // renderFullMarkdownPreview renders the full markdown preview with glamour.
 func renderFullMarkdownPreview(content string, width int, height int) string {
-	// Initialize glamour renderer if not already initialized
-	if glamourRenderer == nil {
-		initGlamourRenderer()
+	// Determine viewport width for word wrap
+	viewportWidth := width - 2
+	if viewportWidth < 40 {
+		viewportWidth = 40
+	}
+
+	// Create a glamour renderer with word wrap enabled for the preview modal
+	var wordWrapRenderer *glamour.TermRenderer
+	{
+		// Determine style: respect GLAMOUR_STYLE environment variable, fallback to dark theme
+		glamourStyle := os.Getenv("GLAMOUR_STYLE")
+		if glamourStyle == "" {
+			glamourStyle = glamourStyles.DarkStyle
+		}
+
+		renderer, err := glamour.NewTermRenderer(
+			glamour.WithStandardStyle(glamourStyle),
+			glamour.WithWordWrap(viewportWidth),
+		)
+		if err == nil {
+			wordWrapRenderer = renderer
+		}
 	}
 
 	// Parse markdown into text and code blocks
@@ -181,27 +195,42 @@ func renderFullMarkdownPreview(content string, width int, height int) string {
 
 	for _, block := range blocks {
 		if block.Type == BlockTypeText {
-			// Render text block with glamour
-			if glamourRenderer != nil {
-				rendered, err := glamourRenderer.Render(block.Content)
+			// Render text block with glamour using word wrap
+			if wordWrapRenderer != nil {
+				rendered, err := wordWrapRenderer.Render(block.Content)
 				if err == nil {
-					// Wrap glamour output to fit viewport width
-					viewportWidth := width - 4
-					if viewportWidth < 40 {
-						viewportWidth = 40
+					// Normalize leading spaces: remove leading spaces from all lines
+					// to ensure consistent left alignment (fixes issue where wrapped
+					// lines have padding but the first line doesn't)
+					lines := strings.Split(rendered, "\n")
+					for i, line := range lines {
+						lines[i] = strings.TrimLeft(line, " \t")
 					}
-					rendered = wrapGlamourOutput(rendered, viewportWidth)
+					rendered = strings.Join(lines, "\n")
 					result = append(result, strings.TrimSpace(rendered))
 					continue
 				}
 			}
-			// Fallback to basic rendering if glamour is not available or fails
-			var lines []string
-			renderMarkdownTextWithScheme(block.Content, &lines, DefaultDarkColorScheme(), width)
-			result = append(result, strings.Join(lines, "\n"))
+			// Fallback to default glamourRenderer if word wrap renderer fails
+			if glamourRenderer == nil {
+				initGlamourRenderer()
+			}
+			if glamourRenderer != nil {
+				rendered, err := glamourRenderer.Render(block.Content)
+				if err == nil {
+					// Normalize leading spaces for fallback renderer too
+					lines := strings.Split(rendered, "\n")
+					for i, line := range lines {
+						lines[i] = strings.TrimLeft(line, " \t")
+					}
+					rendered = strings.Join(lines, "\n")
+					result = append(result, strings.TrimSpace(rendered))
+					continue
+				}
+			}
 		} else if block.Type == BlockTypeCode {
 			// Render code block with chroma highlighting and viewport with line numbers
-			viewportWidth := width - 4
+			viewportWidth := width - 2
 			if viewportWidth < 40 {
 				viewportWidth = 40
 			}
@@ -340,10 +369,99 @@ func highlightCodeToTerminal(language string, code string) string {
 	return buf.String()
 }
 
+// wrapCodeLines wraps lines of code to the given width, preserving indentation.
+func wrapCodeLines(code string, width int) string {
+	lines := strings.Split(code, "\n")
+	var wrappedLines []string
+	for _, line := range lines {
+		if line == "" {
+			wrappedLines = append(wrappedLines, "")
+			continue
+		}
+		// Preserve leading whitespace (indentation)
+		leadingSpace := 0
+		for _, ch := range line {
+			if ch == ' ' || ch == '\t' {
+				leadingSpace++
+			} else {
+				break
+			}
+		}
+		indentStr := strings.Repeat(" ", leadingSpace)
+		content := line[leadingSpace:]
+
+		// Wrap content to width - leadingSpace
+		wrapWidth := width - leadingSpace
+		if wrapWidth <= 0 {
+			wrapWidth = width
+		}
+
+		wrappedContent := wrapTextToWidth(content, wrapWidth)
+
+		// Add indent to all wrapped lines
+		wrappedLines = append(wrappedLines, addIndentToWrappedLines(wrappedContent, indentStr))
+	}
+	return strings.Join(wrappedLines, "\n")
+}
+
+// wrapTextToWidth wraps text to the given width, breaking at suitable characters.
+func wrapTextToWidth(text string, width int) string {
+	if width <= 0 {
+		return text
+	}
+	var result []string
+	start := 0
+	for start < len(text) {
+		end := start + width
+		if end > len(text) {
+			end = len(text)
+		}
+		// Try to break at space or comma, etc.
+		breakPos := end
+		if end < len(text) {
+			// Look for a space or comma or other delimiter
+			// Scan backwards from end-1
+			for i := end - 1; i >= start; i-- {
+				ch := text[i]
+				if ch == ' ' || ch == '\t' || ch == ',' || ch == '|' || ch == '&' || ch == '=' || ch == ':' {
+					breakPos = i
+					break
+				}
+			}
+		}
+
+		// If breakPos is start, then we have to break at end
+		if breakPos == start && end < len(text) {
+			breakPos = end
+		}
+
+		line := text[start:breakPos]
+		result = append(result, line)
+		start = breakPos
+		if start < len(text) && (text[start] == ' ' || text[start] == '\t') {
+			start++
+		}
+	}
+	return strings.Join(result, "\n")
+}
+
+// addIndentToWrappedLines adds the given indent to each line of the wrapped text.
+func addIndentToWrappedLines(text string, indent string) string {
+	lines := strings.Split(text, "\n")
+	var wrapped []string
+	for _, line := range lines {
+		wrapped = append(wrapped, indent+line)
+	}
+	return strings.Join(wrapped, "\n")
+}
+
 // renderCodeBlockAsViewport creates a viewport with line numbers for a code block.
 func renderCodeBlockAsViewport(language string, code string, width int) string {
+	// Wrap code lines to fit within the width
+	wrappedCode := wrapCodeLines(code, width)
+
 	// Highlight the code
-	highlightedCode := highlightCodeToTerminal(language, code)
+	highlightedCode := highlightCodeToTerminal(language, wrappedCode)
 
 	// Calculate number of lines
 	lines := strings.Split(strings.TrimRight(highlightedCode, "\n"), "\n")

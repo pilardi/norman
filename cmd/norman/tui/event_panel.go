@@ -24,11 +24,12 @@ type EventPanel struct {
 func NewEventPanel() EventPanel {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	viewportModel := viewport.New(viewport.WithWidth(30), viewport.WithHeight(20))
-	viewportModel.Style = styles["border-default"]
+	viewportModel := viewport.New()
+	// Set default border style
+	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 	return EventPanel{
-		width:    30,
-		height:   20,
+		width:    0,
+		height:   0,
 		viewport: viewportModel,
 		events:   []string{},
 	}
@@ -150,6 +151,37 @@ func (p *EventPanel) Blur() {
 	p.focused = false
 }
 
+// UpdateSize adjusts the event panel viewport to the given width and height.
+func (p *EventPanel) UpdateSize(width, height int) {
+	p.width = width
+	p.height = height
+
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
+	// Viewport width: width - 2 for border
+	viewportWidth := width - 2
+	if viewportWidth < 40 {
+		viewportWidth = 40
+	}
+	// Viewport height: full height passed - 2 for border
+	viewportHeight := height - 2
+	if viewportHeight < 1 {
+		viewportHeight = 1
+	}
+
+	newVp := viewport.New(viewport.WithWidth(viewportWidth), viewport.WithHeight(viewportHeight))
+	// Set default border style
+	if p.focused {
+		newVp.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
+		newVp.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
+	newVp.SetContent(strings.Join(p.events, "\n"))
+	p.viewport = newVp
+	p.viewport.GotoBottom()
+}
+
 // Init implements tea.Model interface.
 func (p *EventPanel) Init() tea.Cmd {
 	return nil
@@ -176,19 +208,36 @@ func (p *EventPanel) View() tea.View {
 	return tea.NewView(p.Render())
 }
 
-// Render renders the event panel view with focus-aware border.
+// ViewportView returns just the viewport view without the header.
+func (p *EventPanel) ViewportView() string {
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
+	// Set viewport style based on focus state
+	if p.focused {
+		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
+		p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
+
+	return p.viewport.View()
+}
+
+// Render renders the event panel view with focus-aware border and header.
 func (p *EventPanel) Render() string {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
 
-	borderStyle := styles["border-default"]
-	if p.focused {
-		borderStyle = styles["border-focused"]
-	}
-
-	// Create header style with border, primary foreground, and bold
-	headerStyle := borderStyle.Border(lipgloss.RoundedBorder()).Foreground(lipgloss.Color(cs.Primary)).Bold(true)
+	// Header style: primary foreground, and bold, no border
+	headerStyle := styles["primary"].Bold(true)
 	header := headerStyle.Render("Events / Tasks")
+
+	// Set viewport style based on focus state
+	if p.focused {
+		p.viewport.Style = styles["border-focused"].Border(lipgloss.RoundedBorder())
+	} else {
+		p.viewport.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
+	}
 
 	return lipgloss.JoinVertical(lipgloss.Left, header, p.viewport.View())
 }

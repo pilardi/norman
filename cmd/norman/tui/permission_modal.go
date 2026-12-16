@@ -2,28 +2,47 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	glamourStyles "charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
 )
 
 // permissionModal renders a modal dialog for asking user permission or answering questions.
 type permissionModal struct {
-	question  string
-	answers   []string // e.g., ["approve", "deny", "continue", "abort"]
-	textInput textinput.Model
+	question     string
+	answers      []string // e.g., ["approve", "deny", "continue", "abort"]
+	textInput    textinput.Model
+	showing      bool
+	width        int
+	height       int
+	questionType string // "open_ended" or "permission"
 }
 
-// newPermissionModal creates a new permission modal with the given question and optional answers.
-func newPermissionModal(question string, answers ...string) *permissionModal {
+// newPermissionModal creates a new permission modal with the given question, width, height, and optional answers.
+func newPermissionModal(question string, width int, height int, questionType string, answers ...string) *permissionModal {
 	ti := textinput.New()
-	ti.Placeholder = "Type your response (e.g., yes/no, approve/deny, continue/abort)"
+
+	// Set placeholder based on question type
+	if questionType == "permission" && len(answers) > 0 {
+		ti.Placeholder = fmt.Sprintf("Type your response (e.g., %s)", fmtJoin(answers, ", "))
+	} else {
+		ti.Placeholder = "Type your response..."
+	}
 	ti.Focus()
 
 	m := &permissionModal{
-		question:  question,
-		answers:   answers,
-		textInput: ti,
+		question:     question,
+		answers:      answers,
+		textInput:    ti,
+		showing:      true,
+		width:        width,
+		height:       height,
+		questionType: questionType,
 	}
 	return m
 }
@@ -38,6 +57,9 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "enter":
@@ -53,61 +75,97 @@ func (m *permissionModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View implements tea.Model interface.
-func (m *permissionModal) View() tea.View {
-	var ansStr string
-	if len(m.answers) > 0 {
-		ansStr = fmt.Sprintf("Valid responses: %s\n", fmtJoin(m.answers, ", "))
+// renderQuestion renders the question text using glamour if it's markdown, or plain text otherwise.
+func (m *permissionModal) renderQuestion() string {
+	// Determine style: respect GLAMOUR_STYLE environment variable, fallback to dark theme
+	glamourStyle := os.Getenv("GLAMOUR_STYLE")
+	if glamourStyle == "" {
+		glamourStyle = glamourStyles.DarkStyle
 	}
 
-	view := fmt.Sprintf(
-		"╔══════════════════════════════════════╗\n"+
-			"║ %s ║\n"+
-			"║                                      ║\n"+
-			"║ %s ║\n"+
-			"║                                      ║\n"+
-			"║ Response: %s ║\n"+
-			"╚══════════════════════════════════════╝",
-		centerText("Question / Permission Request", 38),
-		centerText(ansStr, 38),
-		centerText(m.textInput.View(), 38),
+	renderer, err := glamour.NewTermRenderer(
+		glamour.WithStandardStyle(glamourStyle),
 	)
-	return tea.NewView(view)
+	if err != nil {
+		// Fallback to plain text
+		return m.question
+	}
+
+	rendered, err := renderer.Render(m.question)
+	if err != nil {
+		// Fallback to plain text
+		return m.question
+	}
+	return strings.TrimSpace(rendered)
+}
+
+// View implements tea.Model interface.
+func (m *permissionModal) View() tea.View {
+	if !m.showing {
+		return tea.NewView("")
+	}
+
+	view := m.renderModalView()
+
+	// Place the view in the center of the screen with the full window size
+	return tea.NewView(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view))
 }
 
 // RenderString returns the permission modal view as a string.
 func (m *permissionModal) RenderString() string {
-	var ansStr string
-	if len(m.answers) > 0 {
-		ansStr = fmt.Sprintf("Valid responses: %s\n", fmtJoin(m.answers, ", "))
+	if !m.showing {
+		return ""
 	}
 
-	return fmt.Sprintf(
-		"╔══════════════════════════════════════╗\n"+
-			"║ %s ║\n"+
-			"║                                      ║\n"+
-			"║ %s ║\n"+
-			"║                                      ║\n"+
-			"║ Response: %s ║\n"+
-			"╚══════════════════════════════════════╝",
-		centerText("Question / Permission Request", 38),
-		centerText(ansStr, 38),
-		centerText(m.textInput.View(), 38),
-	)
+	view := m.renderModalView()
+
+	// Place the view in the center of the screen with the full window size
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, view)
+}
+
+// renderModalView generates the modal view with question, answers, and text input.
+func (m *permissionModal) renderModalView() string {
+	cs := DefaultDarkColorScheme()
+	styles := cs.ToLipglossStyles()
+
+	// Render question with glamour
+	questionText := m.renderQuestion()
+
+	// Format answers
+	var ansStr string
+	if len(m.answers) > 0 {
+		ansStr = fmt.Sprintf("Valid responses: %s", fmtJoin(m.answers, ", "))
+	}
+
+	// Build the modal content
+	var content []string
+	content = append(content, styles["primary"].Bold(true).Render("Question / Permission Request"))
+	content = append(content, "")
+	content = append(content, questionText)
+	if ansStr != "" {
+		content = append(content, "")
+		content = append(content, styles["secondary"].Render(ansStr))
+	}
+	content = append(content, "")
+	content = append(content, styles["primary"].Render("Response:"))
+	content = append(content, m.textInput.View())
+
+	// Join content vertically
+	modalContent := lipgloss.JoinVertical(lipgloss.Left, content...)
+
+	// Create the modal box style using lipgloss native components
+	modalStyle := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("38")).
+		Background(lipgloss.Color("#1e1e1e")).
+		Padding(1, 2)
+
+	return modalStyle.Render(modalContent)
 }
 
 // GetResponse returns the user's response from the text input.
 func (m *permissionModal) GetResponse() string {
 	return m.textInput.Value()
-}
-
-// centerText centers a string within a given width.
-func centerText(text string, width int) string {
-	if len(text) >= width {
-		return text
-	}
-	padding := (width - len(text)) / 2
-	return fmt.Sprintf("%*s%s%*s", padding, "", text, padding, "")
 }
 
 // fmtJoin joins a slice of strings with a separator.

@@ -920,13 +920,13 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 	if l.notifier != nil {
 		tools = append(tools, llm.Tool{
 			Name:        "ask_user",
-			Description: "Ask the connected user a question and wait for their typed response.",
+			Description: "Ask the connected user an open-ended question and wait for their free-text typed response. Use this for questions that require free-text answers (e.g., 'What is your favorite color?', 'What is the address?'). Do NOT use this for continue/abort decisions.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
 					"question": map[string]interface{}{
 						"type":        "string",
-						"description": "The question to ask the user (e.g., 'Should I proceed with deletion?')",
+						"description": "The open-ended question to ask the user. This should be a question that requires a free-text answer, not a yes/no or continue/abort decision.",
 					},
 				},
 				"required":             []string{"question"},
@@ -956,13 +956,13 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 
 		tools = append(tools, llm.Tool{
 			Name:        "ask_continue_or_abort",
-			Description: "Ask the user whether to continue with the current task or abort it.",
+			Description: "Ask the user whether to continue with the current task or abort it. This tool is ONLY for binary continue/abort decisions. It expects the user to respond with 'continue', 'abort', 'yes', 'no', etc. Do NOT use this for open-ended questions like 'what is your favorite color?' or 'what is the address?'. For open-ended questions, use 'ask_user' instead.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
 					"message": map[string]interface{}{
 						"type":        "string",
-						"description": "Context or message to present to the user before asking to continue or abort",
+						"description": "Context or message to present to the user before asking them to continue or abort the task. This tool is strictly for continue/abort decisions.",
 					},
 				},
 				"required":             []string{"message"},

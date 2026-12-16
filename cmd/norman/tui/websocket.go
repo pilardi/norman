@@ -101,6 +101,13 @@ func startWebSocket(model *Model) tea.Cmd {
 					wsEvt.Step = int(step)
 				}
 
+				// Parse rich_output.structured_data if present
+				if richOutput, ok := event["rich_output"].(map[string]interface{}); ok {
+					if structuredData, ok := richOutput["structured_data"].(map[string]interface{}); ok {
+						wsEvt.Data = structuredData
+					}
+				}
+
 				// Non-blocking send to avoid goroutine blocking if channel is full.
 				select {
 				case model.wsMsg <- wsEvt:
@@ -142,7 +149,7 @@ func loadSessionHistory(model *Model, sessionID string) {
 	}
 
 	// Clear existing messages before loading history
-	model.chatPanel.Clear()
+	model.sessionHistory.Clear()
 	model.eventPanel.ClearEvents()
 
 	for _, t := range *turns {
@@ -157,7 +164,7 @@ func loadSessionHistory(model *Model, sessionID string) {
 		}
 
 		if role != "" && content != "" {
-			model.chatPanel.AppendMessage(ChatMessage{
+			model.sessionHistory.AppendMessage(ChatMessage{
 				Role:      role,
 				Content:   content,
 				Timestamp: ts,
@@ -235,5 +242,22 @@ func sendChatMessageCmd(model *Model, ctx context.Context, sessionID, message st
 			}
 		}
 		return SendMessageErrorMsg{Message: fmt.Sprintf("message failed (status %d): %s", parsedMsg.StatusCode(), bodyBytes)}
+	}
+}
+
+// sendUserResponseCmd returns a tea.Cmd that sends a user response via the WebSocket connection.
+func sendUserResponseCmd(model *Model, response string) tea.Cmd {
+	return func() tea.Msg {
+		if model.wsConn != nil {
+			responseEvent := map[string]interface{}{
+				"event":   "user_response",
+				"message": response,
+			}
+			data, err := json.Marshal(responseEvent)
+			if err == nil {
+				_ = model.wsConn.WriteMessage(websocket.TextMessage, data)
+			}
+		}
+		return nil
 	}
 }

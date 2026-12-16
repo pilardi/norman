@@ -211,10 +211,66 @@ func (n *Notifier) AskUser(question string, taskID string, respCh chan string) (
 // Returns an error if no response arrives within the timeout (default 60s).
 func (n *Notifier) AskUserBlockingForSession(sessionID string, question string) (string, error) {
 	// Broadcast an ask_user event to the TUI client so it shows the permission modal.
+	structuredData := map[string]any{
+		"question_type": "open_ended",
+	}
+	richOutput := &protocol.RichOutput{
+		StructuredData: &structuredData,
+	}
 	event := protocol.WebSocketEvent{
-		Event:     "ask_user",
-		Message:   strPtr(question),
-		SessionId: strPtr(sessionID),
+		Event:      "ask_user",
+		Message:    strPtr(question),
+		SessionId:  strPtr(sessionID),
+		RichOutput: richOutput,
+	}
+
+	if n.wsHub != nil {
+		n.wsHub.BroadcastSession(sessionID, event)
+	}
+
+	// Register a response channel via the WS hub so incoming client messages
+	// can be routed here. The hub's sessionResponseChannels populates this channel.
+	if n.wsHub != nil {
+		respCh := n.wsHub.RegisterSessionResponseChannel(sessionID)
+
+		select {
+		case resp := <-respCh:
+			n.wsHub.RemoveSessionResponseChannel(sessionID)
+			return resp, nil
+		case <-time.After(n.timeout):
+			n.wsHub.RemoveSessionResponseChannel(sessionID)
+			return "", fmt.Errorf("ask_user_blocking: no response within %s", n.timeout.String())
+		}
+	}
+
+	// Fallback: if wsHub is nil (e.g., in tests), use a local channel that
+	// never receives a message, so the call will timeout as expected.
+	respCh := make(chan string, 1)
+	select {
+	case resp := <-respCh:
+		return resp, nil
+	case <-time.After(n.timeout):
+		return "", fmt.Errorf("ask_user_blocking: no response within %s", n.timeout.String())
+	}
+}
+
+// AskUserBlockingForSessionWithOptions asks the connected user a question with specific answers/options
+// and blocks until their response is received via a WebSocket response channel for a specific session.
+// Returns an error if no response arrives within the timeout (default 60s).
+func (n *Notifier) AskUserBlockingForSessionWithOptions(sessionID string, question string, answers []string) (string, error) {
+	// Broadcast an ask_user event to the TUI client so it shows the permission modal.
+	structuredData := map[string]any{
+		"question_type": "permission",
+		"answers":       answers,
+	}
+	richOutput := &protocol.RichOutput{
+		StructuredData: &structuredData,
+	}
+	event := protocol.WebSocketEvent{
+		Event:      "ask_user",
+		Message:    strPtr(question),
+		SessionId:  strPtr(sessionID),
+		RichOutput: richOutput,
 	}
 
 	if n.wsHub != nil {

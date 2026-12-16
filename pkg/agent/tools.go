@@ -246,7 +246,8 @@ func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (strin
 
 	// Ask for continue or abort
 	askMsg := fmt.Sprintf("%s\n\nContinue or abort?", message)
-	resp, err := l.notifier.AskUserBlockingForSession(sessionId, askMsg)
+	answers := []string{"continue", "abort"}
+	resp, err := l.notifier.AskUserBlockingForSessionWithOptions(sessionId, askMsg, answers)
 	if err != nil {
 		return formatToolResult("error", "", err.Error()), 0, err
 	}
@@ -256,10 +257,18 @@ func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (strin
 	switch resp {
 	case "continue", "yes", "y", "c":
 		return formatToolResult("success", "continue", ""), 0, nil
-	case "abort", "no", "n", "a":
+	case "abort", "no", "n", "a", "cancel", "cancelled", "esc", "quit":
 		return formatToolResult("success", "abort", ""), 0, nil
 	default:
-		return formatToolResult("error", "", fmt.Sprintf("unclear response '%s' — expected continue or abort", resp)), 0, fmt.Errorf("unclear response '%s' — expected continue or abort", resp)
+		// If the response contains "continue" or "abort" as keywords, try to extract them
+		if strings.Contains(resp, "continue") {
+			return formatToolResult("success", "continue", ""), 0, nil
+		}
+		if strings.Contains(resp, "abort") || strings.Contains(resp, "stop") || strings.Contains(resp, "cancel") || strings.Contains(resp, "quit") {
+			return formatToolResult("success", "abort", ""), 0, nil
+		}
+		// Otherwise, return the response as-is with a status indicating it's not a clear decision
+		return formatToolResult("needs_clarification", fmt.Sprintf("unclear response '%s' — expected continue or abort", resp), ""), 0, nil
 	}
 }
 
