@@ -236,6 +236,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, startWebSocket(m)
 		}
 
+		// Handle ask_user_timed_out event by closing the permission modal
+		if msg.Event == "ask_user_timed_out" && m.isSessionScoped(msg) {
+			m.permissionModal = nil
+			m.state = StateIdle
+			return m, nil
+		}
+
 		// Handle permission request events by showing the modal
 		if (msg.Event == "ask_user" || msg.Event == "request_permission") && m.isSessionScoped(msg) {
 			m.state = StateWaitingForPermission

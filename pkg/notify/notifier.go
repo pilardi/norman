@@ -239,6 +239,14 @@ func (n *Notifier) AskUserBlockingForSession(sessionID string, question string) 
 			return resp, nil
 		case <-time.After(n.timeout):
 			n.wsHub.RemoveSessionResponseChannel(sessionID)
+			// Broadcast timeout event to TUI to close the permission modal
+			timeoutEvent := protocol.WebSocketEvent{
+				Event:     "ask_user_timed_out",
+				SessionId: strPtr(sessionID),
+			}
+			if n.wsHub != nil {
+				n.wsHub.BroadcastSession(sessionID, timeoutEvent)
+			}
 			return "", fmt.Errorf("ask_user_blocking: no response within %s", n.timeout.String())
 		}
 	}
@@ -288,6 +296,14 @@ func (n *Notifier) AskUserBlockingForSessionWithOptions(sessionID string, questi
 			return resp, nil
 		case <-time.After(n.timeout):
 			n.wsHub.RemoveSessionResponseChannel(sessionID)
+			// Broadcast timeout event to TUI to close the permission modal
+			timeoutEvent := protocol.WebSocketEvent{
+				Event:     "ask_user_timed_out",
+				SessionId: strPtr(sessionID),
+			}
+			if n.wsHub != nil {
+				n.wsHub.BroadcastSession(sessionID, timeoutEvent)
+			}
 			return "", fmt.Errorf("ask_user_blocking: no response within %s", n.timeout.String())
 		}
 	}
