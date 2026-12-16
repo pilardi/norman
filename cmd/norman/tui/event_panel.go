@@ -78,8 +78,15 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 				isEventTypeLine := strings.HasSuffix(lastLine, "] "+eventType+":")
 
 				if !isEventTypeLine && strings.HasPrefix(lastLine, "[") && strings.Contains(lastLine, "] ") {
-					// It's a content line. Append to it.
+					// It's a content line. Append to it with proper spacing.
+					// Add a space if lastLine doesn't end with space or punctuation
 					combined := lastLine + linePart
+					if len(lastLine) > 0 && len(linePart) > 0 {
+						lastChar := lastLine[len(lastLine)-1:]
+						if lastChar != " " && !strings.HasSuffix(lastLine, ":") && !strings.HasSuffix(lastLine, ",") && !strings.HasSuffix(lastLine, ".") && !strings.HasSuffix(lastLine, "?") && !strings.HasSuffix(lastLine, "!") {
+							combined = lastLine + " " + linePart
+						}
+					}
 
 					// Check length
 					if len(combined) > maxLineLen {
