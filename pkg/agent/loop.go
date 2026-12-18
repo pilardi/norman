@@ -623,11 +623,35 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		}
 
 		if len(toolCalls) > 0 {
-			// Add assistant response to messages for next turn
+			// Add assistant response to messages for next turn with tool_calls
 			messages = append(messages, llm.Message{
-				Role:    "assistant",
-				Content: responseText,
+				Role:      "assistant",
+				Content:   responseText,
+				ToolCalls: toolCalls,
 			})
+
+			// Persist assistant message with tool_calls to session history
+			assistantTurn := map[string]interface{}{
+				"role":    "assistant",
+				"content": responseText,
+			}
+			if len(toolCalls) > 0 {
+				toolCallsJSON := make([]map[string]interface{}, len(toolCalls))
+				for j, tc := range toolCalls {
+					toolCallsJSON[j] = map[string]interface{}{
+						"id":   tc.ID,
+						"type": "function",
+						"function": map[string]interface{}{
+							"name":      tc.Name,
+							"arguments": string(tc.Arguments),
+						},
+					}
+				}
+				assistantTurn["tool_calls"] = toolCallsJSON
+			}
+			if err := l.store.PersistSessionTurn(sessionID, assistantTurn); err != nil {
+				logging.Warn("failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
+			}
 
 			// Execute tool calls in the workspace
 			// Track tools used, but only add to toolsUsed if not already present
@@ -713,7 +737,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					turn["id"] = tc.ID
 				}
 				if err := l.store.PersistSessionTurn(sessionID, turn); err != nil {
-					logging.Warn("warn: failed to persist tool turn for session %s: %v", sessionID, err)
+					logging.Warn("failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 				}
 			}
 
@@ -825,11 +849,47 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 		for _, t := range turns {
 			role, _ := t["role"].(string)
 			content, _ := t["content"].(string)
-			if role != "" && content != "" {
-				messages = append(messages, llm.Message{
-					Role:    role,
-					Content: content,
-				})
+			if role != "" {
+				msg := llm.Message{
+					Role: role,
+				}
+				if content != "" {
+					msg.Content = content
+				}
+
+				// Load tool_calls for assistant messages
+				if role == "assistant" {
+					if toolCallsRaw, ok := t["tool_calls"].([]interface{}); ok && len(toolCallsRaw) > 0 {
+						for _, tcRaw := range toolCallsRaw {
+							tcMap, ok := tcRaw.(map[string]interface{})
+							if !ok {
+								continue
+							}
+							id, _ := tcMap["id"].(string)
+							fnRaw, _ := tcMap["function"].(map[string]interface{})
+							name, _ := fnRaw["name"].(string)
+							argsRaw, _ := fnRaw["arguments"].(string)
+
+							msg.ToolCalls = append(msg.ToolCalls, llm.ToolCall{
+								ID:        id,
+								Name:      name,
+								Arguments: []byte(argsRaw),
+							})
+						}
+					}
+				}
+
+				// Load name and id for tool messages
+				if role == "tool" {
+					if name, ok := t["name"].(string); ok && name != "" {
+						msg.Name = name
+					}
+					if id, ok := t["id"].(string); ok && id != "" {
+						msg.ID = id
+					}
+				}
+
+				messages = append(messages, msg)
 			}
 		}
 	}

@@ -33,13 +33,13 @@ func ResolveGatewayAddress() string {
 	metadataPath := filepath.Join(os.ExpandEnv("$HOME"), ".config", "openshell", "gateways", "openshell", "metadata.json")
 	data, err := os.ReadFile(metadataPath)
 	if err != nil {
-		logging.Error("[env] OpenShell metadata.json not found at %s; cannot resolve gateway address", metadataPath)
+		logging.Error("[env] OpenShell metadata.json not found", "metadata_path", metadataPath)
 		return ""
 	}
 
 	var meta map[string]interface{}
 	if err := json.Unmarshal(data, &meta); err != nil {
-		logging.Error("[env] failed to parse OpenShell metadata.json: %v", err)
+		logging.Error("[env] failed to parse OpenShell metadata.json", "error", err)
 		return ""
 	}
 
@@ -64,15 +64,15 @@ func ResolveMTLSConfig(gatewayDir string) *v1.TLSConfig {
 		return nil
 	}
 	if _, err := os.Stat(caFile); os.IsNotExist(err) {
-		logging.Warn("[env] WARNING: ca.crt not found in %s; mTLS disabled", mtlsPath)
+		logging.Warn("[env] mTLS disabled: ca.crt not found", "mtls_path", mtlsPath)
 		return nil
 	}
 	if _, err := os.Stat(certFile); os.IsNotExist(err) {
-		logging.Warn("[env] WARNING: tls.crt not found in %s; mTLS disabled", mtlsPath)
+		logging.Warn("[env] mTLS disabled: tls.crt not found", "mtls_path", mtlsPath)
 		return nil
 	}
 	if _, err := os.Stat(keyFile); os.IsNotExist(err) {
-		logging.Warn("[env] WARNING: tls.key not found in %s; mTLS disabled", mtlsPath)
+		logging.Warn("[env] mTLS disabled: tls.key not found", "mtls_path", mtlsPath)
 		return nil
 	}
 
@@ -111,7 +111,7 @@ func NewClient(gateway string) (*Client, error) {
 	}
 
 	if !health.Healthy {
-		logging.Warn("[env] WARNING: OpenShell gateway reports unhealthy")
+		logging.Warn("[env] OpenShell gateway reports unhealthy")
 	}
 
 	return &Client{client: c, gateway: gateway, tlsCfg: nil}, nil
@@ -142,7 +142,7 @@ func NewClientWithTLS(gateway string, tlsCfg *v1.TLSConfig) (*Client, error) {
 	}
 
 	if !health.Healthy {
-		logging.Warn("[env] WARNING: OpenShell gateway reports unhealthy")
+		logging.Warn("[env] OpenShell gateway reports unhealthy")
 	}
 
 	return &Client{client: c, gateway: gateway, tlsCfg: tlsCfg}, nil
@@ -180,7 +180,7 @@ func (c *Client) CreateSandbox(ctx context.Context, workspace, name string, ctxF
 	if ctxFile != nil {
 		session := NewSession(c, defaultProvider, sandbox.Name, ctxFile.WorkspaceName, sessionId)
 		if injectErr := WriteContextFile(ctx, session, *ctxFile); injectErr != nil {
-			logging.Warn("[env] WARNING: failed to inject context into workspace %s: %v", name, injectErr)
+			logging.Warn("[env] failed to inject context into workspace", "workspace_name", name, "error", injectErr)
 		}
 	}
 

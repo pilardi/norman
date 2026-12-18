@@ -201,7 +201,8 @@ func (c *Client) Logf(format string, args ...any) {
 	if name == "" {
 		name = string(protocol.ProviderConfigTypeOpenai)
 	}
-	logging.Debug("[llm][%s] "+format, append([]any{name}, args...)...)
+	msg := fmt.Sprintf("[llm][%s] "+format, append([]any{name}, args...)...)
+	logging.Debug(msg)
 }
 
 // --- Helpers ---
@@ -262,7 +263,7 @@ func messagesToJSON(msgs []Message) []map[string]any {
 				contentParts[j] = cpMap
 			}
 			msgMap["content"] = contentParts
-		} else {
+		} else if m.Content != "" {
 			// Fallback to string content
 			msgMap["content"] = m.Content
 		}
@@ -272,6 +273,21 @@ func messagesToJSON(msgs []Message) []map[string]any {
 		}
 		if m.ID != "" {
 			msgMap["id"] = m.ID
+		}
+
+		if len(m.ToolCalls) > 0 {
+			toolCallsJSON := make([]map[string]interface{}, len(m.ToolCalls))
+			for j, tc := range m.ToolCalls {
+				toolCallsJSON[j] = map[string]interface{}{
+					"id":   tc.ID,
+					"type": "function",
+					"function": map[string]interface{}{
+						"name":      tc.Name,
+						"arguments": string(tc.Arguments),
+					},
+				}
+			}
+			msgMap["tool_calls"] = toolCallsJSON
 		}
 
 		result[i] = msgMap
