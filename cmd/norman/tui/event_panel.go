@@ -61,9 +61,17 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 		// First event for this event type: print the event type line first
 		eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
 		p.events = append(p.events, eventTypeLine)
+
+		// Add the message as a new line
+		if message != "" {
+			line := fmt.Sprintf("[%s] %s", ts, message)
+			p.events = append(p.events, line)
+			p.updateViewport()
+		}
+		return
 	}
 
-	// Check if we can append to the last event line
+	// Same event type continuation: append to the last content line verbatim
 	if len(p.events) > 0 {
 		lastLine := p.events[len(p.events)-1]
 
