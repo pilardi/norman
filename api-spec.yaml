@@ -1710,6 +1710,7 @@ components:
             - task_failed
             - notification
             - session_event
+            - session_connected
             - session_compressed
             - context_budget_warning
             - user_response
@@ -1803,7 +1804,7 @@ components:
       properties:
         role:
           type: string
-          enum: [user, assistant, system]
+          enum: [user, assistant, system, tool]
         content:
           type: string
         timestamp:

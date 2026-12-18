@@ -163,6 +163,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 							id, _ := tcMap["id"].(string)
 							fnRaw, _ := tcMap["function"].(map[string]interface{})
 							name, _ := fnRaw["name"].(string)
+
 							// Arguments are normally a JSON string; handle map if provider returns parsed object.
 							argsRaw, ok := fnRaw["arguments"].(string)
 							if !ok {
@@ -171,11 +172,16 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 									argsRaw = string(b)
 								}
 							}
-							chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
-								ID:        id,
-								Name:      name,
-								Arguments: json.RawMessage(argsRaw),
-							})
+
+							// Only add tool call if it has arguments or (id and name)
+							// Continuation chunks may only have arguments (no id or name)
+							if argsRaw != "" || id != "" || name != "" {
+								chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
+									ID:        id,
+									Name:      name,
+									Arguments: json.RawMessage(argsRaw),
+								})
+							}
 						}
 					}
 				}

@@ -308,6 +308,7 @@ func (e SessionStatusStatus) Valid() bool {
 const (
 	Assistant SessionTurnRole = "assistant"
 	System    SessionTurnRole = "system"
+	Tool      SessionTurnRole = "tool"
 	User      SessionTurnRole = "user"
 )
 
@@ -317,6 +318,8 @@ func (e SessionTurnRole) Valid() bool {
 	case Assistant:
 		return true
 	case System:
+		return true
+	case Tool:
 		return true
 	case User:
 		return true
@@ -519,6 +522,7 @@ const (
 	ItemStarted          WebSocketEventEvent = "item_started"
 	Notification         WebSocketEventEvent = "notification"
 	SessionCompressed    WebSocketEventEvent = "session_compressed"
+	SessionConnected     WebSocketEventEvent = "session_connected"
 	SessionEvent         WebSocketEventEvent = "session_event"
 	TaskComplete         WebSocketEventEvent = "task_complete"
 	TaskFailed           WebSocketEventEvent = "task_failed"
@@ -543,6 +547,8 @@ func (e WebSocketEventEvent) Valid() bool {
 	case Notification:
 		return true
 	case SessionCompressed:
+		return true
+	case SessionConnected:
 		return true
 	case SessionEvent:
 		return true

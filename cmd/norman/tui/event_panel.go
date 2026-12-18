@@ -24,14 +24,17 @@ type EventPanel struct {
 func NewEventPanel() EventPanel {
 	cs := DefaultDarkColorScheme()
 	styles := cs.ToLipglossStyles()
-	viewportModel := viewport.New()
+	// Initialize viewport with default dimensions
+	viewportModel := viewport.New(viewport.WithWidth(40), viewport.WithHeight(1))
 	// Set default border style
 	viewportModel.Style = styles["border-default"].Border(lipgloss.RoundedBorder())
 	return EventPanel{
-		width:    0,
-		height:   0,
-		viewport: viewportModel,
-		events:   []string{},
+		focused:       false,
+		width:         0,
+		height:        0,
+		viewport:      viewportModel,
+		events:        []string{},
+		lastEventType: "",
 	}
 }
 
@@ -44,8 +47,12 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 	p.lastEventType = eventType
 
 	// Max line length for the content line (timestamp + message)
-	// viewport.Width is the content width of the viewport
-	maxLineLen := p.viewport.Width() - 2
+	// Use a safe default width if viewport width is not available
+	maxLineLen := 60
+	viewportWidth := p.viewport.Width()
+	if viewportWidth > 0 {
+		maxLineLen = viewportWidth - 2
+	}
 	if maxLineLen < 30 {
 		maxLineLen = 30
 	}

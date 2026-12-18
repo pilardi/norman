@@ -377,16 +377,34 @@ func ParseToolCalls(msg Message) []ToolCall {
 	}
 
 	// Strategy 2: Legacy JSON-in-content (MVP heuristic).
+	// Only parse as legacy tool call if the content is a valid JSON object with a "name" field
+	// and looks like a tool call (has "arguments" or "question" or "command" etc.).
 	var raw map[string]interface{}
 	if err := json.Unmarshal([]byte(msg.Content), &raw); err == nil {
-		if name, ok := raw["name"].(string); ok {
-			tc := ToolCall{
-				ID:        fmt.Sprintf("call_%d", time.Now().UnixNano()),
-				Name:      name,
-				Arguments: []byte(fmt.Sprintf("%v", raw)),
+		if name, ok := raw["name"].(string); ok && name != "" {
+			// Check if this looks like a tool call by verifying it has arguments or question/command
+			hasArgs := false
+			if args, ok := raw["arguments"].(string); ok && args != "" {
+				hasArgs = true
+			} else if argsMap, ok := raw["arguments"].(map[string]interface{}); ok && len(argsMap) > 0 {
+				hasArgs = true
+			} else if _, ok := raw["question"].(string); ok {
+				hasArgs = true
+			} else if _, ok := raw["command"].(string); ok {
+				hasArgs = true
+			} else if _, ok := raw["code"].(string); ok {
+				hasArgs = true
 			}
-			tc.ArgumentsTyped = raw
-			calls = append(calls, tc)
+
+			if hasArgs {
+				tc := ToolCall{
+					ID:        fmt.Sprintf("call_%d", time.Now().UnixNano()),
+					Name:      name,
+					Arguments: []byte(fmt.Sprintf("%v", raw)),
+				}
+				tc.ArgumentsTyped = raw
+				calls = append(calls, tc)
+			}
 		}
 	}
 

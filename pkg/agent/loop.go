@@ -598,27 +598,37 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; discard incomplete ones and fall back to text parsing.
+		// Validate accumulated args; keep incomplete ones so the dispatcher can return an error tool result.
 		validCalls := []llm.ToolCall{}
 		for _, tc := range toolCalls {
 			var m map[string]interface{}
 			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn("discarding incomplete tool call", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
-				continue // invalid JSON — fall back to text parsing below
+				logging.Warn("incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
+				// Keep the tool call with raw arguments so the dispatcher can return an error tool result
+				validCalls = append(validCalls, tc)
+				continue
 			}
 			validCalls = append(validCalls, tc)
 		}
-		if len(validCalls) == 0 {
-			if len(toolCalls) > 0 {
-				// If we accumulated tool calls but all failed validation, fail the chat
-				return nil, fmt.Errorf("failed to parse %d tool call(s): arguments incomplete or invalid", len(toolCalls))
-			}
-			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
-		} else {
+		if len(validCalls) > 0 {
 			toolCalls = validCalls
+		} else if len(toolCalls) > 0 {
+			// If we accumulated tool calls but all failed validation, fall back to text parsing
+			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
+		}
+
+		// If no tool calls were accumulated or validated, and we have response text, try parsing from text
+		if len(toolCalls) == 0 && responseText != "" {
+			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
 		}
 
 		if len(toolCalls) > 0 {
+			// Add assistant response to messages for next turn
+			messages = append(messages, llm.Message{
+				Role:    "assistant",
+				Content: responseText,
+			})
+
 			// Execute tool calls in the workspace
 			// Track tools used, but only add to toolsUsed if not already present
 			for _, tc := range toolCalls {
@@ -690,13 +700,22 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					ID:      tc.ID,
 					Content: output,
 				})
-			}
 
-			// Add assistant response to messages for next turn
-			messages = append(messages, llm.Message{
-				Role:    "assistant",
-				Content: responseText,
-			})
+				// Persist tool turn to session history
+				turn := map[string]interface{}{
+					"role":    "tool",
+					"content": output,
+				}
+				if tc.Name != "" {
+					turn["name"] = tc.Name
+				}
+				if tc.ID != "" {
+					turn["id"] = tc.ID
+				}
+				if err := l.store.PersistSessionTurn(sessionID, turn); err != nil {
+					logging.Warn("warn: failed to persist tool turn for session %s: %v", sessionID, err)
+				}
+			}
 
 			// Keepalive heartbeat between turns — prevents idle-timeout deletion
 			l.Ws.UpdateActivity(ctx, workspaceID)
