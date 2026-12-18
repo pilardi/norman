@@ -68,10 +68,12 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 			eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
 			p.events = append(p.events, eventTypeLine)
 
-			// Then print the content line
-			contentLine := fmt.Sprintf("[%s] %s", ts, linePart)
-			p.events = append(p.events, contentLine)
-			p.updateViewport()
+			// Then print the content line only if linePart is not empty
+			if strings.TrimSpace(linePart) != "" {
+				contentLine := fmt.Sprintf("[%s] %s", ts, linePart)
+				p.events = append(p.events, contentLine)
+				p.updateViewport()
+			}
 			continue
 		}
 
@@ -86,11 +88,12 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 
 				if !isEventTypeLine && strings.HasPrefix(lastLine, "[") && strings.Contains(lastLine, "] ") {
 					// It's a content line. Append to it with proper spacing.
-					// Add a space if lastLine doesn't end with space or punctuation
+					// Add a space if lastLine doesn't end with space or punctuation, and linePart doesn't start with a space
 					combined := lastLine + linePart
 					if len(lastLine) > 0 && len(linePart) > 0 {
 						lastChar := lastLine[len(lastLine)-1:]
-						if lastChar != " " && !strings.HasSuffix(lastLine, ":") && !strings.HasSuffix(lastLine, ",") && !strings.HasSuffix(lastLine, ".") && !strings.HasSuffix(lastLine, "?") && !strings.HasSuffix(lastLine, "!") {
+						startsWithSpace := len(linePart) > 0 && linePart[0] == ' '
+						if lastChar != " " && !strings.HasSuffix(lastLine, ":") && !strings.HasSuffix(lastLine, ",") && !strings.HasSuffix(lastLine, ".") && !strings.HasSuffix(lastLine, "?") && !strings.HasSuffix(lastLine, "!") && !startsWithSpace {
 							combined = lastLine + " " + linePart
 						}
 					}
