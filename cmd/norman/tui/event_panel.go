@@ -57,85 +57,67 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 		maxLineLen = 30
 	}
 
-	// Split message by newlines to handle multi-line content properly
-	lines := strings.Split(message, "\n")
+	if isNewEventType {
+		// First event for this event type: print the event type line first
+		eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
+		p.events = append(p.events, eventTypeLine)
+	}
 
-	for i, linePart := range lines {
-		isFirstLine := (i == 0)
+	// Check if we can append to the last event line
+	if len(p.events) > 0 {
+		lastLine := p.events[len(p.events)-1]
 
-		if isNewEventType && isFirstLine {
-			// First event for this event type: print the event type line first
-			eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
-			p.events = append(p.events, eventTypeLine)
+		// Check if last line is an event type line (ends with "] eventType:")
+		isEventTypeLine := strings.HasSuffix(lastLine, "] "+eventType+":")
 
-			// Then print the content line only if linePart is not empty
-			if strings.TrimSpace(linePart) != "" {
-				contentLine := fmt.Sprintf("[%s] %s", ts, linePart)
-				p.events = append(p.events, contentLine)
-				p.updateViewport()
-			}
-			continue
-		}
+		if !isEventTypeLine && strings.HasPrefix(lastLine, "[") && strings.Contains(lastLine, "] ") {
+			// It's a content line. Append to it verbatim.
+			combined := lastLine + message
 
-		// Same event type continuation or subsequent lines
-		if !isNewEventType && isFirstLine {
-			// Check if we can append to the last event line
-			if len(p.events) > 0 {
-				lastLine := p.events[len(p.events)-1]
+			// Check length
+			if len(combined) > maxLineLen {
+				// Wrap using proper word-wrapping logic
+				prefixIdx := strings.Index(lastLine, "] ")
+				if prefixIdx != -1 {
+					prefixLen := prefixIdx + 2 // "] "
+					currentText := lastLine[prefixLen:]
 
-				// Check if last line is an event type line (ends with "] eventType:")
-				isEventTypeLine := strings.HasSuffix(lastLine, "] "+eventType+":")
-
-				if !isEventTypeLine && strings.HasPrefix(lastLine, "[") && strings.Contains(lastLine, "] ") {
-					// It's a content line. Append to it verbatim.
-					combined := lastLine + linePart
-
-					// Check length
-					if len(combined) > maxLineLen {
-						// Wrap using proper word-wrapping logic
-						prefixIdx := strings.Index(lastLine, "] ")
-						if prefixIdx != -1 {
-							prefixLen := prefixIdx + 2 // "] "
-							currentText := lastLine[prefixLen:]
-
-							newText := currentText + linePart
-							if len(newText) > maxLineLen {
-								// Use word-wrapping logic to split at word boundaries
-								maxTextLen := maxLineLen
-								if maxTextLen <= 0 {
-									maxTextLen = 20
-								}
-
-								wrappedText := wrapTextToWidth(newText, maxTextLen)
-								wrappedLines := strings.Split(wrappedText, "\n")
-
-								// Update the last event line with the first wrapped line
-								p.events[len(p.events)-1] = lastLine[:prefixLen] + wrappedLines[0]
-
-								// Add continuation lines
-								for i := 1; i < len(wrappedLines); i++ {
-									contLine := fmt.Sprintf("[%s] %s", ts, wrappedLines[i])
-									p.events = append(p.events, contLine)
-								}
-								p.updateViewport()
-								continue
-							}
+					newText := currentText + message
+					if len(newText) > maxLineLen {
+						// Use word-wrapping logic to split at word boundaries
+						maxTextLen := maxLineLen
+						if maxTextLen <= 0 {
+							maxTextLen = 20
 						}
-					}
 
-					// Update last line
-					p.events[len(p.events)-1] = combined
-					p.updateViewport()
-					continue
+						wrappedText := wrapTextToWidth(newText, maxTextLen)
+						wrappedLines := strings.Split(wrappedText, "\n")
+
+						// Update the last event line with the first wrapped line
+						p.events[len(p.events)-1] = lastLine[:prefixLen] + wrappedLines[0]
+
+						// Add continuation lines
+						for i := 1; i < len(wrappedLines); i++ {
+							contLine := fmt.Sprintf("[%s] %s", ts, wrappedLines[i])
+							p.events = append(p.events, contLine)
+						}
+						p.updateViewport()
+						return
+					}
 				}
 			}
-		}
 
-		// No matching last line or not a streaming chunk, add a new line
-		line := fmt.Sprintf("[%s] %s", ts, linePart)
-		p.events = append(p.events, line)
-		p.updateViewport()
+			// Update last line
+			p.events[len(p.events)-1] = combined
+			p.updateViewport()
+			return
+		}
 	}
+
+	// No matching last line or not a streaming chunk, add a new line
+	line := fmt.Sprintf("[%s] %s", ts, message)
+	p.events = append(p.events, line)
+	p.updateViewport()
 }
 
 // ClearEvents clears all accumulated events in the event panel.
