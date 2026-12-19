@@ -84,7 +84,7 @@ func (s *server) ListScheduledTasks(c echo.Context) error {
 		case scheduler.TaskFailed:
 			status = protocol.ScheduledTaskStatusFailed
 		case scheduler.TaskCompleted:
-			status = protocol.ScheduledTaskStatusPaused
+			status = protocol.ScheduledTaskStatusCompleted
 		default:
 			status = protocol.ScheduledTaskStatusActive
 		}

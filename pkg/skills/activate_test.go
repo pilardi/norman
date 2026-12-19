@@ -8,9 +8,6 @@ func TestSkillStateValid(t *testing.T) {
 	if !SkillActive.Valid() {
 		t.Error("expected SkillActive to be valid")
 	}
-	if !SkillDeactivated.Valid() {
-		t.Error("expected SkillDeactivated to be valid")
-	}
 	if SkillState("invalid").Valid() {
 		t.Error("expected invalid state to not be valid")
 	}

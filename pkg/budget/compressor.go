@@ -107,6 +107,7 @@ func (c *Compressor) Summarize(state *SessionState, aggressive bool) (*Compressi
 
 	state.Turns = newTurns
 	state.Compressed = true
+	state.TokenCount = CountTokensFromTurns(newTurns) // reflect compressed session token total
 
 	return &CompressionResult{
 		CompressedCount: len(compressIndices),

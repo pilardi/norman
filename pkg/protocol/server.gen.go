@@ -195,15 +195,18 @@ func (e RichOutputRenderHint) Valid() bool {
 
 // Defines values for ScheduledTaskStatus.
 const (
-	ScheduledTaskStatusActive ScheduledTaskStatus = "active"
-	ScheduledTaskStatusFailed ScheduledTaskStatus = "failed"
-	ScheduledTaskStatusPaused ScheduledTaskStatus = "paused"
+	ScheduledTaskStatusActive    ScheduledTaskStatus = "active"
+	ScheduledTaskStatusCompleted ScheduledTaskStatus = "completed"
+	ScheduledTaskStatusFailed    ScheduledTaskStatus = "failed"
+	ScheduledTaskStatusPaused    ScheduledTaskStatus = "paused"
 )
 
 // Valid indicates whether the value is a known member of the ScheduledTaskStatus enum.
 func (e ScheduledTaskStatus) Valid() bool {
 	switch e {
 	case ScheduledTaskStatusActive:
+		return true
+	case ScheduledTaskStatusCompleted:
 		return true
 	case ScheduledTaskStatusFailed:
 		return true

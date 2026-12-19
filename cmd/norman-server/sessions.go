@@ -92,7 +92,7 @@ func (s *server) CreateSession(c echo.Context) error {
 	if maxActive > 0 {
 		activeCount := 0
 		for _, sessMap := range s.store.ListSessions() {
-			if status, ok := sessMap["status"].(string); ok && status == "active" {
+			if status, ok := sessMap["status"].(string); ok && status == string(protocol.SessionStatusActive) {
 				activeCount++
 			}
 		}
@@ -166,9 +166,9 @@ func (s *server) ArchiveSessionByID(c echo.Context, id string) error {
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
-		Event:   protocol.SessionCompressed,
-		TaskId:  &id,
-		Message: strPtr("Session archived for task " + id),
+		Event:     protocol.SessionCompressed,
+		SessionId: &id,
+		Message:   strPtr("Session archived: " + id),
 	})
 
 	return c.NoContent(http.StatusNoContent)
@@ -260,9 +260,9 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 
 	// Broadcast compression event
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
-		Event:   protocol.SessionCompressed,
-		TaskId:  &resolvedID,
-		Message: strPtr(fmt.Sprintf("Session compressed: %d turns → %d kept, saved ~%d tokens", result.CompressedCount, result.KeptCount, result.TokensSaved)),
+		Event:     protocol.SessionCompressed,
+		SessionId: &resolvedID,
+		Message:   strPtr(fmt.Sprintf("Session compressed: %d turns → %d kept, saved ~%d tokens", result.CompressedCount, result.KeptCount, result.TokensSaved)),
 	})
 
 	// Return compression result
@@ -352,7 +352,7 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 func (s *server) HealthCheck(c echo.Context) error {
 	count, lastTick := s.scheduler.Status()
 	resp := map[string]interface{}{
-		"status":         "healthy",
+		"status":         string(protocol.Healthy),
 		"uptime_seconds": int(time.Since(s.startTime).Seconds()),
 		"scheduler": map[string]interface{}{
 			"registered_tasks": count,
@@ -466,7 +466,7 @@ func (s *server) SessionHistory(c echo.Context, id string, params protocol.Sessi
 func (s *server) createSessionInternal(workspaceID string, clientType string) (*protocol.Session, error) {
 	id := uuid.New()
 	now := time.Now()
-	status := protocol.SessionStatus("active")
+	status := protocol.SessionStatusActive
 	sessionName := id.String()[:8] + "-session"
 	session := &protocol.Session{
 		Id:            &id,
@@ -481,7 +481,7 @@ func (s *server) createSessionInternal(workspaceID string, clientType string) (*
 		"name":         sessionName,
 		"workspace_id": workspaceID,
 		"client_type":  clientType,
-		"status":       "active",
+		"status":       string(protocol.SessionStatusActive),
 		"created_at":   now.Format(time.RFC3339),
 	})
 

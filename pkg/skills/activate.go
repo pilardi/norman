@@ -22,14 +22,14 @@ type SkillFile struct {
 type SkillState string
 
 const (
-	SkillActive      SkillState = "active"
-	SkillDeactivated SkillState = "deactivated"
+	SkillActive SkillState = "active"
 )
 
 // Valid returns true if s is a known SkillState value.
+// Only "active" is valid — deactivated skills are removed from the registry, not marked.
 func (s SkillState) Valid() bool {
 	switch s {
-	case SkillActive, SkillDeactivated:
+	case SkillActive:
 		return true
 	default:
 		return false
