@@ -151,7 +151,7 @@ func (m *WorkspaceManager) CreateWorkspace(ctx context.Context, workspace string
 		return "", fmt.Errorf("wait ready workspace %s: %w", workspace, err)
 	}
 
-	logging.Info("[env] Created workspace '%s' → sandbox name='%s' (passed: %q)", workspace, sb.Name, sandboxName)
+	logging.Info("[env] Created workspace", "workspace", workspace, "sandbox_name", sb.Name, "passed_sandbox_name", sandboxName)
 
 	return sb.Name, nil
 }
@@ -190,7 +190,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		return nil, fmt.Errorf("workspace '%s' does not exist (sandbox '%s') - cannot recover", workspace, sandboxName)
 	}
 
-	logging.Debug("[env] Found existing sandbox '%s' for workspace '%s' (session %s)", sandboxName, workspace, sessionId[:8])
+	logging.Debug("[env] Found existing sandbox", "sandbox_name", sandboxName, "workspace", workspace, "session_id", sessionId[:8])
 	session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
 
 	// Attempt recovery with retries
@@ -200,7 +200,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		cancel()
 
 		if err == nil {
-			logging.Info("[env] Sandbox '%s' is ready (attempt %d)", sandboxName, attempt+1)
+			logging.Info("[env] Sandbox is ready", "sandbox_name", sandboxName, "attempt", attempt+1)
 			return session, nil
 		}
 
@@ -208,8 +208,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		if backoff > maxBackoff {
 			backoff = maxBackoff
 		}
-		logging.Error("[env] WaitReady failed for '%s' (attempt %d/%d), retrying in %v: %v",
-			sandboxName, attempt+1, maxRetries, backoff, err)
+		logging.Error("[env] WaitReady failed", "sandbox_name", sandboxName, "attempt", attempt+1, "max_retries", maxRetries, "backoff", backoff, "error", err)
 
 		time.Sleep(backoff)
 	}
@@ -222,7 +221,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 func (m *WorkspaceManager) CloseAll(ctx context.Context) {
 	for name, session := range m.sessions {
 		if err := session.delete(ctx); err != nil {
-			logging.Error("[env] Error deleting session '%s': %v", name, err)
+			logging.Error("[env] Error deleting session", "session_name", name, "error", err)
 		}
 	}
 	m.sessions = make(map[string]*Session)
@@ -235,7 +234,7 @@ func (m *WorkspaceManager) StopWorkspace(ctx context.Context, workspace string) 
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	logging.Info("[env] StopWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
+	logging.Info("[env] StopWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
 	return m.client.StopSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -245,7 +244,7 @@ func (m *WorkspaceManager) StartWorkspace(ctx context.Context, workspace string)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	logging.Info("[env] StartWorkspace: workspace=%s sandboxName=%s", workspace, sandboxName)
+	logging.Info("[env] StartWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
 	return m.client.StartSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -329,7 +328,7 @@ func (m *WorkspaceManager) StartIdleCleanupLoop(timeout time.Duration, stopCh ch
 						// Mark as idle first, then stopped when auto-stopping
 						session.MarkIdle()
 						session.MarkStopped()
-						logging.Error("[env] Auto-stopping idle workspace '%s' (threshold: %v)", name, timeout)
+						logging.Error("[env] Auto-stopping idle workspace", "workspace_name", name, "threshold", timeout)
 						delete(m.sessions, name)
 					}
 				}
@@ -427,7 +426,7 @@ func (m *WorkspaceManager) DeleteSessionsByWorkspace(workspaceName string) error
 
 	for _, id := range sessionIDs {
 		if err := m.DeleteSession(context.Background(), id); err != nil {
-			logging.Error("[env] Error deleting session %s: %v", id, err)
+			logging.Error("[env] Error deleting session", "session_id", id, "error", err)
 		}
 	}
 

@@ -297,6 +297,15 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 // processChatMessage processes a chat message using the LLM without creating a task.
 // It loads session history, builds messages, calls the LLM, and returns the response.
 func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
+	// Persist user message to session history
+	userTurn := map[string]interface{}{
+		"role":    "user",
+		"content": message,
+	}
+	if err := l.store.PersistSessionTurn(sessionID, userTurn); err != nil {
+		logging.Warn("failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
+	}
+
 	// Build conversation messages from session history + raw sources + skills
 	messages, _, _ := l.buildChatMessages(sessionID, message)
 
@@ -598,27 +607,61 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; discard incomplete ones and fall back to text parsing.
+		// Validate accumulated args; keep incomplete ones so the dispatcher can return an error tool result.
 		validCalls := []llm.ToolCall{}
 		for _, tc := range toolCalls {
 			var m map[string]interface{}
 			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn("discarding incomplete tool call", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
-				continue // invalid JSON — fall back to text parsing below
+				logging.Warn("incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
+				// Keep the tool call with raw arguments so the dispatcher can return an error tool result
+				validCalls = append(validCalls, tc)
+				continue
 			}
 			validCalls = append(validCalls, tc)
 		}
-		if len(validCalls) == 0 {
-			if len(toolCalls) > 0 {
-				// If we accumulated tool calls but all failed validation, fail the chat
-				return nil, fmt.Errorf("failed to parse %d tool call(s): arguments incomplete or invalid", len(toolCalls))
-			}
-			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
-		} else {
+		if len(validCalls) > 0 {
 			toolCalls = validCalls
+		} else if len(toolCalls) > 0 {
+			// If we accumulated tool calls but all failed validation, fall back to text parsing
+			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
+		}
+
+		// If no tool calls were accumulated or validated, and we have response text, try parsing from text
+		if len(toolCalls) == 0 && responseText != "" {
+			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
 		}
 
 		if len(toolCalls) > 0 {
+			// Add assistant response to messages for next turn with tool_calls
+			messages = append(messages, llm.Message{
+				Role:      "assistant",
+				Content:   responseText,
+				ToolCalls: toolCalls,
+			})
+
+			// Persist assistant message with tool_calls to session history
+			assistantTurn := map[string]interface{}{
+				"role":    "assistant",
+				"content": responseText,
+			}
+			if len(toolCalls) > 0 {
+				toolCallsJSON := make([]map[string]interface{}, len(toolCalls))
+				for j, tc := range toolCalls {
+					toolCallsJSON[j] = map[string]interface{}{
+						"id":   tc.ID,
+						"type": "function",
+						"function": map[string]interface{}{
+							"name":      tc.Name,
+							"arguments": string(tc.Arguments),
+						},
+					}
+				}
+				assistantTurn["tool_calls"] = toolCallsJSON
+			}
+			if err := l.store.PersistSessionTurn(sessionID, assistantTurn); err != nil {
+				logging.Warn("failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
+			}
+
 			// Execute tool calls in the workspace
 			// Track tools used, but only add to toolsUsed if not already present
 			for _, tc := range toolCalls {
@@ -690,13 +733,23 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					ID:      tc.ID,
 					Content: output,
 				})
-			}
 
-			// Add assistant response to messages for next turn
-			messages = append(messages, llm.Message{
-				Role:    "assistant",
-				Content: responseText,
-			})
+				// Persist tool turn to session history (include arguments so they're preserved)
+				turn := map[string]interface{}{
+					"role":      "tool",
+					"content":   output,
+					"arguments": string(tc.Arguments),
+				}
+				if tc.Name != "" {
+					turn["name"] = tc.Name
+				}
+				if tc.ID != "" {
+					turn["id"] = tc.ID
+				}
+				if err := l.store.PersistSessionTurn(sessionID, turn); err != nil {
+					logging.Warn("failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
+				}
+			}
 
 			// Keepalive heartbeat between turns — prevents idle-timeout deletion
 			l.Ws.UpdateActivity(ctx, workspaceID)
@@ -806,20 +859,67 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 		for _, t := range turns {
 			role, _ := t["role"].(string)
 			content, _ := t["content"].(string)
-			if role != "" && content != "" {
-				messages = append(messages, llm.Message{
-					Role:    role,
-					Content: content,
-				})
+			if role != "" {
+				msg := llm.Message{
+					Role: role,
+				}
+				if content != "" {
+					msg.Content = content
+				}
+
+				// Load tool_calls for assistant messages
+				if role == "assistant" {
+					if toolCallsRaw, ok := t["tool_calls"].([]interface{}); ok && len(toolCallsRaw) > 0 {
+						for _, tcRaw := range toolCallsRaw {
+							tcMap, ok := tcRaw.(map[string]interface{})
+							if !ok {
+								continue
+							}
+							id, _ := tcMap["id"].(string)
+							fnRaw, _ := tcMap["function"].(map[string]interface{})
+							name, _ := fnRaw["name"].(string)
+							argsRaw, _ := fnRaw["arguments"].(string)
+
+							msg.ToolCalls = append(msg.ToolCalls, llm.ToolCall{
+								ID:        id,
+								Name:      name,
+								Arguments: []byte(argsRaw),
+							})
+						}
+					}
+				}
+
+				// Load name and id for tool messages
+				if role == "tool" {
+					if name, ok := t["name"].(string); ok && name != "" {
+						msg.Name = name
+					}
+					if id, ok := t["id"].(string); ok && id != "" {
+						msg.ID = id
+					}
+				}
+
+				messages = append(messages, msg)
 			}
 		}
 	}
 
 	// 4. Current user message (the chat message)
-	messages = append(messages, llm.Message{
-		Role:    "user",
-		Content: message,
-	})
+	// Check if the last message in messages is already a user message with the same content
+	lastIsUserWithSameContent := false
+	if len(messages) > 0 {
+		lastMsg := messages[len(messages)-1]
+		if lastMsg.Role == "user" && lastMsg.Content == message {
+			lastIsUserWithSameContent = true
+		}
+	}
+
+	if !lastIsUserWithSameContent {
+		messages = append(messages, llm.Message{
+			Role:    "user",
+			Content: message,
+		})
+	}
 
 	return messages, budget.CountTokensFromTurns(nil), 0 // tokens estimated by caller if needed
 }

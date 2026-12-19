@@ -201,7 +201,8 @@ func (c *Client) Logf(format string, args ...any) {
 	if name == "" {
 		name = string(protocol.ProviderConfigTypeOpenai)
 	}
-	logging.Debug("[llm][%s] "+format, append([]any{name}, args...)...)
+	msg := fmt.Sprintf("[llm][%s] "+format, append([]any{name}, args...)...)
+	logging.Debug(msg)
 }
 
 // --- Helpers ---
@@ -262,7 +263,7 @@ func messagesToJSON(msgs []Message) []map[string]any {
 				contentParts[j] = cpMap
 			}
 			msgMap["content"] = contentParts
-		} else {
+		} else if m.Content != "" {
 			// Fallback to string content
 			msgMap["content"] = m.Content
 		}
@@ -272,6 +273,21 @@ func messagesToJSON(msgs []Message) []map[string]any {
 		}
 		if m.ID != "" {
 			msgMap["id"] = m.ID
+		}
+
+		if len(m.ToolCalls) > 0 {
+			toolCallsJSON := make([]map[string]interface{}, len(m.ToolCalls))
+			for j, tc := range m.ToolCalls {
+				toolCallsJSON[j] = map[string]interface{}{
+					"id":   tc.ID,
+					"type": "function",
+					"function": map[string]interface{}{
+						"name":      tc.Name,
+						"arguments": string(tc.Arguments),
+					},
+				}
+			}
+			msgMap["tool_calls"] = toolCallsJSON
 		}
 
 		result[i] = msgMap
@@ -377,16 +393,34 @@ func ParseToolCalls(msg Message) []ToolCall {
 	}
 
 	// Strategy 2: Legacy JSON-in-content (MVP heuristic).
+	// Only parse as legacy tool call if the content is a valid JSON object with a "name" field
+	// and looks like a tool call (has "arguments" or "question" or "command" etc.).
 	var raw map[string]interface{}
 	if err := json.Unmarshal([]byte(msg.Content), &raw); err == nil {
-		if name, ok := raw["name"].(string); ok {
-			tc := ToolCall{
-				ID:        fmt.Sprintf("call_%d", time.Now().UnixNano()),
-				Name:      name,
-				Arguments: []byte(fmt.Sprintf("%v", raw)),
+		if name, ok := raw["name"].(string); ok && name != "" {
+			// Check if this looks like a tool call by verifying it has arguments or question/command
+			hasArgs := false
+			if args, ok := raw["arguments"].(string); ok && args != "" {
+				hasArgs = true
+			} else if argsMap, ok := raw["arguments"].(map[string]interface{}); ok && len(argsMap) > 0 {
+				hasArgs = true
+			} else if _, ok := raw["question"].(string); ok {
+				hasArgs = true
+			} else if _, ok := raw["command"].(string); ok {
+				hasArgs = true
+			} else if _, ok := raw["code"].(string); ok {
+				hasArgs = true
 			}
-			tc.ArgumentsTyped = raw
-			calls = append(calls, tc)
+
+			if hasArgs {
+				tc := ToolCall{
+					ID:        fmt.Sprintf("call_%d", time.Now().UnixNano()),
+					Name:      name,
+					Arguments: []byte(fmt.Sprintf("%v", raw)),
+				}
+				tc.ArgumentsTyped = raw
+				calls = append(calls, tc)
+			}
 		}
 	}
 

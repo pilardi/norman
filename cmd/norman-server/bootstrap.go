@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -263,12 +264,12 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 				srv.workspaces[name] = ws
 			}
 		}
-		logging.Info("server: loaded %d persisted workspaces from disk", len(srv.workspaces))
+		logging.Info("server: loaded persisted workspaces from disk", slog.Int("count", len(srv.workspaces)))
 	}
 
 	// Load persisted scheduled tasks into the scheduler on startup.
 	if scheduled, err := store.LoadScheduledTasks(); err != nil {
-		logging.Error("scheduler: failed to load scheduled tasks from disk: %v", err)
+		logging.Error("scheduler: failed to load scheduled tasks from disk", slog.Any("error", err))
 	} else if scheduled != nil {
 		for _, entryMap := range scheduled {
 			entry, ok := entryMap.(map[string]interface{})

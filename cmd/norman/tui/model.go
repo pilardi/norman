@@ -119,10 +119,13 @@ func (m *Model) Init() tea.Cmd {
 		})
 	}
 
-	cmds = append(cmds, initializeClient(context.Background(), m), startWebSocket(m))
+	cmds = append(cmds, initializeClient(context.Background(), m))
 
 	// Focus the chat box and start cursor blink animation on startup
 	cmds = append(cmds, m.chatBox.FocusTextInput())
+
+	// WebSocket connection will be started after the session_created event is
+	// processed in Update(), which also loads session history first.
 
 	return tea.Batch(cmds...)
 }
@@ -135,7 +138,7 @@ func createSessionCmd(model *Model) tea.Cmd {
 			return WSMessageEvent{Event: "error", Message: err.Error()}
 		}
 		model.sessionID = sessID
-		return WSMessageEvent{Event: "session_created", Message: model.initialWorkspace}
+		return WSMessageEvent{Event: "session_created", SessionID: sessID, Message: model.initialWorkspace}
 	}
 }
 
@@ -233,7 +236,32 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
 			// Load session history before starting the WebSocket connection.
 			loadSessionHistory(m, msg.SessionID)
-			return m, startWebSocket(m)
+			return m, tea.Batch(startWebSocket(m), readWSMsg(m.wsMsg))
+		}
+
+		if msg.Event == "session_created" {
+			// Update session ID and status bar
+			if msg.SessionID != "" {
+				m.sessionID = msg.SessionID
+			}
+			// Load session history before starting the WebSocket connection.
+			if m.sessionID != "" {
+				loadSessionHistory(m, m.sessionID)
+			}
+			if msg.SessionID != "" {
+				m.statusBar.SetConnection(fmt.Sprintf("✓ Using session %s", truncate(msg.SessionID, 12)))
+			} else {
+				m.statusBar.SetConnection("✓ New session created")
+			}
+			// Start WebSocket connection for the newly created session and start reading from wsMsg channel.
+			return m, tea.Batch(startWebSocket(m), readWSMsg(m.wsMsg))
+		}
+
+		// Handle ask_user_timed_out event by closing the permission modal
+		if msg.Event == "ask_user_timed_out" && m.isSessionScoped(msg) {
+			m.permissionModal = nil
+			m.state = StateIdle
+			return m, nil
 		}
 
 		// Handle permission request events by showing the modal
@@ -568,6 +596,9 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 	}
 
 	switch msg.Event {
+	case "session_connected":
+		m.statusBar.SetConnection(fmt.Sprintf("✓ Session %s connected", client.ShortID(msg.SessionID)))
+		m.eventPanel.AppendEvent("connection", fmt.Sprintf("session %s connected", msg.SessionID))
 	case "item_started":
 		if m.isSessionScoped(msg) {
 			m.eventPanel.AppendEvent("tool_call", msg.Message)
@@ -586,6 +617,10 @@ func (m *Model) handleWSMessage(msg WSMessageEvent) {
 		m.sessionID = msg.SessionID
 		m.statusBar.SetConnection(fmt.Sprintf("● Switched to session %s", client.ShortID(msg.SessionID)))
 	case "session_created":
+		// Update session ID from the message if available
+		if msg.SessionID != "" {
+			m.sessionID = msg.SessionID
+		}
 		// Load session history for the newly created or existing session
 		if m.sessionID != "" {
 			// Load history before appending system message

@@ -54,13 +54,13 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		rawData := strings.TrimPrefix(line, "data: ")
 
 		// Debug: expose raw SSE data for troubleshooting.
-		logging.Debug("[llm][%s] SSE raw data: %s", s.providerName, rawData)
+		logging.Debug("[llm] SSE raw data", "provider", s.providerName, "raw_data", rawData)
 
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
 			// Do not silently skip — log the full raw data for debugging.
-			logging.Error("[llm][%s] SSE parse error: %v (raw: %q)", s.providerName, err, rawData)
+			logging.Error("[llm] SSE parse error", "provider", s.providerName, "error", err, "raw_data", rawData)
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
@@ -69,7 +69,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		for k := range delta {
 			keys = append(keys, k)
 		}
-		logging.Debug("[llm][%s] SSE delta keys: %v", s.providerName, keys)
+		logging.Debug("[llm] SSE delta keys", "provider", s.providerName, "keys", keys)
 
 		chunk := api.Chunk{}
 
@@ -98,9 +98,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				}
 			}
 			// Extract timings
-			logging.Debug("[llm][%s] Checking timings map: exists=%v", s.providerName, delta["timings"] != nil)
+			logging.Debug("[llm] Checking timings map", "provider", s.providerName, "exists", delta["timings"] != nil)
 			if timingsMap, ok := delta["timings"].(map[string]interface{}); ok {
-				logging.Debug("[llm][%s] Timings map extracted successfully, keys: %v", s.providerName, getMapKeys(timingsMap))
+				logging.Debug("[llm] Timings map extracted successfully", "provider", s.providerName, "keys", getMapKeys(timingsMap))
 				if s.usage == nil {
 					s.usage = &api.Usage{}
 				}
@@ -131,9 +131,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				if predictPerSecond, ok := extractFloat(timingsMap, "predicted_per_second"); ok {
 					s.usage.PredictPerSecond = predictPerSecond
 				}
-				logging.Debug("[llm][%s] Timings extracted: CacheN=%d PromptN=%d PredictN=%d PromptMS=%f PredictMS=%f", s.providerName, s.usage.CacheN, s.usage.PromptN, s.usage.PredictN, s.usage.PromptMS, s.usage.PredictMS)
+				logging.Debug("[llm] Timings extracted", "provider", s.providerName, "cache_n", s.usage.CacheN, "prompt_n", s.usage.PromptN, "predict_n", s.usage.PredictN, "prompt_ms", s.usage.PromptMS, "predict_ms", s.usage.PredictMS)
 			} else {
-				logging.Error("[llm][%s] Failed to extract timings map from delta", s.providerName)
+				logging.Error("[llm] Failed to extract timings map from delta", "provider", s.providerName)
 			}
 			chunk.FinishReason = "[done]"
 			if s.usage != nil {
@@ -163,6 +163,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 							id, _ := tcMap["id"].(string)
 							fnRaw, _ := tcMap["function"].(map[string]interface{})
 							name, _ := fnRaw["name"].(string)
+
 							// Arguments are normally a JSON string; handle map if provider returns parsed object.
 							argsRaw, ok := fnRaw["arguments"].(string)
 							if !ok {
@@ -171,11 +172,16 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 									argsRaw = string(b)
 								}
 							}
-							chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
-								ID:        id,
-								Name:      name,
-								Arguments: json.RawMessage(argsRaw),
-							})
+
+							// Only add tool call if it has arguments or (id and name)
+							// Continuation chunks may only have arguments (no id or name)
+							if argsRaw != "" || id != "" || name != "" {
+								chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
+									ID:        id,
+									Name:      name,
+									Arguments: json.RawMessage(argsRaw),
+								})
+							}
 						}
 					}
 				}
@@ -240,7 +246,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 			}
 		}
 
-		logging.Debug("[llm][%s] SSE parsed: delta=%q finish_reason=%q tool_calls=%d reasoning_content=%q", s.providerName, chunk.Delta, chunk.FinishReason, len(chunk.ToolCalls), chunk.ReasoningContent)
+		logging.Debug("[llm] SSE parsed", "provider", s.providerName, "delta", chunk.Delta, "finish_reason", chunk.FinishReason, "tool_calls_count", len(chunk.ToolCalls), "reasoning_content", chunk.ReasoningContent)
 
 		return chunk, nil
 	}

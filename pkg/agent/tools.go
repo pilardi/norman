@@ -95,82 +95,82 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 func (l *Loop) handleBash(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse bash args: %w", err).Error()), 0, fmt.Errorf("parse bash args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse bash args: %w", err).Error()), 1, fmt.Errorf("parse bash args: %w", err)
 	}
 
 	cmd, ok := args["command"].(string)
 	if !ok || cmd == "" {
-		return formatToolResult("error", "", "bash requires a 'command' field (string)"), 0, fmt.Errorf("bash requires a 'command' field (string)")
+		return formatToolResult("error", "", "bash requires a 'command' field (string)"), 1, fmt.Errorf("bash requires a 'command' field (string)")
 	}
 
 	// SECURITY GUARDRAIL: Check for destructive commands
 	if l.guardrails.IsDestructiveCommand(cmd) {
 		approved, err := l.askPermissionForAction(sessionId, fmt.Sprintf("Destructive shell command: %s", cmd))
 		if err != nil {
-			return formatToolResult("error", "", fmt.Errorf("bash permission denied: %w", err).Error()), 0, fmt.Errorf("bash permission denied: %w", err)
+			return formatToolResult("error", "", fmt.Errorf("bash permission denied: %w", err).Error()), 1, fmt.Errorf("bash permission denied: %w", err)
 		}
 		if !approved {
-			return formatToolResult("error", "", "Action denied by user"), 0, fmt.Errorf("bash: action denied by user")
+			return formatToolResult("error", "", "Action denied by user"), 1, fmt.Errorf("action denied by user")
 		}
 	}
 
 	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
-	return formatToolOutput(output, exitCode, err), exitCode, err
+	return formatToolOutput(output, exitCode, err), exitCode, nil
 }
 
 // handleReadFile reads a file inside the workspace and returns its content.
 func (l *Loop) handleReadFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse read_file args: %w", err).Error()), 0, fmt.Errorf("parse read_file args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse read_file args: %w", err).Error()), 1, fmt.Errorf("parse read_file args: %w", err)
 	}
 
 	path, ok := args["path"].(string)
 	if !ok || path == "" {
-		return formatToolResult("error", "", "read_file requires a 'path' field (string)"), 0, fmt.Errorf("read_file requires a 'path' field (string)")
+		return formatToolResult("error", "", "read_file requires a 'path' field (string)"), 1, fmt.Errorf("read_file requires a 'path' field (string)")
 	}
 
 	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
-	return formatToolOutput(output, exitCode, err), exitCode, err
+	return formatToolOutput(output, exitCode, err), exitCode, nil
 }
 
 // handleWriteFile writes content to a file inside the workspace.
 func (l *Loop) handleWriteFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse write_file args: %w", err).Error()), 0, fmt.Errorf("parse write_file args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse write_file args: %w", err).Error()), 1, fmt.Errorf("parse write_file args: %w", err)
 	}
 
 	path, ok := args["path"].(string)
 	if !ok || path == "" {
-		return formatToolResult("error", "", "write_file requires a 'path' field (string)"), 0, fmt.Errorf("write_file requires a 'path' field (string)")
+		return formatToolResult("error", "", "write_file requires a 'path' field (string)"), 1, fmt.Errorf("write_file requires a 'path' field (string)")
 	}
 
 	content, ok := args["content"].(string)
 	if !ok {
-		return formatToolResult("error", "", "write_file requires a 'content' field (string)"), 0, fmt.Errorf("write_file requires a 'content' field (string)")
+		return formatToolResult("error", "", "write_file requires a 'content' field (string)"), 1, fmt.Errorf("write_file requires a 'content' field (string)")
 	}
 
 	// SECURITY GUARDRAIL: Check for critical file paths
 	if l.guardrails.IsCriticalFile(path) {
 		approved, err := l.askPermissionForAction(sessionId, fmt.Sprintf("Write to critical file: %s", path))
 		if err != nil {
-			return formatToolResult("error", "", fmt.Errorf("write_file permission denied: %w", err).Error()), 1, fmt.Errorf("write_file permission denied: %w", err)
+			return formatToolResult("error", "", fmt.Errorf("write_file permission denied: %w", err).Error()), 1, nil
 		}
 		if !approved {
-			return formatToolResult("error", "", "Action denied by user"), 1, fmt.Errorf("write_file: action denied by user")
+			return formatToolResult("error", "", "Action denied by user"), 1, nil
 		}
 	}
 
 	// Get the session from the WorkspaceManager
 	session, err := l.Ws.GetSession(ctx, sessionId)
 	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("get session for write_file: %w", err).Error()), 1, fmt.Errorf("get session for write_file: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("get session for write_file: %w", err).Error()), 1, nil
 	}
 	// Use the session's WriteFile method which properly handles file writing
 	err = session.WriteFile(ctx, path, content)
 	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("write_file: %w", err).Error()), 1, fmt.Errorf("write_file: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("write_file: %w", err).Error()), 1, nil
 	}
 	return formatToolResult("success", "File written successfully.", ""), 0, nil
 }
@@ -180,22 +180,22 @@ func (l *Loop) handleWriteFile(ctx context.Context, sessionId string, argsRaw st
 func (l *Loop) handleAskUser(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse ask_user args: %w", err).Error()), 0, fmt.Errorf("parse ask_user args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse ask_user args: %w", err).Error()), 1, fmt.Errorf("parse ask_user args: %w", err)
 	}
 
 	question, ok := args["question"].(string)
 	if !ok || question == "" {
-		return formatToolResult("error", "", "ask_user requires a 'question' field (string)"), 0, fmt.Errorf("ask_user requires a 'question' field (string)")
+		return formatToolResult("error", "", "ask_user requires a 'question' field (string)"), 1, fmt.Errorf("ask_user requires a 'question' field (string)")
 	}
 
 	if l.notifier == nil {
-		return formatToolResult("error", "", "ask_user: notifier not configured"), 0, fmt.Errorf("ask_user: notifier not configured")
+		return formatToolResult("error", "", "ask_user: notifier not configured"), 1, fmt.Errorf("ask_user: notifier not configured")
 	}
 
 	// Use the blocking variant that waits for a user response via WebSocket.
 	resp, err := l.notifier.AskUserBlockingForSession(sessionId, question)
 	if err != nil {
-		return formatToolResult("error", "", err.Error()), 0, err
+		return formatToolResult("error", "", err.Error()), 1, err
 	}
 	return formatToolResult("success", resp, ""), 0, nil
 }
@@ -204,25 +204,25 @@ func (l *Loop) handleAskUser(sessionId string, argsRaw string) (string, int, err
 func (l *Loop) handleNotify(argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse notify args: %w", err).Error()), 0, fmt.Errorf("parse notify args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse notify args: %w", err).Error()), 1, fmt.Errorf("parse notify args: %w", err)
 	}
 
 	title, ok := args["title"].(string)
 	if !ok || title == "" {
-		return formatToolResult("error", "", "notify requires a 'title' field (string)"), 0, fmt.Errorf("notify requires a 'title' field (string)")
+		return formatToolResult("error", "", "notify requires a 'title' field (string)"), 1, fmt.Errorf("notify requires a 'title' field (string)")
 	}
 
 	body, ok := args["body"].(string)
 	if !ok {
-		return formatToolResult("error", "", "notify requires a 'body' field (string)"), 0, fmt.Errorf("notify requires a 'body' field (string)")
+		return formatToolResult("error", "", "notify requires a 'body' field (string)"), 1, fmt.Errorf("notify requires a 'body' field (string)")
 	}
 
 	if l.notifier == nil {
-		return formatToolResult("error", "", "notify: notifier not configured"), 0, fmt.Errorf("notify: notifier not configured")
+		return formatToolResult("error", "", "notify: notifier not configured"), 1, fmt.Errorf("notify: notifier not configured")
 	}
 
 	if err := l.notifier.Push(title, body); err != nil {
-		return formatToolResult("error", "", err.Error()), 0, err
+		return formatToolResult("error", "", err.Error()), 1, err
 	}
 
 	return formatToolResult("success", fmt.Sprintf("Notification sent: %s", title), ""), 0, nil
@@ -232,16 +232,16 @@ func (l *Loop) handleNotify(argsRaw string) (string, int, error) {
 func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse ask_continue_or_abort args: %w", err).Error()), 0, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse ask_continue_or_abort args: %w", err).Error()), 1, fmt.Errorf("parse ask_continue_or_abort args: %w", err)
 	}
 
 	message, ok := args["message"].(string)
 	if !ok || message == "" {
-		return formatToolResult("error", "", "ask_continue_or_abort requires a 'message' field (string)"), 0, fmt.Errorf("ask_continue_or_abort requires a 'message' field (string)")
+		return formatToolResult("error", "", "ask_continue_or_abort requires a 'message' field (string)"), 1, fmt.Errorf("ask_continue_or_abort requires a 'message' field (string)")
 	}
 
 	if l.notifier == nil {
-		return formatToolResult("error", "", "ask_continue_or_abort: notifier not configured"), 0, fmt.Errorf("ask_continue_or_abort: notifier not configured")
+		return formatToolResult("error", "", "ask_continue_or_abort: notifier not configured"), 1, fmt.Errorf("ask_continue_or_abort: notifier not configured")
 	}
 
 	// Ask for continue or abort
@@ -249,7 +249,7 @@ func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (strin
 	answers := []string{"continue", "abort"}
 	resp, err := l.notifier.AskUserBlockingForSessionWithOptions(sessionId, askMsg, answers)
 	if err != nil {
-		return formatToolResult("error", "", err.Error()), 0, err
+		return formatToolResult("error", "", err.Error()), 1, err
 	}
 
 	// Normalize the response
@@ -268,7 +268,7 @@ func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (strin
 			return formatToolResult("success", "abort", ""), 0, nil
 		}
 		// Otherwise, return the response as-is with a status indicating it's not a clear decision
-		return formatToolResult("needs_clarification", fmt.Sprintf("unclear response '%s' — expected continue or abort", resp), ""), 0, nil
+		return formatToolResult("needs_clarification", fmt.Sprintf("unclear response '%s' — expected continue or abort", resp), ""), 1, fmt.Errorf("unclear response '%s' — expected continue or abort", resp)
 	}
 }
 
@@ -276,18 +276,18 @@ func (l *Loop) handleAskContinueOrAbort(sessionId string, argsRaw string) (strin
 func (l *Loop) handleFileDiff(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse file_diff args: %w", err).Error()), 0, fmt.Errorf("parse file_diff args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse file_diff args: %w", err).Error()), 1, fmt.Errorf("parse file_diff args: %w", err)
 	}
 
 	path, ok := args["path"].(string)
 	if !ok || path == "" {
-		return formatToolResult("error", "", "file_diff requires a 'path' field (string)"), 0, fmt.Errorf("file_diff requires a 'path' field (string)")
+		return formatToolResult("error", "", "file_diff requires a 'path' field (string)"), 1, fmt.Errorf("file_diff requires a 'path' field (string)")
 	}
 
 	// Read the file via cat command in the workspace.
 	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, "cat "+shellEscape(path))
 	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("file_diff read error: %w", err).Error()), exitCode, fmt.Errorf("file_diff read error: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("file_diff read error: %w", err).Error()), exitCode, err
 	}
 
 	return formatToolResult("success", fmt.Sprintf("# File: %s\n%s", path, output), ""), 0, nil
@@ -297,12 +297,12 @@ func (l *Loop) handleFileDiff(ctx context.Context, sessionId string, argsRaw str
 func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse list_dir args: %w", err).Error()), 0, fmt.Errorf("parse list_dir args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse list_dir args: %w", err).Error()), 1, fmt.Errorf("parse list_dir args: %w", err)
 	}
 
 	path, ok := args["path"].(string)
 	if !ok || path == "" {
-		return formatToolResult("error", "", "list_dir requires a 'path' field (string)"), 0, fmt.Errorf("list_dir requires a 'path' field (string)")
+		return formatToolResult("error", "", "list_dir requires a 'path' field (string)"), 1, fmt.Errorf("list_dir requires a 'path' field (string)")
 	}
 
 	cmd := "ls -la " + shellEscape(path)
@@ -314,12 +314,12 @@ func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, err
 func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse find_files args: %w", err).Error()), 0, fmt.Errorf("parse find_files args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse find_files args: %w", err).Error()), 1, fmt.Errorf("parse find_files args: %w", err)
 	}
 
 	pattern, ok := args["pattern"].(string)
 	if !ok || pattern == "" {
-		return formatToolResult("error", "", "find_files requires a 'pattern' field (string)"), 0, fmt.Errorf("find_files requires a 'pattern' field (string)")
+		return formatToolResult("error", "", "find_files requires a 'pattern' field (string)"), 1, fmt.Errorf("find_files requires a 'pattern' field (string)")
 	}
 
 	cmd := "find . -name " + shellEscape(pattern)
@@ -340,11 +340,11 @@ func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, e
 func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse mcp_list_tools args: %w", err).Error()), 0, fmt.Errorf("parse mcp_list_tools args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse mcp_list_tools args: %w", err).Error()), 1, fmt.Errorf("parse mcp_list_tools args: %w", err)
 	}
 
 	if l.mcpClient == nil {
-		return formatToolResult("error", "", "mcp_list_tools: MCP client not configured"), 0, fmt.Errorf("mcp_list_tools: MCP client not configured")
+		return formatToolResult("error", "", "mcp_list_tools: MCP client not configured"), 1, fmt.Errorf("mcp_list_tools: MCP client not configured")
 	}
 
 	// Optional endpoint override (for multi-endpoint scenarios).
@@ -353,7 +353,7 @@ func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int
 
 	tools, err := l.mcpClient.ListTools(context.Background())
 	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: %w", err).Error()), 0, fmt.Errorf("mcp_list_tools: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: %w", err).Error()), 1, err
 	}
 
 	// Format as JSON for structured return.
@@ -365,16 +365,16 @@ func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int
 func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse mcp_call args: %w", err).Error()), 0, fmt.Errorf("parse mcp_call args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse mcp_call args: %w", err).Error()), 1, fmt.Errorf("parse mcp_call args: %w", err)
 	}
 
 	name, ok := args["name"].(string)
 	if !ok || name == "" {
-		return formatToolResult("error", "", "mcp_call requires a 'name' field (string)"), 0, fmt.Errorf("mcp_call requires a 'name' field (string)")
+		return formatToolResult("error", "", "mcp_call requires a 'name' field (string)"), 1, fmt.Errorf("mcp_call requires a 'name' field (string)")
 	}
 
 	if l.mcpClient == nil {
-		return formatToolResult("error", "", "mcp_call: MCP client not configured"), 0, fmt.Errorf("mcp_call: MCP client not configured")
+		return formatToolResult("error", "", "mcp_call: MCP client not configured"), 1, fmt.Errorf("mcp_call: MCP client not configured")
 	}
 
 	// Extract arguments (optional — some tools take no args).
@@ -388,7 +388,7 @@ func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, err
 
 	result, err := l.mcpClient.CallTool(context.Background(), name, toolArgs)
 	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("mcp_call %q: %w", name, err).Error()), 0, fmt.Errorf("mcp_call %q: %w", name, err)
+		return formatToolResult("error", "", fmt.Errorf("mcp_call %q: %w", name, err).Error()), 1, err
 	}
 
 	// Format result as JSON.

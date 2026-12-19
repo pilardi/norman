@@ -308,6 +308,7 @@ func (e SessionStatusStatus) Valid() bool {
 const (
 	Assistant SessionTurnRole = "assistant"
 	System    SessionTurnRole = "system"
+	Tool      SessionTurnRole = "tool"
 	User      SessionTurnRole = "user"
 )
 
@@ -317,6 +318,8 @@ func (e SessionTurnRole) Valid() bool {
 	case Assistant:
 		return true
 	case System:
+		return true
+	case Tool:
 		return true
 	case User:
 		return true
@@ -519,6 +522,7 @@ const (
 	ItemStarted          WebSocketEventEvent = "item_started"
 	Notification         WebSocketEventEvent = "notification"
 	SessionCompressed    WebSocketEventEvent = "session_compressed"
+	SessionConnected     WebSocketEventEvent = "session_connected"
 	SessionEvent         WebSocketEventEvent = "session_event"
 	TaskComplete         WebSocketEventEvent = "task_complete"
 	TaskFailed           WebSocketEventEvent = "task_failed"
@@ -543,6 +547,8 @@ func (e WebSocketEventEvent) Valid() bool {
 	case Notification:
 		return true
 	case SessionCompressed:
+		return true
+	case SessionConnected:
 		return true
 	case SessionEvent:
 		return true
@@ -1124,7 +1130,10 @@ type SessionStatusStatus string
 
 // SessionTurn defines model for SessionTurn.
 type SessionTurn struct {
+	Arguments  *string          `json:"arguments,omitempty"`
 	Content    *string          `json:"content,omitempty"`
+	Id         *string          `json:"id,omitempty"`
+	Name       *string          `json:"name,omitempty"`
 	Role       *SessionTurnRole `json:"role,omitempty"`
 	Timestamp  *time.Time       `json:"timestamp,omitempty"`
 	TokenUsage *struct {
@@ -1133,6 +1142,14 @@ type SessionTurn struct {
 		PromptTokens     *int `json:"prompt_tokens,omitempty"`
 		TotalTokens      *int `json:"total_tokens,omitempty"`
 	} `json:"token_usage,omitempty"`
+	ToolCalls *[]struct {
+		Function *struct {
+			Arguments *string `json:"arguments,omitempty"`
+			Name      *string `json:"name,omitempty"`
+		} `json:"function,omitempty"`
+		Id   *string `json:"id,omitempty"`
+		Type *string `json:"type,omitempty"`
+	} `json:"tool_calls,omitempty"`
 }
 
 // SessionTurnRole defines model for SessionTurn.Role.

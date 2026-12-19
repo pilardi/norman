@@ -311,9 +311,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	// 1. Run activation callback (e.g., skill activation via agent loop)
 	if entry.ActivationCallback != nil {
 		if actErr := entry.ActivationCallback(); actErr != nil {
-			logging.Error("[scheduler] activation callback for task %s: %v", entry.ID, actErr)
+			logging.Error("[scheduler] activation callback failed", "task_id", entry.ID, "error", actErr)
 		} else {
-			logging.Info("[scheduler] activation callback completed for task %s (skill: %s)", entry.ID, entry.Skill)
+			logging.Info("[scheduler] activation callback completed", "task_id", entry.ID, "skill", entry.Skill)
 		}
 	}
 
@@ -321,9 +321,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	if entry.ActivationCommand != "" {
 		actOutput, actErr := runCommand([]string{"bash", "-c", entry.ActivationCommand})
 		if actErr != nil {
-			logging.Error("[scheduler] activation command for task %s: %v (output: %s)", entry.ID, actErr, actOutput)
+			logging.Error("[scheduler] activation command failed", "task_id", entry.ID, "error", actErr, "output", actOutput)
 		} else {
-			logging.Info("[scheduler] activation command completed for task %s", entry.ID)
+			logging.Info("[scheduler] activation command completed", "task_id", entry.ID)
 		}
 	}
 

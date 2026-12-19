@@ -261,6 +261,13 @@ func (s *server) ConnectWebSocket(c echo.Context, params protocol.ConnectWebSock
 
 	sessionID := params.SessionId
 
+	// Emit session_connected event to the client
+	s.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
+		Event:     protocol.SessionConnected,
+		SessionId: &sessionID,
+		Message:   strPtr(fmt.Sprintf("session %s connected", sessionID)),
+	})
+
 	for {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {

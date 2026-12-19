@@ -293,6 +293,21 @@ func showHistory(sessionID string, args []string) {
 			out = fmt.Sprintf("%s: %s", role, content)
 		}
 
+		// Append tool details (name, arguments, tool_calls) so tool turns report the tool and its arguments
+		if name := strVal(t.Name); name != "" {
+			out = fmt.Sprintf("%s (%s)", out, name)
+		}
+		if args := strVal(t.Arguments); args != "" {
+			out = fmt.Sprintf("%s args: %s", out, args)
+		}
+		if t.ToolCalls != nil {
+			for _, tc := range *t.ToolCalls {
+				if tc.Function != nil {
+					out = fmt.Sprintf("%s tool call: %s(%s)", out, strVal(tc.Function.Name), strVal(tc.Function.Arguments))
+				}
+			}
+		}
+
 		// Append token usage if present
 		if t.TokenUsage != nil {
 			promptTokens := 0

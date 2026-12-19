@@ -24,11 +24,12 @@ type CacheControl struct {
 
 // Message represents a single chat message in the conversation.
 type Message struct {
-	Role         string        `json:"role"`           // "system", "user", "assistant", "tool"
-	Content      string        `json:"content"`        // The message content (string format for llamacpp, legacy)
-	ContentParts []ContentPart `json:"-"`              // Array format for OpenAI advanced features like cache_control
-	Name         string        `json:"name,omitempty"` // For tool messages: the tool name
-	ID           string        `json:"id,omitempty"`   // Tool call ID (for response)
+	Role         string        `json:"role"`                 // "system", "user", "assistant", "tool"
+	Content      string        `json:"content,omitempty"`    // The message content (string format for llamacpp, legacy)
+	ContentParts []ContentPart `json:"-"`                    // Array format for OpenAI advanced features like cache_control
+	Name         string        `json:"name,omitempty"`       // For tool messages: the tool name
+	ID           string        `json:"id,omitempty"`         // Tool call ID (for response)
+	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"` // Tool calls for assistant messages
 }
 
 // Schema represents a JSON Schema node for tool parameters.

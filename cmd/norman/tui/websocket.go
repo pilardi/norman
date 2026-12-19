@@ -27,34 +27,25 @@ type WSMessageEvent struct {
 // back via the model's wsMsg channel. It runs as a long-lived goroutine.
 func startWebSocket(model *Model) tea.Cmd {
 	return func() tea.Msg {
-		c, err := client.GetProtocolClient()
-		if err != nil {
-			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("failed to create client: %v", err)}
+		// Build the WebSocket URL directly
+		baseURL := client.ServerURL()
+
+		// Convert http/https to ws/wss
+		wsURL := baseURL
+		if strings.HasPrefix(wsURL, "http://") {
+			wsURL = "ws://" + wsURL[len("http://"):]
+		} else if strings.HasPrefix(wsURL, "https://") {
+			wsURL = "wss://" + wsURL[len("https://"):]
 		}
 
-		params := &protocol.ConnectWebSocketParams{
-			SessionId: model.sessionID,
+		// Ensure the path is /ws and include the session_id query parameter
+		if !strings.HasSuffix(wsURL, "/ws") {
+			wsURL = wsURL + "/ws"
 		}
+		wsURL = wsURL + "?session_id=" + model.sessionID
 
-		resp, err := c.ConnectWebSocket(context.Background(), params)
-		if err != nil {
-			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("WebSocket connection failed: %v", err)}
-		}
-
-		// Upgrade the HTTP response to a WebSocket connection.
-		dialURL := resp.Request.URL.String()
-		if strings.HasPrefix(dialURL, "http://") {
-			dialURL = "ws://" + dialURL[len("http://"):]
-		} else if strings.HasPrefix(dialURL, "https://") {
-			dialURL = "wss://" + dialURL[len("https://"):]
-		}
-
-		// Strip WebSocket upgrade headers from the response before passing to Dialer.
-		for _, key := range []string{"Sec-Websocket-Version", "Sec-Websocket-Accept", "Sec-Websocket-Extensions", "Sec-Websocket-Protocol"} {
-			resp.Header.Del(key)
-		}
-
-		conn, _, err := websocket.DefaultDialer.Dial(dialURL, resp.Header)
+		// Connect to the WebSocket directly
+		conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 		if err != nil {
 			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("WebSocket dial failed: %v", err)}
 		}
