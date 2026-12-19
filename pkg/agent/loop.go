@@ -297,6 +297,15 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 // processChatMessage processes a chat message using the LLM without creating a task.
 // It loads session history, builds messages, calls the LLM, and returns the response.
 func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
+	// Persist user message to session history
+	userTurn := map[string]interface{}{
+		"role":    "user",
+		"content": message,
+	}
+	if err := l.store.PersistSessionTurn(sessionID, userTurn); err != nil {
+		logging.Warn("failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
+	}
+
 	// Build conversation messages from session history + raw sources + skills
 	messages, _, _ := l.buildChatMessages(sessionID, message)
 
@@ -895,10 +904,21 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 	}
 
 	// 4. Current user message (the chat message)
-	messages = append(messages, llm.Message{
-		Role:    "user",
-		Content: message,
-	})
+	// Check if the last message in messages is already a user message with the same content
+	lastIsUserWithSameContent := false
+	if len(messages) > 0 {
+		lastMsg := messages[len(messages)-1]
+		if lastMsg.Role == "user" && lastMsg.Content == message {
+			lastIsUserWithSameContent = true
+		}
+	}
+
+	if !lastIsUserWithSameContent {
+		messages = append(messages, llm.Message{
+			Role:    "user",
+			Content: message,
+		})
+	}
 
 	return messages, budget.CountTokensFromTurns(nil), 0 // tokens estimated by caller if needed
 }

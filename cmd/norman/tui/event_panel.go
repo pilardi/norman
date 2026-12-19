@@ -42,7 +42,23 @@ func NewEventPanel() EventPanel {
 func (p *EventPanel) AppendEvent(eventType, message string) {
 	ts := time.Now().Format("15:04:05")
 
-	// Determine if this is a new event type
+	// Only buffer LLM tokens and reasoning content (thinking and progress events)
+	// All other events should always start a new line
+	isBufferableEvent := (eventType == "thinking" || eventType == "progress")
+
+	if !isBufferableEvent {
+		// Not a bufferable event: always start a new line
+		eventTypeLine := fmt.Sprintf("[%s] %s:", ts, eventType)
+		p.events = append(p.events, eventTypeLine)
+		if message != "" {
+			line := fmt.Sprintf("[%s] %s", ts, message)
+			p.events = append(p.events, line)
+		}
+		p.updateViewport()
+		return
+	}
+
+	// For bufferable events (thinking, progress): determine if this is a new event type
 	isNewEventType := (eventType != p.lastEventType)
 	p.lastEventType = eventType
 
@@ -91,9 +107,10 @@ func (p *EventPanel) AppendEvent(eventType, message string) {
 					currentText := lastLine[prefixLen:]
 
 					newText := currentText + message
-					if len(newText) > maxLineLen {
+					if len(newText) > (maxLineLen - prefixLen) {
 						// Use word-wrapping logic to split at word boundaries
-						maxTextLen := maxLineLen
+						// maxTextLen is the text width available after the prefix
+						maxTextLen := maxLineLen - prefixLen
 						if maxTextLen <= 0 {
 							maxTextLen = 20
 						}
