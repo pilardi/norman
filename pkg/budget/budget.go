@@ -72,7 +72,8 @@ func (s *SessionState) AddTurn(turn Turn) {
 }
 
 // CurrentState returns the current budget state as a single enum value.
-// The state is monotonically increasing: none → warn → critical (never decreases).
+// The state reflects current budget usage; compression recomputes TokenCount
+// from the new turns list, which may lower the state if compression saved tokens.
 func (s *SessionState) CurrentState() BudgetState {
 	usedFraction := float64(s.TokenCount) / float64(s.Budget.MaxTokens)
 
