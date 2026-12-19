@@ -1823,6 +1823,36 @@ components:
             cached_tokens:
               type: integer
           nullable: true
+        name:
+          type: string
+          nullable: true
+        id:
+          type: string
+          nullable: true
+        arguments:
+          type: string
+          nullable: true
+        tool_calls:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                nullable: true
+              type:
+                type: string
+                nullable: true
+              function:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    nullable: true
+                  arguments:
+                    type: string
+                    nullable: true
 
     HealthStatus:
       type: object
