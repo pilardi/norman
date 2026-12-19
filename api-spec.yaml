@@ -1666,7 +1666,7 @@ components:
           description: "Optional command to run before task execution (e.g., skill activation script)"
         status:
           type: string
-          enum: [active, paused, failed]
+          enum: [active, paused, failed, completed]
 
     DeferTaskRequest:
       type: object

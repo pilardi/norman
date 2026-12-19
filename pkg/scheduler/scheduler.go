@@ -54,8 +54,9 @@ func (e *TaskEntry) MarkRunning() bool {
 }
 
 // MarkCompleted transitions the task state to completed. Returns true if transition succeeded.
+// Only valid from TaskRunning — a task that never executed cannot be completed.
 func (e *TaskEntry) MarkCompleted() bool {
-	if e.State == TaskRunning || e.State == TaskScheduled {
+	if e.State == TaskRunning {
 		e.State = TaskCompleted
 		return true
 	}
@@ -63,9 +64,20 @@ func (e *TaskEntry) MarkCompleted() bool {
 }
 
 // MarkFailed transitions the task state to failed. Returns true if transition succeeded.
+// Only valid from TaskRunning — a task that never executed cannot be failed.
 func (e *TaskEntry) MarkFailed() bool {
-	if e.State == TaskRunning || e.State == TaskScheduled {
+	if e.State == TaskRunning {
 		e.State = TaskFailed
+		return true
+	}
+	return false
+}
+
+// ResetToScheduled transitions a running task back to scheduled (for cron cycling).
+// Only valid from TaskRunning.
+func (e *TaskEntry) ResetToScheduled() bool {
+	if e.State == TaskRunning {
+		e.State = TaskScheduled
 		return true
 	}
 	return false
@@ -193,16 +205,16 @@ func (s *Scheduler) Add(entry TaskEntry) error {
 }
 
 // Remove unregisters a task and cancels its schedule.
+// No state marking — the task is removed from the registry, so state is irrelevant.
 func (s *Scheduler) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entry, ok := s.tasks[id]
+	_, ok := s.tasks[id]
 	if !ok {
 		return fmt.Errorf("task %q not found", id)
 	}
 
-	entry.State = TaskCompleted
 	delete(s.tasks, id)
 	return nil
 }
@@ -281,8 +293,10 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 
 			// Execute tasks outside the lock
 			for _, entry := range entriesToExecute {
-				// Mark as running before execution
-				entry.MarkRunning()
+				// Mark as running before execution; skip if the transition guard fails
+				if !entry.MarkRunning() {
+					continue
+				}
 
 				result := s.executeTask(entry)
 				s.results <- result
@@ -294,6 +308,8 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 				} else if isDeferredMap[entry.ID] {
 					entry.MarkCompleted()
 				} else {
+					// Cron task: reset back to scheduled after successful execution so it cycles for the next run
+					entry.ResetToScheduled()
 					entry.NextRun = nextRunMap[entry.ID].Add(1 * time.Minute) // approximate; cron handles precise scheduling
 				}
 				s.mu.Unlock()
