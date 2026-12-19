@@ -964,17 +964,12 @@ func (s *Store) PersistSessionTurn(sessionID string, turn map[string]interface{}
 	path := filepath.Join(dir, sessionID+".jsonl")
 
 	// Append JSON line (newline-delimited JSON for incremental writes)
-	entry := map[string]interface{}{
-		"role":      turn["role"],
-		"content":   turn["content"],
-		"timestamp": time.Now().Format(time.RFC3339),
+	// Persist the entire turn map so all fields (name, arguments, tool_calls, etc.) are preserved.
+	entry := make(map[string]interface{})
+	for k, v := range turn {
+		entry[k] = v
 	}
-	if id, ok := turn["id"].(string); ok {
-		entry["id"] = id
-	}
-	if tokenUsage, ok := turn["token_usage"].(map[string]interface{}); ok {
-		entry["token_usage"] = tokenUsage
-	}
+	entry["timestamp"] = time.Now().Format(time.RFC3339)
 
 	line, err := json.Marshal(entry)
 	if err != nil {

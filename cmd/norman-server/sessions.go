@@ -322,13 +322,8 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 
 	logging.Info("server: sendMessage response for session %s - response_len=%d, token_usage=%+v", id, len(resp.Response), resp.TokenUsage)
 
-	// Persist conversation turns to disk (user + assistant).
-	if err := s.store.PersistSessionTurn(id, map[string]interface{}{
-		"role":    "user",
-		"content": req.Message,
-	}); err != nil {
-		logging.Warn("warn: failed to persist user turn for session %s: %v", id, err)
-	}
+	// Persist the final assistant turn to disk (the loop already persists the user turn
+	// chronologically at the start of processChatMessage, so no duplicate user persistence here).
 	if resp.Response != "" {
 		turn := map[string]interface{}{
 			"role":    "assistant",

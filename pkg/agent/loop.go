@@ -734,10 +734,11 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					Content: output,
 				})
 
-				// Persist tool turn to session history
+				// Persist tool turn to session history (include arguments so they're preserved)
 				turn := map[string]interface{}{
-					"role":    "tool",
-					"content": output,
+					"role":      "tool",
+					"content":   output,
+					"arguments": string(tc.Arguments),
 				}
 				if tc.Name != "" {
 					turn["name"] = tc.Name
