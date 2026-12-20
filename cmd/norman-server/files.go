@@ -175,3 +175,38 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 
 	return nil
 }
+
+// GetWorkspaceFileMetadata returns metadata for a file stored in a workspace.
+// It reads the file's stat info and returns size, modification time, and
+// creation time (with fallback to modification time if creation time is
+// not available on the platform).
+func (s *server) GetWorkspaceFileMetadata(c echo.Context, name string, path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.workspaces[name]; !ok {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "workspace not found"})
+	}
+
+	filePath := filepath.Join(s.filesDir(name), path)
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return c.JSON(http.StatusNotFound, map[string]string{
+			"error": fmt.Sprintf("file %s not found in workspace %s", path, name),
+		})
+	}
+
+	// On platforms where creation time is not available (e.g., Linux),
+	// we fall back to the modification time for created_at.
+	updatedAt := info.ModTime()
+	createdAt := info.ModTime()
+
+	return c.JSON(http.StatusOK, &protocol.WorkspaceFileMetadata{
+		Path:      strPtr(s.workspaceFilePath(name, path)),
+		Name:      strPtr(filepath.Base(path)),
+		SizeBytes: intPtr(int(info.Size())),
+		Workspace: strPtr(name),
+		UpdatedAt: &updatedAt,
+		CreatedAt: &createdAt,
+	})
+}

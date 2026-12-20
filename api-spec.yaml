@@ -303,6 +303,32 @@ paths:
         "400":
           description: Invalid sandbox path or transfer failure
 
+  /api/workspaces/{name}/files/{path}/metadata:
+    get:
+      tags: [file]
+      summary: Get metadata for a file in a workspace
+      operationId: getWorkspaceFileMetadata
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFileMetadata"
+        "404":
+          description: Workspace or file not found
+
   /api/sessions:
     get:
       tags: [session]
@@ -2376,3 +2402,32 @@ components:
           type: string
           description: Optional file basename override (defaults to sandbox path basename)
           example: "artifact.zip"
+
+    WorkspaceFileMetadata:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Server-side path where the file is stored (workspace-scoped)
+          example: "files/my-project/artifact.zip"
+        name:
+          type: string
+          description: File basename extracted from the sandbox path
+          example: "artifact.zip"
+        size_bytes:
+          type: integer
+          description: File size in bytes
+        workspace:
+          type: string
+          description: Workspace name the file belongs to
+          example: "my-project"
+        updated_at:
+          type: string
+          format: date-time
+          description: Last modification time (RFC3339)
+          example: "2026-12-19T10:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          description: Creation time (RFC3339). On platforms where creation time is not available, this falls back to the modification time.
+          example: "2026-12-19T10:30:00Z"

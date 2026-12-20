@@ -262,3 +262,75 @@ func TestPurgeFilesStorageCleanup(t *testing.T) {
 		t.Errorf("files dir still exists after purge cleanup: %v", err)
 	}
 }
+
+// TestGetWorkspaceFileMetadataHandler verifies metadata retrieval for stored
+// files, including size, updated_at, and created_at (fallback to updated_at
+// on platforms where creation time is not available), and the 404 cases for a
+// missing file or missing workspace.
+func TestGetWorkspaceFileMetadataHandler(t *testing.T) {
+	s := newTestServer(t)
+	registerWorkspace(s, "alpha")
+	content := []byte("hello metadata\n")
+	putFile(t, s, "alpha", "report.bin", content)
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/workspaces/alpha/files/report.bin/metadata", nil)
+	res := httptest.NewRecorder()
+	c := e.NewContext(req, res)
+
+	if err := s.GetWorkspaceFileMetadata(c, "alpha", "report.bin"); err != nil {
+		t.Fatalf("GetWorkspaceFileMetadata error: %v", err)
+	}
+	if res.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", res.Code, http.StatusOK)
+	}
+
+	parsed, err := protocol.ParseGetWorkspaceFileMetadataResponse(responseFrom(res))
+	if err != nil {
+		t.Fatalf("parse metadata response: %v", err)
+	}
+	meta := parsed.GetJSON200()
+	if meta == nil {
+		t.Fatalf("no JSON200 body returned")
+	}
+	if meta.Path == nil || *meta.Path != "files/alpha/report.bin" {
+		t.Errorf("Path = %v, want %q", meta.Path, "files/alpha/report.bin")
+	}
+	if meta.Name == nil || *meta.Name != "report.bin" {
+		t.Errorf("Name = %v, want %q", meta.Name, "report.bin")
+	}
+	if meta.SizeBytes == nil || *meta.SizeBytes != len(content) {
+		t.Errorf("SizeBytes = %v, want %d", meta.SizeBytes, len(content))
+	}
+	if meta.Workspace == nil || *meta.Workspace != "alpha" {
+		t.Errorf("Workspace = %v, want %q", meta.Workspace, "alpha")
+	}
+	if meta.UpdatedAt == nil {
+		t.Errorf("UpdatedAt = nil, want non-nil time")
+	}
+	if meta.CreatedAt == nil {
+		t.Errorf("CreatedAt = nil, want non-nil time")
+	}
+
+	// Missing file → 404.
+	req2 := httptest.NewRequest(http.MethodGet, "/api/workspaces/alpha/files/missing.bin/metadata", nil)
+	res2 := httptest.NewRecorder()
+	c2 := e.NewContext(req2, res2)
+	if err := s.GetWorkspaceFileMetadata(c2, "alpha", "missing.bin"); err != nil {
+		t.Fatalf("GetWorkspaceFileMetadata(missing) error: %v", err)
+	}
+	if res2.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", res2.Code, http.StatusNotFound)
+	}
+
+	// Missing workspace → 404.
+	req3 := httptest.NewRequest(http.MethodGet, "/api/workspaces/ghost/files/report.bin/metadata", nil)
+	res3 := httptest.NewRecorder()
+	c3 := e.NewContext(req3, res3)
+	if err := s.GetWorkspaceFileMetadata(c3, "ghost", "report.bin"); err != nil {
+		t.Fatalf("GetWorkspaceFileMetadata(ghost) error: %v", err)
+	}
+	if res3.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", res3.Code, http.StatusNotFound)
+	}
+}

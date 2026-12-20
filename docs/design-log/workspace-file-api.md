@@ -59,6 +59,7 @@ A: `BaseDirPath()` → server-side file storage (`BaseDir/files/<workspace>/<pat
 
 - `POST /api/workspaces/{name}/files/upload` — upload (sandbox path → server path). Request: sandbox path. Response: server path + metadata (name, size).
 - `GET /api/workspaces/{name}/files/{path}` — download (server path → client bytes). Response: binary bytes.
+- `GET /api/workspaces/{name}/files/{path}/metadata` — get file metadata (size, updated_at, created_at). Response: file metadata object.
 - `GET /api/workspaces/{name}/files` — list files (workspace-scoped, path-based).
 
 ### Transfer layer in `pkg/env`

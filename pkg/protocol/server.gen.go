@@ -1574,6 +1574,37 @@ type WorkspaceFile struct {
 	Workspace *string `json:"workspace,omitempty"`
 }
 
+// WorkspaceFileMetadata defines model for WorkspaceFileMetadata.
+type WorkspaceFileMetadata struct {
+	// CreatedAt Creation time (RFC3339). On platforms where creation time is not available, this falls back to the modification time.
+	//
+	// Example: 2026-12-19T10:30:00Z
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// Name File basename extracted from the sandbox path
+	//
+	// Example: artifact.zip
+	Name *string `json:"name,omitempty"`
+
+	// Path Server-side path where the file is stored (workspace-scoped)
+	//
+	// Example: files/my-project/artifact.zip
+	Path *string `json:"path,omitempty"`
+
+	// SizeBytes File size in bytes
+	SizeBytes *int `json:"size_bytes,omitempty"`
+
+	// UpdatedAt Last modification time (RFC3339)
+	//
+	// Example: 2026-12-19T10:30:00Z
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+
+	// Workspace Workspace name the file belongs to
+	//
+	// Example: my-project
+	Workspace *string `json:"workspace,omitempty"`
+}
+
 // WorkspaceFileUploadRequest defines model for WorkspaceFileUploadRequest.
 type WorkspaceFileUploadRequest struct {
 	// Name Optional file basename override (defaults to sandbox path basename)
@@ -1861,6 +1892,9 @@ type ServerInterface interface {
 	// DownloadWorkspaceFile Download a file from a workspace (server-side path → client bytes)
 	// (GET /api/workspaces/{name}/files/{path})
 	DownloadWorkspaceFile(ctx echo.Context, name string, path string) error
+	// GetWorkspaceFileMetadata Get metadata for a file in a workspace
+	// (GET /api/workspaces/{name}/files/{path}/metadata)
+	GetWorkspaceFileMetadata(ctx echo.Context, name string, path string) error
 	// PurgeWorkspace Permanently purge a workspace (deletes all traces)
 	// (DELETE /api/workspaces/{name}/purge)
 	PurgeWorkspace(ctx echo.Context, name string) error
@@ -2528,6 +2562,30 @@ func (w *ServerInterfaceWrapper) DownloadWorkspaceFile(ctx echo.Context) error {
 	return err
 }
 
+// GetWorkspaceFileMetadata converts echo context to params.
+func (w *ServerInterfaceWrapper) GetWorkspaceFileMetadata(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// ------------- Path parameter "path" -------------
+	var path string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "path", ctx.Param("path"), &path, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter path: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetWorkspaceFileMetadata(ctx, name, path)
+	return err
+}
+
 // PurgeWorkspace converts echo context to params.
 func (w *ServerInterfaceWrapper) PurgeWorkspace(ctx echo.Context) error {
 	var err error
@@ -2670,6 +2728,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/api/workspaces/:name/files", wrapper.ListWorkspaceFiles, options.OperationMiddlewares["listWorkspaceFiles"]...)
 	router.GET(options.BaseURL+"/api/workspaces/:name/files/:path", wrapper.DownloadWorkspaceFile, options.OperationMiddlewares["downloadWorkspaceFile"]...)
 	router.POST(options.BaseURL+"/api/workspaces/:name/files/upload", wrapper.UploadWorkspaceFile, options.OperationMiddlewares["uploadWorkspaceFile"]...)
+	router.GET(options.BaseURL+"/api/workspaces/:name/files/:path/metadata", wrapper.GetWorkspaceFileMetadata, options.OperationMiddlewares["getWorkspaceFileMetadata"]...)
 	router.GET(options.BaseURL+"/api/sessions", wrapper.ListSessions, options.OperationMiddlewares["listSessions"]...)
 	router.POST(options.BaseURL+"/api/sessions", wrapper.CreateSession, options.OperationMiddlewares["createSession"]...)
 	router.DELETE(options.BaseURL+"/api/sessions/:id", wrapper.DeleteSession, options.OperationMiddlewares["deleteSession"]...)
