@@ -14,8 +14,8 @@ related: [workspaces-skills-memory-system.md, llm-api-tooling-integration.md]
 - **Path-based file reference, no ID.** Files are workspace-scoped; the path is the direct reference. No server-side ID record, no metadata record, no dedup arbitration. Simpler agent workflow.
 - **OpenShell stays.** norman's runtime is not containerized today (runs on host), but the sandbox backend is containerized (OpenShell podman/docker). A future Docker distribution would containerize the runtime. microsandbox (microVMs) doesn't fit this containerized environment — discarded.
 - **Transfer mechanism: SSH-proxy/tar fallback.** OpenShell SDK `FileInterface` (Upload/Download) exists but is capability-gated (`ErrTransportNotAvailable`) — SSH file-transfer transport unimplemented. SSH-proxy/tar-over-SSH fallback verified working (CLI `sandbox download`/`upload`, bytes intact both directions).
-- **API contract: file upload/download from workspace.** Workspace-scoped, path-based. Upload: sandbox path → server path. Download: server path → client bytes. Artifact export links built on top of download endpoint.
-- **Server-side path storage.** Config-driven paths (`BaseDir` → server-side file storage), workspace-scoped path prefix. Survives workspace lifecycle, purged with workspace.
+- **API contract: file upload/download from workspace store.** Workspace-scoped, path-based. Upload: sandbox path → workspace store path. Download: workspace store path → client bytes. Artifact export links built on top of download endpoint.
+- **Workspace store storage only.** All file operations (upload, download, metadata, list) go directly to/from the workspace store (sandbox) via SDK or SSH-proxy/tar fallback. Never stored on the server file system.
 - **Agent tool returns path + metadata only.** `publish_file`/`fetch_file` dispatch to server endpoints, `ToolResult` returns path + size, never bytes into LLM context.
 
 ## Background
@@ -50,29 +50,31 @@ A: norman's environment is containerized (OpenShell containers, host runtime). m
 **Q: Transfer mechanism — SDK FileInterface or SSH-proxy/tar?**
 A: SDK `FileInterface` capability-gated (`ErrTransportNotAvailable`). SSH-proxy/tar fallback verified working today. Use SSH-proxy/tar as working path, SDK `FileInterface` when transport becomes available.
 
-**Q: Server-side storage — config-driven paths?**
-A: `BaseDirPath()` → server-side file storage (`BaseDir/files/<workspace>/<path>`). Workspace-scoped path prefix. Config-driven, no hardcoding. Survives workspace lifecycle, purged with workspace.
+**Q: Where are files stored?**
+A: Files are stored exclusively in the workspace store (sandbox), never on the server file system. Upload pushes to the workspace store, download pulls from the workspace store, metadata and list operations query the workspace store.
 
 ## Design
 
-### API endpoints (workspace-scoped, path-based)
+### API endpoints (workspace-scoped, path-based, workspace store operations)
 
-- `POST /api/workspaces/{name}/files/upload` — upload (sandbox path → server path). Request: sandbox path. Response: server path + metadata (name, size).
-- `GET /api/workspaces/{name}/files/{path}` — download (server path → client bytes). Response: binary bytes.
-- `GET /api/workspaces/{name}/files/{path}/metadata` — get file metadata (size, updated_at, created_at). Response: file metadata object.
-- `GET /api/workspaces/{name}/files` — list files (workspace-scoped, path-based).
+- `POST /api/workspaces/{name}/files/upload` — upload (sandbox path → workspace store path). Request: sandbox path + target workspace store path. Response: workspace store path + metadata (name, size).
+- `GET /api/workspaces/{name}/files/{path}` — download (workspace store path → client bytes). Response: binary bytes.
+- `GET /api/workspaces/{name}/files/{path}/metadata` — get file metadata (size, updated_at, created_at) from workspace store. Response: file metadata object.
+- `GET /api/workspaces/{name}/files` — list files (workspace-scoped, path-based) from workspace store.
 
 ### Transfer layer in `pkg/env`
 
 - Encapsulate SDK `Files()` with capability detection (`errors.Is(err, v1.ErrTransportNotAvailable)`) + SSH-proxy/tar fallback (verified via CLI `sandbox download`/`upload`).
-- Config-driven paths (`BaseDir` → server-side file storage), workspace-scoped path prefix.
+- All file operations go directly to/from the workspace store (sandbox). Never store files on the server file system.
 - Errors logged, no hardcoding.
 
 ### Server handler `cmd/norman-server/files.go`
 
-- Upload: pull bytes from sandbox path via exec/SSH transfer, store under server path (`BaseDir/files/<workspace>/<path>`).
-- Download: serve bytes from server path, workspace-scoped.
-- Lifecycle tied to workspace (purge deletes files with workspace).
+- Upload: push bytes to workspace store (sandbox) via `PushFileToSandbox` or SDK `Files().Upload()`.
+- Download: pull bytes from workspace store (sandbox) via `PullFileFromSandbox` or SDK `Files().Download()`.
+- Metadata: retrieve metadata from workspace store (sandbox).
+- List: list files from workspace store (sandbox).
+- No server-side file storage operations; files are never written to the server's local file system.
 
 ### Agent tool `publish_file`/`fetch_file` in `pkg/agent/tools.go`
 
@@ -85,9 +87,9 @@ A: `BaseDirPath()` → server-side file storage (`BaseDir/files/<workspace>/<pat
 
 ### Artifact export links (build on top)
 
-- Download endpoint issues workspace-scoped file URL (path-based).
+- Download endpoint pulls bytes directly from workspace store (sandbox).
 - Link valid while workspace exists (active/stopped), purged with workspace.
-- Server-side file storage survives workspace lifecycle (path-based, no ID indirection).
+- Files are stored in the workspace store, not the server file system.
 
 ## Implementation Plan
 
@@ -102,7 +104,7 @@ A: `BaseDirPath()` → server-side file storage (`BaseDir/files/<workspace>/<pat
 6. Capability detection, errors logged.
 
 **Phase 3 — Server handler**
-7. `cmd/norman-server/files.go`: upload (pull bytes from sandbox), download (serve bytes), purge-cleanup.
+7. `cmd/norman-server/files.go`: upload (push to workspace store), download (pull from workspace store), metadata (from workspace store), list (from workspace store). No server-side file storage or purge-cleanup for server files.
 8. `routes.go` registers via `protocol.RegisterHandlers`.
 
 **Phase 4 — Agent tool**
@@ -132,8 +134,8 @@ All phases (1-6) are completed. The workspace-file-api implementation is fully v
 ✅ Good: SSH-proxy/tar fallback verified working today.
 ❌ Bad: SDK `FileInterface` alone — capability-gated, no transfer.
 
-✅ Good: config-driven paths (`BaseDir` → server-side storage).
-❌ Bad: hardcoded paths — violates project principles.
+✅ Good: all file operations go directly to/from the workspace store (sandbox), never to the server file system.
+❌ Bad: storing files on the server file system under `BaseDir/files/<workspace>/<path>` — violates the principle that the agent reads only the workspace store.
 
 ## Trade-offs
 
