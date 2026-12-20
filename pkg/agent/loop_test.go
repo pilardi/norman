@@ -1038,6 +1038,22 @@ func (f *FakeOpenShellClient) StartIdleCleanupLoop(timeout time.Duration, stopCh
 	// no-op in fake client
 }
 
+// PullFileFromSandbox is a no-op for the fake client.
+func (f *FakeOpenShellClient) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return nil
+}
+
+// PushFileToSandbox is a no-op for the fake client.
+func (f *FakeOpenShellClient) PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return nil
+}
+
 // --- Task Cap Tests (Phase 1) ---
 
 func TestTaskCapEnforcement(t *testing.T) {

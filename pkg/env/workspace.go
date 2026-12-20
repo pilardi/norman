@@ -3,10 +3,14 @@ package env
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 
 	"github.com/norman/norman/pkg/logging"
 )
@@ -495,4 +499,85 @@ func (m *WorkspaceManager) GetSessionWorkspace(sessionId string) (string, error)
 	}
 
 	return session.workspace, nil
+}
+
+// PullFileFromSandbox downloads a file from the sandbox path into server-side
+// storage. It tries the SDK Files().Download first; when the SDK transport is
+// unavailable (ErrTransportNotAvailable) it falls back to the OpenShell CLI
+// sandbox download command (SSH-proxy/tar transfer to the resolved gateway).
+// The sandbox name is resolved internally via the manager's definition cache.
+func (m *WorkspaceManager) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	err = m.client.client.Files().Download(ctx, workspace, sandboxName, sandboxPath, serverPath)
+	if err == nil {
+		return nil
+	}
+
+	if errors.Is(err, v1.ErrTransportNotAvailable) {
+		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
+			"workspace", workspace, "sandbox", sandboxName, "sandbox_path", sandboxPath, "server_path", serverPath)
+		return m.cliDownload(ctx, sandboxName, sandboxPath, serverPath)
+	}
+
+	logging.Error("[env] SDK file download failed", "error", err)
+	return fmt.Errorf("download %s -> %s: %w", sandboxPath, serverPath, err)
+}
+
+// PushFileToSandbox uploads a file from server-side storage into the sandbox
+// path. It tries the SDK Files().Upload first; when the SDK transport is
+// unavailable it falls back to the OpenShell CLI sandbox upload command.
+func (m *WorkspaceManager) PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	err = m.client.client.Files().Upload(ctx, workspace, sandboxName, serverPath, sandboxPath)
+	if err == nil {
+		return nil
+	}
+
+	if errors.Is(err, v1.ErrTransportNotAvailable) {
+		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
+			"workspace", workspace, "sandbox", sandboxName, "server_path", serverPath, "sandbox_path", sandboxPath)
+		return m.cliUpload(ctx, sandboxName, serverPath, sandboxPath)
+	}
+
+	logging.Error("[env] SDK file upload failed", "error", err)
+	return fmt.Errorf("upload %s -> %s: %w", serverPath, sandboxPath, err)
+}
+
+// cliDownload shells out to the OpenShell CLI `sandbox download` command, which
+// performs SSH-proxy/tar transfer to the resolved gateway endpoint. Errors and
+// output are logged; the gateway endpoint is config-driven, never hardcoded.
+func (m *WorkspaceManager) cliDownload(ctx context.Context, sandboxName, sandboxPath, serverPath string) error {
+	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "download",
+		"--gateway-endpoint", m.client.gateway,
+		sandboxName, sandboxPath, serverPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		logging.Error("[env] CLI file download failed", "error", err, "output", string(out))
+		return fmt.Errorf("CLI download %s -> %s: %w", sandboxPath, serverPath, err)
+	}
+	logging.Info("[env] CLI file download completed", "sandbox", sandboxName, "output", string(out))
+	return nil
+}
+
+// cliUpload shells out to the OpenShell CLI `sandbox upload` command, which
+// performs SSH-proxy/tar transfer to the resolved gateway endpoint.
+func (m *WorkspaceManager) cliUpload(ctx context.Context, sandboxName, serverPath, sandboxPath string) error {
+	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "upload",
+		"--gateway-endpoint", m.client.gateway,
+		sandboxName, serverPath, sandboxPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		logging.Error("[env] CLI file upload failed", "error", err, "output", string(out))
+		return fmt.Errorf("CLI upload %s -> %s: %w", serverPath, sandboxPath, err)
+	}
+	logging.Info("[env] CLI file upload completed", "sandbox", sandboxName, "output", string(out))
+	return nil
 }

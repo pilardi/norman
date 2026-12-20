@@ -111,7 +111,9 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		os.Exit(1)
 	}
 
-	// Create workspace manager — handles sandbox creation with context file injection.
+	// Create workspace manager — handles sandbox creation with context file
+	// injection, and workspace-scoped file transfer (PullFileFromSandbox /
+	// PushFileToSandbox) via the Workspace interface.
 	serverURL := cfg.System.ServerURL
 	if serverURL == "" {
 		serverURL = fmt.Sprintf("http://%s:%d", cfg.System.Host, cfg.System.ServerPort)

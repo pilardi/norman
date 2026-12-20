@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/norman/norman/pkg/llm"
+	"github.com/norman/norman/pkg/protocol"
 )
 
 // ToolUsage represents a tool invocation with its name and arguments.
@@ -72,6 +76,10 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleListDir(sessionId, argsRaw)
 	case "find_files":
 		return l.handleFindFiles(sessionId, argsRaw)
+	case "publish_file":
+		return l.handlePublishFile(ctx, sessionId, argsRaw)
+	case "fetch_file":
+		return l.handleFetchFile(ctx, sessionId, argsRaw)
 	case "ask_user":
 		return l.handleAskUser(sessionId, argsRaw)
 	case "notify":
@@ -425,4 +433,139 @@ func (l *Loop) askPermissionForAction(sessionId string, actionDescription string
 	default:
 		return false, fmt.Errorf("unclear response '%s' — treating as denied", resp)
 	}
+}
+
+// handlePublishFile uploads a sandbox file into server-side workspace storage
+// via the file API. The tool dispatches a curl POST to the server upload
+// endpoint (same pattern as roger — exec/curl inside the sandbox). The result
+// returns path + size metadata only; file bytes never enter LLM context.
+func (l *Loop) handlePublishFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse publish_file args: %w", err).Error()), 1, fmt.Errorf("parse publish_file args: %w", err)
+	}
+
+	workspace, ok := args["workspace"].(string)
+	if !ok || workspace == "" {
+		return formatToolResult("error", "", "publish_file requires a 'workspace' field (string)"), 1, fmt.Errorf("publish_file requires a 'workspace' field (string)")
+	}
+	sandboxPath, ok := args["sandbox_path"].(string)
+	if !ok || sandboxPath == "" {
+		return formatToolResult("error", "", "publish_file requires a 'sandbox_path' field (string)"), 1, fmt.Errorf("publish_file requires a 'sandbox_path' field (string)")
+	}
+
+	serverURL, err := l.serverURL()
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("publish_file server URL: %w", err).Error()), 1, err
+	}
+
+	// Build the upload request JSON body (compact, no spaces — safe for
+	// strings.Fields token splitting in RunCommand).
+	var namePtr *string
+	if n, ok := args["name"].(string); ok && n != "" {
+		namePtr = &n
+	}
+	body := protocol.WorkspaceFileUploadRequest{
+		SandboxPath: sandboxPath,
+		Name:        namePtr,
+	}
+	jsonBody, err := json.Marshal(body)
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("encode upload body: %w", err).Error()), 1, err
+	}
+
+	cmd := fmt.Sprintf(
+		"curl -s -X POST %s/api/workspaces/%s/files/upload -H Content-Type:application/json -d %s",
+		serverURL, workspace, string(jsonBody),
+	)
+
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("publish_file %s: %w", workspace, err).Error()), 1, err
+	}
+	if exitCode != 0 {
+		return formatToolResult("error", "", fmt.Sprintf("publish_file curl failed (exit %d). Output: %s", exitCode, output)), exitCode, nil
+	}
+
+	// Parse the server response JSON into WorkspaceFile metadata.
+	var file protocol.WorkspaceFile
+	if err := json.Unmarshal([]byte(output), &file); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse publish_file response: %w", err).Error()), 1, err
+	}
+
+	path := ""
+	if file.Path != nil {
+		path = *file.Path
+	}
+	size := 0
+	if file.SizeBytes != nil {
+		size = *file.SizeBytes
+	}
+
+	return formatToolResult("success", fmt.Sprintf("Published file %s (%d bytes)", path, size), ""), exitCode, nil
+}
+
+// handleFetchFile downloads a server-side workspace file into a sandbox path
+// via the file API. The tool dispatches a curl GET to the server download
+// endpoint (-o writes bytes into the sandbox file). The result returns path +
+// size metadata only; file bytes never enter LLM context.
+func (l *Loop) handleFetchFile(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse fetch_file args: %w", err).Error()), 1, fmt.Errorf("parse fetch_file args: %w", err)
+	}
+
+	workspace, ok := args["workspace"].(string)
+	if !ok || workspace == "" {
+		return formatToolResult("error", "", "fetch_file requires a 'workspace' field (string)"), 1, fmt.Errorf("fetch_file requires a 'workspace' field (string)")
+	}
+	path, ok := args["path"].(string)
+	if !ok || path == "" {
+		return formatToolResult("error", "", "fetch_file requires a 'path' field (string)"), 1, fmt.Errorf("fetch_file requires a 'path' field (string)")
+	}
+
+	// Optional sandbox-side destination; defaults to the path basename in cwd.
+	localPath := filepath.Base(path)
+	if lp, ok := args["local_path"].(string); ok && lp != "" {
+		localPath = lp
+	}
+
+	serverURL, err := l.serverURL()
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("fetch_file server URL: %w", err).Error()), 1, err
+	}
+
+	// URL-escape the path parameter for safe URL segment inclusion.
+	escapedPath := url.QueryEscape(path)
+
+	cmd := fmt.Sprintf(
+		"curl -s %s/api/workspaces/%s/files/%s -o %s",
+		serverURL, workspace, escapedPath, shellEscape(localPath),
+	)
+
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("fetch_file %s: %w", workspace, err).Error()), 1, err
+	}
+	if exitCode != 0 {
+		return formatToolResult("error", "", fmt.Sprintf("fetch_file curl failed (exit %d). Output: %s", exitCode, output)), exitCode, nil
+	}
+
+	// Stat the downloaded sandbox file for size metadata.
+	statCmd := fmt.Sprintf("stat -c %%s %s", shellEscape(localPath))
+	statOutput, statExitCode, statErr := l.Ws.RunCommand(ctx, sessionId, statCmd)
+	if statErr != nil {
+		return formatToolResult("error", "", fmt.Errorf("fetch_file stat: %w", statErr).Error()), 1, statErr
+	}
+	if statExitCode != 0 {
+		return formatToolResult("error", "", fmt.Sprintf("fetch_file stat failed (exit %d). Output: %s", statExitCode, statOutput)), statExitCode, nil
+	}
+
+	sizeStr := strings.TrimSpace(statOutput)
+	size, err := strconv.Atoi(sizeStr)
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse fetch_file size: %w", err).Error()), 1, err
+	}
+
+	return formatToolResult("success", fmt.Sprintf("Fetched file %s (%d bytes)", localPath, size), ""), statExitCode, nil
 }

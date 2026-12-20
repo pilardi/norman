@@ -353,6 +353,12 @@ func (s *server) PurgeWorkspace(c echo.Context, name string) error {
 		logging.Error("[server] Error removing snapshot dir for %s: %v", name, err)
 	}
 
+	// Delete workspace-scoped server-side file storage (purged with workspace).
+	filesDir := s.filesDir(name)
+	if err := os.RemoveAll(filesDir); err != nil {
+		logging.Error("[server] Error removing files dir for %s: %v", name, err)
+	}
+
 	// Close sessions and delete the workspace resources to free resources.
 	s.closeWorkspaceSessions(name)
 	if err := s.workspaceManager.DeleteWorkspaceResources(context.Background(), name); err != nil {

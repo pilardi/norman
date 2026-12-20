@@ -1016,6 +1016,56 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 		}),
 	})
 
+	// Workspace-scoped file transfer tools (upload sandbox → server path, download server path → sandbox path).
+	// Results return path + size metadata only; file bytes never enter LLM context.
+	tools = append(tools, llm.Tool{
+		Name:        "publish_file",
+		Description: "Publish a file from the sandbox workspace into server-side storage, returning the server path and size metadata. Use this to export generated artifacts (images, archives) so the user can access them as workspace-scoped file links.",
+		Parameters: makeSchema(map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"workspace": map[string]interface{}{
+					"type":        "string",
+					"description": "Workspace name the file belongs to (e.g., 'my-project')",
+				},
+				"sandbox_path": map[string]interface{}{
+					"type":        "string",
+					"description": "Absolute sandbox-side path to upload (e.g., '/tmp/artifact.zip')",
+				},
+				"name": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional file basename override (defaults to sandbox path basename)",
+				},
+			},
+			"required":             []string{"workspace", "sandbox_path"},
+			"additionalProperties": false,
+		}),
+	})
+
+	tools = append(tools, llm.Tool{
+		Name:        "fetch_file",
+		Description: "Fetch a server-side workspace file into a sandbox path, returning the sandbox path and size metadata. Use this to pull workspace artifacts back into the sandbox for further processing. File bytes never enter LLM context.",
+		Parameters: makeSchema(map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"workspace": map[string]interface{}{
+					"type":        "string",
+					"description": "Workspace name the file belongs to (e.g., 'my-project')",
+				},
+				"path": map[string]interface{}{
+					"type":        "string",
+					"description": "Workspace-scoped file path/filename to fetch (e.g., 'artifact.zip')",
+				},
+				"local_path": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional sandbox-side destination path (defaults to path basename in cwd)",
+				},
+			},
+			"required":             []string{"workspace", "path"},
+			"additionalProperties": false,
+		}),
+	})
+
 	// Always-available host-interaction tools (bidirectional user communication).
 	if l.notifier != nil {
 		tools = append(tools, llm.Tool{
@@ -1310,4 +1360,18 @@ func (l *Loop) IsProcessing() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.processing
+}
+
+// serverURL returns the configured Norman server URL for agent tool dispatch
+// (exec/curl to server endpoints). Config-driven: cfg.System.ServerURL, with
+// host/port fallback when the URL field is empty. Returns an error if the
+// config is nil (shell-only mode) — no hardcoded addresses.
+func (l *Loop) serverURL() (string, error) {
+	if l.config == nil {
+		return "", fmt.Errorf("server URL not configured — config is nil (shell-only mode)")
+	}
+	if url := l.config.System.ServerURL; url != "" {
+		return url, nil
+	}
+	return fmt.Sprintf("http://%s:%d", l.config.System.Host, l.config.System.ServerPort), nil
 }

@@ -59,6 +59,14 @@ type Workspace interface {
 	// DeleteWorkspaceResources deletes the workspace's underlying environment resources.
 	DeleteWorkspaceResources(ctx context.Context, workspace string) error
 
+	// File transfer (workspace-scoped)
+	// PullFileFromSandbox pulls a sandbox-side file into server-side storage.
+	// The sandbox name is resolved internally via the manager's definition cache.
+	PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error
+
+	// PushFileToSandbox pushes a server-side file into a sandbox path.
+	PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error
+
 	// Definition management
 	// SetDefinition assigns a workspace definition to the manager's cache.
 	SetDefinition(workspace string, def *WorkspaceDefinition)

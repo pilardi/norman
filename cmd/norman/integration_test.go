@@ -385,6 +385,7 @@ func TestHealthEndpoint(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
+	ensureServer(t)
 	waitForServer(t)
 
 	resp, err := http.Get("http://127.0.0.1:18080/health")

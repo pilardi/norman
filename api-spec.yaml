@@ -27,6 +27,8 @@ tags:
     description: Real-time push events to connected clients
   - name: provider
     description: LLM provider lifecycle management (add, list, update, remove)
+  - name: file
+    description: Workspace-scoped file transfer (upload/download/list) for artifacts
 
 paths:
   /api/workspaces:
@@ -221,6 +223,85 @@ paths:
           description: Workspace not found
         "400":
           description: Confirmation not provided (confirm must be true)
+
+  /api/workspaces/{name}/files:
+    get:
+      tags: [file]
+      summary: List files in a workspace (path-based, workspace-scoped)
+      operationId: listWorkspaceFiles
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of workspace files
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkspaceFile"
+        "404":
+          description: Workspace not found
+
+  /api/workspaces/{name}/files/{path}:
+    get:
+      tags: [file]
+      summary: Download a file from a workspace (server-side path → client bytes)
+      operationId: downloadWorkspaceFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File bytes streamed to client
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Workspace or file not found
+
+  /api/workspaces/{name}/files/upload:
+    post:
+      tags: [file]
+      summary: Upload a file from sandbox to server-side path (sandbox path → server path)
+      operationId: uploadWorkspaceFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceFileUploadRequest"
+      responses:
+        "201":
+          description: File uploaded to server-side path
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFile"
+        "404":
+          description: Workspace not found
+        "400":
+          description: Invalid sandbox path or transfer failure
 
   /api/sessions:
     get:
@@ -2263,3 +2344,35 @@ components:
         provider_name:
           type: string
           description: Name of the verified provider
+
+    WorkspaceFile:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Server-side path where the file is stored (workspace-scoped)
+          example: "files/my-project/artifact.zip"
+        name:
+          type: string
+          description: File basename extracted from the sandbox path
+          example: "artifact.zip"
+        size_bytes:
+          type: integer
+          description: File size in bytes
+        workspace:
+          type: string
+          description: Workspace name the file belongs to
+          example: "my-project"
+
+    WorkspaceFileUploadRequest:
+      type: object
+      required: [sandbox_path]
+      properties:
+        sandbox_path:
+          type: string
+          description: Sandbox-side path to upload (absolute path inside guest)
+          example: "/sandbox/artifact.zip"
+        name:
+          type: string
+          description: Optional file basename override (defaults to sandbox path basename)
+          example: "artifact.zip"

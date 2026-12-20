@@ -87,6 +87,7 @@ STM (active window + compression)
 | File read/write/edit | OpenShell `read`, `write`, `edit` |
 | Search | `ripgrep` / `grep` wrapper |
 | Git operations | `git log`, `git diff`, `git checkout` |
+| File transfer (workspace-scoped) | `publish_file`, `fetch_file` (upload sandbox → server path, download server path → client bytes) |
 
 These are the minimum surface — no skill activation needed.
 

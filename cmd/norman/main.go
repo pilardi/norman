@@ -789,6 +789,81 @@ Purpose can be provided inline (--purpose "text"), from a file (-f <path>), or p
 					},
 				},
 			},
+			{
+				Name:  "files",
+				Usage: "Manage workspace files (list/get/upload/download)",
+				Description: `files — Manage workspace files
+
+Usage: norman files <subcommand> [args...]
+
+Workspace-scoped, path-based file references. Upload pulls a sandbox file into
+server-side storage; download/get serve server-side bytes back to the client.`,
+				Commands: []*cli.Command{
+					{
+						Name:    "list",
+						Aliases: []string{"ls"},
+						Usage:   "List files stored for a workspace",
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleFilesList(ctx, cmd.Args().Slice())
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
+						Name:  "get",
+						Usage: "Fetch a workspace file (print bytes or write to --dest)",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:  "dest",
+								Usage: "Local destination file (default: print bytes to stdout)",
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleFilesGet(ctx, cmd.Args().Slice(), cmd.String("dest"))
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
+						Name:  "upload",
+						Usage: "Upload a sandbox file into server-side workspace storage",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:  "name",
+								Usage: "File basename override (defaults to sandbox path basename)",
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleFilesUpload(ctx, cmd.Args().Slice(), cmd.String("name"))
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
+						Name:  "download",
+						Usage: "Download a workspace file into a local destination file",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:  "dest",
+								Usage: "Local destination file (default: path basename in cwd)",
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleFilesDownload(ctx, cmd.Args().Slice(), cmd.String("dest"))
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+				},
+			},
 		},
 	}
 
