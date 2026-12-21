@@ -59,22 +59,21 @@ type Workspace interface {
 	// DeleteWorkspaceResources deletes the workspace's underlying environment resources.
 	DeleteWorkspaceResources(ctx context.Context, workspace string) error
 
-	// File transfer (workspace-scoped)
-	// PullFileFromSandbox pulls a sandbox-side file into the workspace store.
-	// The sandbox name is resolved internally via the manager's definition cache.
-	PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, workspaceStorePath string) error
+	// File operations
+	// WriteFile writes a file from the guest environment into the workspace.
+	WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error
 
-	// PushFileToSandbox pushes a file from the workspace store into a sandbox path.
-	PushFileToSandbox(ctx context.Context, workspace, workspaceStorePath, sandboxPath string) error
+	// ReadFile reads a file from the workspace into the guest environment.
+	ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error
 
-	// ReadFileFromWorkspaceStore reads a file from the workspace store.
-	ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error)
+	// GetFile reads a file's content from the workspace.
+	GetFile(ctx context.Context, workspacePath string) ([]byte, error)
 
-	// GetFileStatsFromSandbox gets file stats (size, updated_at) for a file from the sandbox.
-	GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error)
+	// GetFileStats gets file stats (size, updated_at) for a file in the workspace.
+	GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error)
 
-	// ListFilesFromWorkspaceStore lists files in the workspace store (sandbox) for a given workspace and root path.
-	ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error)
+	// ListFiles lists files in the workspace for a given workspace and root path.
+	ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error)
 
 	// Definition management
 	// SetDefinition assigns a workspace definition to the manager's cache.

@@ -1038,37 +1038,37 @@ func (f *FakeOpenShellClient) StartIdleCleanupLoop(timeout time.Duration, stopCh
 	// no-op in fake client
 }
 
-// PullFileFromSandbox is a no-op for the fake client.
-func (f *FakeOpenShellClient) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error {
+// WriteFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
 	return nil
 }
 
-// PushFileToSandbox is a no-op for the fake client.
-func (f *FakeOpenShellClient) PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error {
+// ReadFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
 	return nil
 }
 
-func (f *FakeOpenShellClient) ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error) {
+func (f *FakeOpenShellClient) GetFile(ctx context.Context, workspacePath string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
-	return nil, fmt.Errorf("ReadFileFromWorkspaceStore not yet implemented in FakeOpenShellClient")
+	return nil, fmt.Errorf("GetFile not yet implemented in FakeOpenShellClient")
 }
 
-func (f *FakeOpenShellClient) GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error) {
+func (f *FakeOpenShellClient) GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
-	return 0, nil, fmt.Errorf("GetFileStatsFromSandbox not yet implemented in FakeOpenShellClient")
+	return 0, nil, fmt.Errorf("GetFileStats not yet implemented in FakeOpenShellClient")
 }
 
-func (f *FakeOpenShellClient) ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error) {
+func (f *FakeOpenShellClient) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client

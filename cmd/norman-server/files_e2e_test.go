@@ -24,67 +24,91 @@ import (
 // FakeWorkspaceManager is a test double that implements the env.Workspace interface
 // for file transfer testing without requiring a real OpenShell gateway.
 type FakeWorkspaceManager struct {
-	mu                  sync.Mutex
-	sandboxFiles        map[string][]byte
-	workspaceStoreFiles map[string][]byte
+	mu             sync.Mutex
+	guestFiles     map[string][]byte
+	workspaceFiles map[string][]byte
 }
 
 // NewFakeWorkspaceManager creates a new fake workspace manager for testing.
 func NewFakeWorkspaceManager() *FakeWorkspaceManager {
 	return &FakeWorkspaceManager{
-		sandboxFiles:        make(map[string][]byte),
-		workspaceStoreFiles: make(map[string][]byte),
+		guestFiles:     make(map[string][]byte),
+		workspaceFiles: make(map[string][]byte),
 	}
 }
 
-// PullFileFromSandbox simulates pulling a file from the sandbox to the workspace store.
-// In the fake implementation, it copies the file from the simulated sandbox files to the workspace store.
-func (f *FakeWorkspaceManager) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, workspaceStorePath string) error {
+// WriteFile simulates writing a file from the guest environment to the workspace.
+// In the fake implementation, it copies the file from the simulated guest files to the workspace.
+func (f *FakeWorkspaceManager) WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	content, ok := f.sandboxFiles[sandboxPath]
+	content, ok := f.guestFiles[guestPath]
 	if !ok {
-		return fmt.Errorf("sandbox file not found: %s", sandboxPath)
+		return fmt.Errorf("guest file not found: %s", guestPath)
 	}
 
-	// Store in workspace store (not server file system)
-	f.workspaceStoreFiles[workspaceStorePath] = content
+	// Store in workspace (not server file system)
+	f.workspaceFiles[workspacePath] = content
 	return nil
 }
 
-// PushFileToSandbox simulates pushing a file from the workspace store to the sandbox.
-// In the fake implementation, it copies the file from the workspace store to the simulated sandbox files.
-func (f *FakeWorkspaceManager) PushFileToSandbox(ctx context.Context, workspace, workspaceStorePath, sandboxPath string) error {
+// ReadFile simulates reading a file from the workspace into the guest environment.
+// In the fake implementation, it copies the file from the workspace to the simulated guest files.
+func (f *FakeWorkspaceManager) ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	content, ok := f.workspaceStoreFiles[workspaceStorePath]
+	content, ok := f.workspaceFiles[workspacePath]
 	if !ok {
-		return fmt.Errorf("workspace store file not found: %s", workspaceStorePath)
+		return fmt.Errorf("workspace file not found: %s", workspacePath)
 	}
 
-	f.sandboxFiles[sandboxPath] = content
+	f.guestFiles[guestPath] = content
 	return nil
 }
 
-// GetFileFromWorkspaceStore retrieves a file from the workspace store.
-func (f *FakeWorkspaceManager) GetFileFromWorkspaceStore(workspaceStorePath string) ([]byte, error) {
+// GetFile reads a file's content from the workspace.
+func (f *FakeWorkspaceManager) GetFile(ctx context.Context, workspacePath string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	content, ok := f.workspaceStoreFiles[workspaceStorePath]
+	content, ok := f.workspaceFiles[workspacePath]
 	if !ok {
-		return nil, fmt.Errorf("workspace store file not found: %s", workspaceStorePath)
+		return nil, fmt.Errorf("workspace file not found: %s", workspacePath)
 	}
 
 	return content, nil
 }
 
-// ReadFileFromWorkspaceStore reads a file from the workspace store.
-// This implements the env.Workspace interface method.
-func (f *FakeWorkspaceManager) ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error) {
-	return f.GetFileFromWorkspaceStore(workspaceStorePath)
+// GetFileStats gets file stats (size, updated_at) for a file in the workspace.
+func (f *FakeWorkspaceManager) GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	content, ok := f.workspaceFiles[workspacePath]
+	if !ok {
+		return 0, nil, fmt.Errorf("workspace file not found: %s", workspacePath)
+	}
+
+	size = int64(len(content))
+	now := time.Now()
+	return size, &now, nil
+}
+
+// ListFiles lists files in the workspace for a given workspace and root path.
+func (f *FakeWorkspaceManager) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var files []string
+	for path := range f.workspaceFiles {
+		// Only include files that are under the workspaceRoot
+		if strings.HasPrefix(path, workspaceRoot) {
+			files = append(files, path)
+		}
+	}
+	return files, nil
 }
 
 // --- Workspace interface methods (no-ops for fake) ---
@@ -154,41 +178,11 @@ func (f *FakeWorkspaceManager) IsIdle(workspace string, threshold time.Duration)
 func (f *FakeWorkspaceManager) StartIdleCleanupLoop(timeout time.Duration, stopCh chan struct{}) {
 }
 
-// GetFileStatsFromSandbox gets file stats (size, updated_at) for a file from the workspace store.
-func (f *FakeWorkspaceManager) GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	content, ok := f.workspaceStoreFiles[sandboxPath]
-	if !ok {
-		return 0, nil, fmt.Errorf("workspace store file not found: %s", sandboxPath)
-	}
-
-	size = int64(len(content))
-	now := time.Now()
-	return size, &now, nil
-}
-
-// ListFilesFromWorkspaceStore lists files in the workspace store (sandbox) for a given workspace and root path.
-func (f *FakeWorkspaceManager) ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	var files []string
-	for path := range f.workspaceStoreFiles {
-		// Only include files that are under the workspaceStoreRoot
-		if strings.HasPrefix(path, workspaceStoreRoot) {
-			files = append(files, path)
-		}
-	}
-	return files, nil
-}
-
 // TestE2EFileUploadDownloadByteForByteWithMock performs an E2E test of the file upload
 // and download API using a mock workspace manager. It:
-// 1. Creates a workspace and simulates uploading a file to the sandbox.
-// 2. Uses the upload API to pull the file from the sandbox to server-side storage.
-// 3. Uses the download API to download the file from server-side storage.
+// 1. Creates a workspace and simulates uploading a file to the guest.
+// 2. Uses the upload API to write the file from the guest to the workspace.
+// 3. Uses the download API to download the file from the workspace.
 // 4. Compares the bytes byte-for-byte to ensure integrity.
 func TestE2EFileUploadDownloadByteForByteWithMock(t *testing.T) {
 	// Create a temporary directory for the test.
@@ -229,16 +223,16 @@ func TestE2EFileUploadDownloadByteForByteWithMock(t *testing.T) {
 	// Compute hash of test data for verification.
 	dataHash := sha256.Sum256(testData)
 
-	// Simulate the sandbox file by adding it to the fake workspace manager's sandbox files.
-	sandboxPath := "/tmp/e2e-test-artifact.bin"
+	// Simulate the guest file by adding it to the fake workspace manager's guest files.
+	guestPath := "/tmp/e2e-test-artifact.bin"
 	fakeWorkspaceManager.mu.Lock()
-	fakeWorkspaceManager.sandboxFiles[sandboxPath] = testData
+	fakeWorkspaceManager.guestFiles[guestPath] = testData
 	fakeWorkspaceManager.mu.Unlock()
 
-	// Use the upload API to pull the file from the sandbox to the workspace store.
+	// Use the upload API to write the file from the guest to the workspace.
 	e := echo.New()
-	workspaceStorePathForUpload := filepath.Join("/", workspaceName, "e2e-test-artifact.bin")
-	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+workspaceName+"/files/upload", bytes.NewReader([]byte(fmt.Sprintf(`{"sandbox_path":"/tmp/e2e-test-artifact.bin","workspace_store_path":"%s"}`, workspaceStorePathForUpload))))
+	workspacePathForUpload := filepath.Join("/", workspaceName, "e2e-test-artifact.bin")
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+workspaceName+"/files/upload", bytes.NewReader([]byte(fmt.Sprintf(`{"sandbox_path":"/tmp/e2e-test-artifact.bin","workspace_store_path":"%s"}`, workspacePathForUpload))))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	res := httptest.NewRecorder()
 	c := e.NewContext(req, res)
@@ -279,9 +273,9 @@ func TestE2EFileUploadDownloadByteForByteWithMock(t *testing.T) {
 
 // TestE2EFilePushPullWithMock performs an E2E test of the file push/pull API
 // using a mock workspace manager. It:
-// 1. Puts test data into the workspace store.
-// 2. Uses the mock workspace manager's PushFileToSandbox to push the file from the workspace store to the sandbox.
-// 3. Uses the mock workspace manager's PullFileFromSandbox to pull the file from the sandbox back to the workspace store.
+// 1. Puts test data into the workspace.
+// 2. Uses the mock workspace manager's ReadFile to read the file from the workspace to the guest.
+// 3. Uses the mock workspace manager's WriteFile to write the file from the guest back to the workspace.
 // 4. Compares the bytes byte-for-byte to ensure integrity.
 func TestE2EFilePushPullWithMock(t *testing.T) {
 	// Generate test data (random bytes).
@@ -297,32 +291,32 @@ func TestE2EFilePushPullWithMock(t *testing.T) {
 
 	workspaceName := "e2e-push-pull-ws-" + randomString(8)
 
-	// Define workspace store paths and sandbox path.
-	workspaceStorePath := "/workspace-store/upload-test.bin"
-	sandboxPath := "/tmp/e2e-push-pull-test.bin"
-	pulledWorkspaceStorePath := "/workspace-store/pulled-test.bin"
+	// Define workspace paths and guest path.
+	workspacePath := "/workspace/upload-test.bin"
+	guestPath := "/tmp/e2e-push-pull-test.bin"
+	pulledWorkspacePath := "/workspace/pulled-test.bin"
 
-	// Step 1: Put the test data into the workspace store.
+	// Step 1: Put the test data into the workspace.
 	fakeWorkspaceManager.mu.Lock()
-	fakeWorkspaceManager.workspaceStoreFiles[workspaceStorePath] = testData
+	fakeWorkspaceManager.workspaceFiles[workspacePath] = testData
 	fakeWorkspaceManager.mu.Unlock()
 
-	// Step 2: Push the file from the workspace store to the sandbox using the fake workspace manager's PushFileToSandbox.
-	pushErr := fakeWorkspaceManager.PushFileToSandbox(context.Background(), workspaceName, workspaceStorePath, sandboxPath)
-	if pushErr != nil {
-		t.Fatalf("PushFileToSandbox failed: %v", pushErr)
-	}
-
-	// Step 3: Pull the file back using PullFileFromSandbox.
-	pullErr := fakeWorkspaceManager.PullFileFromSandbox(context.Background(), workspaceName, sandboxPath, pulledWorkspaceStorePath)
-	if pullErr != nil {
-		t.Fatalf("PullFileFromSandbox failed: %v", pullErr)
-	}
-
-	// Step 4: Read the pulled file from the workspace store and compare bytes.
-	pulledData, readErr := fakeWorkspaceManager.ReadFileFromWorkspaceStore(context.Background(), pulledWorkspaceStorePath)
+	// Step 2: Read the file from the workspace to the guest using the fake workspace manager's ReadFile.
+	readErr := fakeWorkspaceManager.ReadFile(context.Background(), workspaceName, workspacePath, guestPath)
 	if readErr != nil {
-		t.Fatalf("read pulled file from workspace store: %v", readErr)
+		t.Fatalf("ReadFile failed: %v", readErr)
+	}
+
+	// Step 3: Write the file back using WriteFile.
+	writeErr := fakeWorkspaceManager.WriteFile(context.Background(), workspaceName, guestPath, pulledWorkspacePath)
+	if writeErr != nil {
+		t.Fatalf("WriteFile failed: %v", writeErr)
+	}
+
+	// Step 4: Read the pulled file from the workspace and compare bytes.
+	pulledData, readErr := fakeWorkspaceManager.GetFile(context.Background(), pulledWorkspacePath)
+	if readErr != nil {
+		t.Fatalf("read pulled file from workspace: %v", readErr)
 	}
 
 	if !bytes.Equal(pulledData, testData) {

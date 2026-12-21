@@ -11,7 +11,7 @@ import (
 )
 
 // ListWorkspaceFiles returns all files stored for a workspace (path-based,
-// workspace-scoped) from the workspace store (sandbox).
+// workspace-scoped) from the workspace.
 func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -20,13 +20,13 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "workspace not found"})
 	}
 
-	// List files from the workspace store (sandbox) via the Workspace interface.
-	workspaceStoreRoot := "/" + name
-	files, err := s.workspaceManager.ListFilesFromWorkspaceStore(c.Request().Context(), name, workspaceStoreRoot)
+	// List files from the workspace via the Workspace interface.
+	workspaceRoot := "/" + name
+	files, err := s.workspaceManager.ListFiles(c.Request().Context(), name, workspaceRoot)
 	if err != nil {
-		logging.Error("[server] list files from workspace store failed: %v", err)
+		logging.Error("[server] list files from workspace failed: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": fmt.Sprintf("list files from workspace store failed: %v", err),
+			"error": fmt.Sprintf("list files from workspace failed: %v", err),
 		})
 	}
 
@@ -37,9 +37,9 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 		fileName := filepath.Base(filePath)
 
 		// Get file metadata
-		size, _, err := s.workspaceManager.GetFileStatsFromSandbox(c.Request().Context(), name, filePath)
+		size, _, err := s.workspaceManager.GetFileStats(c.Request().Context(), name, filePath)
 		if err != nil {
-			logging.Error("[server] get file stats from workspace store failed for %s: %v", filePath, err)
+			logging.Error("[server] get file stats from workspace failed for %s: %v", filePath, err)
 			// Continue with size 0 if metadata retrieval fails
 			size = 0
 		}
@@ -56,9 +56,9 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 	return c.JSON(http.StatusOK, workspaceFiles)
 }
 
-// UploadWorkspaceFile pulls bytes from a sandbox path into the workspace store.
-// The sandbox path and workspace store path come from the request.
-// Transfer goes through the WorkspaceManager's PullFileFromSandbox method
+// UploadWorkspaceFile writes bytes from a guest path into the workspace.
+// The guest path and workspace path come from the request.
+// Transfer goes through the WorkspaceManager's WriteFile method
 // (SDK Files().Download with CLI fallback).
 func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 	var req protocol.WorkspaceFileUploadRequest
@@ -85,7 +85,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 	// Resolve the workspace identifier for sandbox-name resolution. Persisted
 	// workspaces loaded from disk may have a nil ID; fall back to the workspace
 	// name so the computed sandbox-name convention still resolves. The sandbox
-	// name itself is resolved internally by PullFileFromSandbox.
+	// name itself is resolved internally by WriteFile.
 	workspaceID := name
 	if ws.Id != nil {
 		workspaceID = ws.Id.String()
@@ -97,7 +97,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 		filename = *req.Name
 	}
 
-	if err := s.workspaceManager.PullFileFromSandbox(c.Request().Context(), workspaceID, req.SandboxPath, req.WorkspaceStorePath); err != nil {
+	if err := s.workspaceManager.WriteFile(c.Request().Context(), workspaceID, req.SandboxPath, req.WorkspaceStorePath); err != nil {
 		logging.Error("[server] file transfer failed for workspace %s: %v", name, err)
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": fmt.Sprintf("transfer failure: %v", err),
@@ -105,13 +105,13 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 	}
 
 	// We cannot stat the file on the server file system since files are stored
-	// in the workspace store (sandbox). The size metadata will need to be
-	// retrieved from the workspace store or sandbox via SDK/CLI methods.
+	// in the workspace. The size metadata will need to be
+	// retrieved from the workspace or guest via SDK/CLI methods.
 	// For now, return the file with size 0 or omit size_bytes.
 	file := &protocol.WorkspaceFile{
 		Path:      strPtr(req.WorkspaceStorePath),
 		Name:      strPtr(filename),
-		SizeBytes: nil, // Size not available without workspace store metadata method
+		SizeBytes: nil, // Size not available without workspace metadata method
 		Workspace: strPtr(name),
 	}
 
@@ -119,8 +119,8 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 }
 
 // DownloadWorkspaceFile serves the bytes stored at the workspace-scoped workspace
-// store path back to the client. The path parameter is the workspace store path
-// in the sandbox/workspace store. Bytes are streamed as application/octet-stream;
+// path back to the client. The path parameter is the workspace path.
+// Bytes are streamed as application/octet-stream;
 // no file ID indirection is involved.
 func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string) error {
 	s.mu.Lock()
@@ -130,18 +130,18 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "workspace not found"})
 	}
 
-	// The workspace store path is the target path in the workspace store (sandbox).
-	workspaceStorePath := path
-	if !filepath.IsAbs(workspaceStorePath) {
-		workspaceStorePath = filepath.Join("/", name, path)
+	// The workspace path is the target path in the workspace.
+	workspacePath := path
+	if !filepath.IsAbs(workspacePath) {
+		workspacePath = filepath.Join("/", name, path)
 	}
 
-	// Read the file from the workspace store and stream it to the client.
-	content, err := s.workspaceManager.ReadFileFromWorkspaceStore(c.Request().Context(), workspaceStorePath)
+	// Read the file from the workspace and stream it to the client.
+	content, err := s.workspaceManager.GetFile(c.Request().Context(), workspacePath)
 	if err != nil {
-		logging.Error("[server] read file from workspace store failed: %v", err)
+		logging.Error("[server] read file from workspace failed: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": fmt.Sprintf("read from workspace store failed: %v", err),
+			"error": fmt.Sprintf("read from workspace failed: %v", err),
 		})
 	}
 
@@ -149,8 +149,8 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	return c.Blob(http.StatusOK, "application/octet-stream", content)
 }
 
-// GetWorkspaceFileMetadata returns metadata for a file stored in a workspace store.
-// It retrieves metadata from the workspace store (sandbox).
+// GetWorkspaceFileMetadata returns metadata for a file stored in a workspace.
+// It retrieves metadata from the workspace.
 func (s *server) GetWorkspaceFileMetadata(c echo.Context, name string, path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -159,10 +159,10 @@ func (s *server) GetWorkspaceFileMetadata(c echo.Context, name string, path stri
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "workspace not found"})
 	}
 
-	// The workspace store path is the target path in the workspace store (sandbox).
-	workspaceStorePath := path
-	if !filepath.IsAbs(workspaceStorePath) {
-		workspaceStorePath = filepath.Join("/", name, path)
+	// The workspace path is the target path in the workspace.
+	workspacePath := path
+	if !filepath.IsAbs(workspacePath) {
+		workspacePath = filepath.Join("/", name, path)
 	}
 
 	// Resolve the workspace identifier for sandbox-name resolution.
@@ -172,20 +172,20 @@ func (s *server) GetWorkspaceFileMetadata(c echo.Context, name string, path stri
 		workspaceID = ws.Id.String()
 	}
 
-	// Get file stats from the sandbox.
-	size, updatedAt, err := s.workspaceManager.GetFileStatsFromSandbox(c.Request().Context(), workspaceID, workspaceStorePath)
+	// Get file stats from the workspace.
+	size, updatedAt, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
-		logging.Error("[server] get file stats from workspace store failed: %v", err)
+		logging.Error("[server] get file stats from workspace failed: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": fmt.Sprintf("get file stats from workspace store failed: %v", err),
+			"error": fmt.Sprintf("get file stats from workspace failed: %v", err),
 		})
 	}
 
 	// Build the metadata response.
-	nameStr := filepath.Base(workspaceStorePath)
+	nameStr := filepath.Base(workspacePath)
 
 	metadata := &protocol.WorkspaceFileMetadata{
-		Path:      &workspaceStorePath,
+		Path:      &workspacePath,
 		Name:      &nameStr,
 		SizeBytes: intPtr(int(size)),
 		UpdatedAt: updatedAt,
