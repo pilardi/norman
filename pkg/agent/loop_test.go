@@ -1054,6 +1054,27 @@ func (f *FakeOpenShellClient) PushFileToSandbox(ctx context.Context, workspace, 
 	return nil
 }
 
+func (f *FakeOpenShellClient) ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return nil, fmt.Errorf("ReadFileFromWorkspaceStore not yet implemented in FakeOpenShellClient")
+}
+
+func (f *FakeOpenShellClient) GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return 0, nil, fmt.Errorf("GetFileStatsFromSandbox not yet implemented in FakeOpenShellClient")
+}
+
+func (f *FakeOpenShellClient) ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return []string{}, nil
+}
+
 // --- Task Cap Tests (Phase 1) ---
 
 func TestTaskCapEnforcement(t *testing.T) {

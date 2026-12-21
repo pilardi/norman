@@ -24,15 +24,15 @@ import (
 // FakeWorkspaceManager is a test double that implements the env.Workspace interface
 // for file transfer testing without requiring a real OpenShell gateway.
 type FakeWorkspaceManager struct {
-	mu                sync.Mutex
-	sandboxFiles      map[string][]byte
+	mu                  sync.Mutex
+	sandboxFiles        map[string][]byte
 	workspaceStoreFiles map[string][]byte
 }
 
 // NewFakeWorkspaceManager creates a new fake workspace manager for testing.
 func NewFakeWorkspaceManager() *FakeWorkspaceManager {
 	return &FakeWorkspaceManager{
-		sandboxFiles:      make(map[string][]byte),
+		sandboxFiles:        make(map[string][]byte),
 		workspaceStoreFiles: make(map[string][]byte),
 	}
 }

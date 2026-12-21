@@ -37,12 +37,11 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 		fileName := filepath.Base(filePath)
 
 		// Get file metadata
-		size, updatedAt, err := s.workspaceManager.GetFileStatsFromSandbox(c.Request().Context(), name, filePath)
+		size, _, err := s.workspaceManager.GetFileStatsFromSandbox(c.Request().Context(), name, filePath)
 		if err != nil {
 			logging.Error("[server] get file stats from workspace store failed for %s: %v", filePath, err)
 			// Continue with size 0 if metadata retrieval fails
 			size = 0
-			updatedAt = nil
 		}
 
 		file := &protocol.WorkspaceFile{
@@ -50,10 +49,6 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 			Name:      &fileName,
 			SizeBytes: intPtr(int(size)),
 			Workspace: &name,
-		}
-		if updatedAt != nil {
-			// Note: WorkspaceFile doesn't have updatedAt field in the schema,
-			// but we include it in the metadata if needed. For now, just the basic fields.
 		}
 		workspaceFiles = append(workspaceFiles, file)
 	}
