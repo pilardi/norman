@@ -250,7 +250,7 @@ paths:
   /api/workspaces/{name}/files/{path}:
     get:
       tags: [file]
-      summary: Download a file from a workspace (server-side path → client bytes)
+      summary: Download a file from a workspace (workspace store path → client bytes)
       operationId: downloadWorkspaceFile
       parameters:
         - name: name
@@ -277,7 +277,7 @@ paths:
   /api/workspaces/{name}/files/upload:
     post:
       tags: [file]
-      summary: Upload a file from sandbox to server-side path (sandbox path → server path)
+      summary: Upload a file from sandbox to workspace store (sandbox path → workspace store path)
       operationId: uploadWorkspaceFile
       parameters:
         - name: name
@@ -293,7 +293,7 @@ paths:
               $ref: "#/components/schemas/WorkspaceFileUploadRequest"
       responses:
         "201":
-          description: File uploaded to server-side path
+          description: File uploaded to workspace store
           content:
             application/json:
               schema:
@@ -2376,8 +2376,8 @@ components:
       properties:
         path:
           type: string
-          description: Server-side path where the file is stored (workspace-scoped)
-          example: "files/my-project/artifact.zip"
+          description: Workspace store path where the file is stored (workspace-scoped)
+          example: "/workspace/artifact.zip"
         name:
           type: string
           description: File basename extracted from the sandbox path
@@ -2392,15 +2392,19 @@ components:
 
     WorkspaceFileUploadRequest:
       type: object
-      required: [sandbox_path]
+      required: [sandbox_path, workspace_store_path]
       properties:
         sandbox_path:
           type: string
-          description: Sandbox-side path to upload (absolute path inside guest)
+          description: Sandbox-side path to upload from (absolute path inside guest)
           example: "/sandbox/artifact.zip"
+        workspace_store_path:
+          type: string
+          description: Target workspace store path where the file should be stored (workspace-scoped path inside the workspace store)
+          example: "/workspace/artifact.zip"
         name:
           type: string
-          description: Optional file basename override (defaults to sandbox path basename)
+          description: Optional file basename override (defaults to sandbox path basename or workspace store path basename)
           example: "artifact.zip"
 
     WorkspaceFileMetadata:
@@ -2408,8 +2412,8 @@ components:
       properties:
         path:
           type: string
-          description: Server-side path where the file is stored (workspace-scoped)
-          example: "files/my-project/artifact.zip"
+          description: Workspace store path where the file is stored (workspace-scoped)
+          example: "/workspace/artifact.zip"
         name:
           type: string
           description: File basename extracted from the sandbox path

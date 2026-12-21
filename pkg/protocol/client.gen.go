@@ -465,21 +465,21 @@ type ClientInterface interface {
 	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
 	ListWorkspaceFiles(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UploadWorkspaceFileWithBody Upload a file from sandbox to server-side path (sandbox path → server path)
+	// UploadWorkspaceFileWithBody Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
 	UploadWorkspaceFileWithBody(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UploadWorkspaceFile Upload a file from sandbox to server-side path (sandbox path → server path)
+	// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
 	UploadWorkspaceFile(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DownloadWorkspaceFile Download a file from a workspace (server-side path → client bytes)
+	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
 	//
 	// Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
 	DownloadWorkspaceFile(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1534,7 +1534,7 @@ func (c *Client) ListWorkspaceFiles(ctx context.Context, name string, reqEditors
 	return c.Client.Do(req)
 }
 
-// UploadWorkspaceFileWithBody Upload a file from sandbox to server-side path (sandbox path → server path)
+// UploadWorkspaceFileWithBody Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 //
 // Takes any type of body and a specified content type.
 //
@@ -1551,7 +1551,7 @@ func (c *Client) UploadWorkspaceFileWithBody(ctx context.Context, name string, c
 	return c.Client.Do(req)
 }
 
-// UploadWorkspaceFile Upload a file from sandbox to server-side path (sandbox path → server path)
+// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1568,7 +1568,7 @@ func (c *Client) UploadWorkspaceFile(ctx context.Context, name string, body Uplo
 	return c.Client.Do(req)
 }
 
-// DownloadWorkspaceFile Download a file from a workspace (server-side path → client bytes)
+// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
 //
 // Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
 func (c *Client) DownloadWorkspaceFile(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4313,21 +4313,21 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
 	ListWorkspaceFilesWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*ListWorkspaceFilesResponse, error)
 
-	// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to server-side path (sandbox path → server path)
+	// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
 	UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
 
-	// UploadWorkspaceFileWithResponse Upload a file from sandbox to server-side path (sandbox path → server path)
+	// UploadWorkspaceFileWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
 	UploadWorkspaceFileWithResponse(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
 
-	// DownloadWorkspaceFileWithResponse Download a file from a workspace (server-side path → client bytes)
+	// DownloadWorkspaceFileWithResponse Download a file from a workspace (workspace store path → client bytes)
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7307,7 +7307,7 @@ func (c *ClientWithResponses) ListWorkspaceFilesWithResponse(ctx context.Context
 	return ParseListWorkspaceFilesResponse(rsp)
 }
 
-// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to server-side path (sandbox path → server path)
+// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7320,7 +7320,7 @@ func (c *ClientWithResponses) UploadWorkspaceFileWithBodyWithResponse(ctx contex
 	return ParseUploadWorkspaceFileResponse(rsp)
 }
 
-// UploadWorkspaceFileWithResponse Upload a file from sandbox to server-side path (sandbox path → server path)
+// UploadWorkspaceFileWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7333,7 +7333,7 @@ func (c *ClientWithResponses) UploadWorkspaceFileWithResponse(ctx context.Contex
 	return ParseUploadWorkspaceFileResponse(rsp)
 }
 
-// DownloadWorkspaceFileWithResponse Download a file from a workspace (server-side path → client bytes)
+// DownloadWorkspaceFileWithResponse Download a file from a workspace (workspace store path → client bytes)
 //
 // Returns a wrapper object for the known response body format(s).
 //

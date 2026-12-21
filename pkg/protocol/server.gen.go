@@ -1560,9 +1560,9 @@ type WorkspaceFile struct {
 	// Example: artifact.zip
 	Name *string `json:"name,omitempty"`
 
-	// Path Server-side path where the file is stored (workspace-scoped)
+	// Path Workspace store path where the file is stored (workspace-scoped)
 	//
-	// Example: files/my-project/artifact.zip
+	// Example: /workspace/artifact.zip
 	Path *string `json:"path,omitempty"`
 
 	// SizeBytes File size in bytes
@@ -1586,9 +1586,9 @@ type WorkspaceFileMetadata struct {
 	// Example: artifact.zip
 	Name *string `json:"name,omitempty"`
 
-	// Path Server-side path where the file is stored (workspace-scoped)
+	// Path Workspace store path where the file is stored (workspace-scoped)
 	//
-	// Example: files/my-project/artifact.zip
+	// Example: /workspace/artifact.zip
 	Path *string `json:"path,omitempty"`
 
 	// SizeBytes File size in bytes
@@ -1607,15 +1607,20 @@ type WorkspaceFileMetadata struct {
 
 // WorkspaceFileUploadRequest defines model for WorkspaceFileUploadRequest.
 type WorkspaceFileUploadRequest struct {
-	// Name Optional file basename override (defaults to sandbox path basename)
+	// Name Optional file basename override (defaults to sandbox path basename or workspace store path basename)
 	//
 	// Example: artifact.zip
 	Name *string `json:"name,omitempty"`
 
-	// SandboxPath Sandbox-side path to upload (absolute path inside guest)
+	// SandboxPath Sandbox-side path to upload from (absolute path inside guest)
 	//
 	// Example: /sandbox/artifact.zip
 	SandboxPath string `json:"sandbox_path"`
+
+	// WorkspaceStorePath Target workspace store path where the file should be stored (workspace-scoped path inside the workspace store)
+	//
+	// Example: /workspace/artifact.zip
+	WorkspaceStorePath string `json:"workspace_store_path"`
 }
 
 // WorkspaceMap Map of workspace_id -> WorkspaceConfig
@@ -1886,10 +1891,10 @@ type ServerInterface interface {
 	// ListWorkspaceFiles List files in a workspace (path-based, workspace-scoped)
 	// (GET /api/workspaces/{name}/files)
 	ListWorkspaceFiles(ctx echo.Context, name string) error
-	// UploadWorkspaceFile Upload a file from sandbox to server-side path (sandbox path → server path)
+	// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
 	// (POST /api/workspaces/{name}/files/upload)
 	UploadWorkspaceFile(ctx echo.Context, name string) error
-	// DownloadWorkspaceFile Download a file from a workspace (server-side path → client bytes)
+	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
 	// (GET /api/workspaces/{name}/files/{path})
 	DownloadWorkspaceFile(ctx echo.Context, name string, path string) error
 	// GetWorkspaceFileMetadata Get metadata for a file in a workspace

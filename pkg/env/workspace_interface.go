@@ -60,12 +60,21 @@ type Workspace interface {
 	DeleteWorkspaceResources(ctx context.Context, workspace string) error
 
 	// File transfer (workspace-scoped)
-	// PullFileFromSandbox pulls a sandbox-side file into server-side storage.
+	// PullFileFromSandbox pulls a sandbox-side file into the workspace store.
 	// The sandbox name is resolved internally via the manager's definition cache.
-	PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error
+	PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, workspaceStorePath string) error
 
-	// PushFileToSandbox pushes a server-side file into a sandbox path.
-	PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error
+	// PushFileToSandbox pushes a file from the workspace store into a sandbox path.
+	PushFileToSandbox(ctx context.Context, workspace, workspaceStorePath, sandboxPath string) error
+
+	// ReadFileFromWorkspaceStore reads a file from the workspace store.
+	ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error)
+
+	// GetFileStatsFromSandbox gets file stats (size, updated_at) for a file from the sandbox.
+	GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error)
+
+	// ListFilesFromWorkspaceStore lists files in the workspace store (sandbox) for a given workspace and root path.
+	ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error)
 
 	// Definition management
 	// SetDefinition assigns a workspace definition to the manager's cache.

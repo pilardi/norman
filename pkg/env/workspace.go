@@ -501,67 +501,67 @@ func (m *WorkspaceManager) GetSessionWorkspace(sessionId string) (string, error)
 	return session.workspace, nil
 }
 
-// PullFileFromSandbox downloads a file from the sandbox path into server-side
-// storage. It tries the SDK Files().Download first; when the SDK transport is
+// PullFileFromSandbox downloads a file from the sandbox path into the workspace store.
+// It tries the SDK Files().Download first; when the SDK transport is
 // unavailable (ErrTransportNotAvailable) it falls back to the OpenShell CLI
 // sandbox download command (SSH-proxy/tar transfer to the resolved gateway).
 // The sandbox name is resolved internally via the manager's definition cache.
-func (m *WorkspaceManager) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, serverPath string) error {
+func (m *WorkspaceManager) PullFileFromSandbox(ctx context.Context, workspace, sandboxPath, workspaceStorePath string) error {
 	sandboxName, err := m.SandboxName(workspace)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-	err = m.client.client.Files().Download(ctx, workspace, sandboxName, sandboxPath, serverPath)
+	err = m.client.client.Files().Download(ctx, workspace, sandboxName, sandboxPath, workspaceStorePath)
 	if err == nil {
 		return nil
 	}
 
 	if errors.Is(err, v1.ErrTransportNotAvailable) {
 		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
-			"workspace", workspace, "sandbox", sandboxName, "sandbox_path", sandboxPath, "server_path", serverPath)
-		return m.cliDownload(ctx, sandboxName, sandboxPath, serverPath)
+			"workspace", workspace, "sandbox", sandboxName, "sandbox_path", sandboxPath, "workspace_store_path", workspaceStorePath)
+		return m.cliDownload(ctx, sandboxName, sandboxPath, workspaceStorePath)
 	}
 
 	logging.Error("[env] SDK file download failed", "error", err)
-	return fmt.Errorf("download %s -> %s: %w", sandboxPath, serverPath, err)
+	return fmt.Errorf("download %s -> %s: %w", sandboxPath, workspaceStorePath, err)
 }
 
-// PushFileToSandbox uploads a file from server-side storage into the sandbox
+// PushFileToSandbox uploads a file from the workspace store into the sandbox
 // path. It tries the SDK Files().Upload first; when the SDK transport is
 // unavailable it falls back to the OpenShell CLI sandbox upload command.
-func (m *WorkspaceManager) PushFileToSandbox(ctx context.Context, workspace, serverPath, sandboxPath string) error {
+func (m *WorkspaceManager) PushFileToSandbox(ctx context.Context, workspace, workspaceStorePath, sandboxPath string) error {
 	sandboxName, err := m.SandboxName(workspace)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-	err = m.client.client.Files().Upload(ctx, workspace, sandboxName, serverPath, sandboxPath)
+	err = m.client.client.Files().Upload(ctx, workspace, sandboxName, workspaceStorePath, sandboxPath)
 	if err == nil {
 		return nil
 	}
 
 	if errors.Is(err, v1.ErrTransportNotAvailable) {
 		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
-			"workspace", workspace, "sandbox", sandboxName, "server_path", serverPath, "sandbox_path", sandboxPath)
-		return m.cliUpload(ctx, sandboxName, serverPath, sandboxPath)
+			"workspace", workspace, "sandbox", sandboxName, "workspace_store_path", workspaceStorePath, "sandbox_path", sandboxPath)
+		return m.cliUpload(ctx, sandboxName, workspaceStorePath, sandboxPath)
 	}
 
 	logging.Error("[env] SDK file upload failed", "error", err)
-	return fmt.Errorf("upload %s -> %s: %w", serverPath, sandboxPath, err)
+	return fmt.Errorf("upload %s -> %s: %w", workspaceStorePath, sandboxPath, err)
 }
 
 // cliDownload shells out to the OpenShell CLI `sandbox download` command, which
 // performs SSH-proxy/tar transfer to the resolved gateway endpoint. Errors and
 // output are logged; the gateway endpoint is config-driven, never hardcoded.
-func (m *WorkspaceManager) cliDownload(ctx context.Context, sandboxName, sandboxPath, serverPath string) error {
+func (m *WorkspaceManager) cliDownload(ctx context.Context, sandboxName, sandboxPath, workspaceStorePath string) error {
 	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "download",
 		"--gateway-endpoint", m.client.gateway,
-		sandboxName, sandboxPath, serverPath)
+		sandboxName, sandboxPath, workspaceStorePath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		logging.Error("[env] CLI file download failed", "error", err, "output", string(out))
-		return fmt.Errorf("CLI download %s -> %s: %w", sandboxPath, serverPath, err)
+		return fmt.Errorf("CLI download %s -> %s: %w", sandboxPath, workspaceStorePath, err)
 	}
 	logging.Info("[env] CLI file download completed", "sandbox", sandboxName, "output", string(out))
 	return nil
@@ -569,15 +569,156 @@ func (m *WorkspaceManager) cliDownload(ctx context.Context, sandboxName, sandbox
 
 // cliUpload shells out to the OpenShell CLI `sandbox upload` command, which
 // performs SSH-proxy/tar transfer to the resolved gateway endpoint.
-func (m *WorkspaceManager) cliUpload(ctx context.Context, sandboxName, serverPath, sandboxPath string) error {
+func (m *WorkspaceManager) cliUpload(ctx context.Context, sandboxName, workspaceStorePath, sandboxPath string) error {
 	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "upload",
 		"--gateway-endpoint", m.client.gateway,
-		sandboxName, serverPath, sandboxPath)
+		sandboxName, workspaceStorePath, sandboxPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		logging.Error("[env] CLI file upload failed", "error", err, "output", string(out))
-		return fmt.Errorf("CLI upload %s -> %s: %w", serverPath, sandboxPath, err)
+		return fmt.Errorf("CLI upload %s -> %s: %w", workspaceStorePath, sandboxPath, err)
 	}
 	logging.Info("[env] CLI file upload completed", "sandbox", sandboxName, "output", string(out))
 	return nil
+}
+
+// ReadFileFromWorkspaceStore reads a file from the workspace store.
+// In the OpenShell SDK implementation, this would use the SDK's file reading
+// mechanisms or CLI commands to retrieve file content from the workspace store
+// without storing on the server file system. For now, this is a placeholder
+// that returns an error indicating the method is not yet implemented in the SDK.
+func (m *WorkspaceManager) ReadFileFromWorkspaceStore(ctx context.Context, workspaceStorePath string) ([]byte, error) {
+	// The OpenShell SDK's FileInterface only has Upload and Download methods
+	// that work with file paths. There are no built-in methods for reading
+	// file content directly from the workspace store without using file paths.
+	// This method would need to be implemented using the SDK's file reading
+	// mechanisms or CLI commands when they become available.
+	return nil, fmt.Errorf("ReadFileFromWorkspaceStore not yet implemented - requires SDK/CLI file reading method")
+}
+
+// GetFileStatsFromSandbox gets file stats (size, updated_at) for a file from the sandbox.
+func (m *WorkspaceManager) GetFileStatsFromSandbox(ctx context.Context, workspace, sandboxPath string) (size int64, updatedAt *time.Time, err error) {
+	if m.client == nil || m.client.client == nil {
+		return 0, nil, fmt.Errorf("GetFileStatsFromSandbox not yet implemented - requires SDK/CLI file reading method")
+	}
+
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return 0, nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Run stat command to get file size and modification time
+	// stat -c "%s %Y" <file-path> returns: size mtime (unix timestamp)
+	cmd := []string{"stat", "-c", "%s %Y", sandboxPath}
+	result, err := m.client.RunCommand(ctx, defaultProvider, sandboxName, cmd)
+	if err != nil {
+		return 0, nil, fmt.Errorf("stat file %s in sandbox %s: %w", sandboxPath, sandboxName, err)
+	}
+
+	if result.ExitCode != 0 {
+		return 0, nil, fmt.Errorf("stat command failed with exit code %d: %s", result.ExitCode, string(result.Stderr))
+	}
+
+	// Parse output: "size mtime"
+	output := strings.TrimSpace(string(result.Stdout))
+	parts := strings.Split(output, " ")
+	if len(parts) < 2 {
+		return 0, nil, fmt.Errorf("unexpected stat output: %s", output)
+	}
+
+	size, err = parseInt64OrDefault(parts[0], 0)
+	if err != nil {
+		return 0, nil, fmt.Errorf("parse stat size: %w", err)
+	}
+
+	mtime, err := parseInt64OrDefault(parts[1], 0)
+	if err != nil {
+		return 0, nil, fmt.Errorf("parse stat mtime: %w", err)
+	}
+
+	updatedAtTime := time.Unix(mtime, 0)
+	return size, &updatedAtTime, nil
+}
+
+// ListFilesFromWorkspaceStore lists files in the workspace store (sandbox) for a given workspace and root path.
+func (m *WorkspaceManager) ListFilesFromWorkspaceStore(ctx context.Context, workspace, workspaceStoreRoot string) ([]string, error) {
+	if m.client == nil || m.client.client == nil {
+		// File listing from workspace store is not yet implemented - return empty list
+		return []string{}, nil
+	}
+
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Run find command to list files in the workspace store root
+	// find <workspaceStoreRoot> -type f
+	cmd := []string{"find", workspaceStoreRoot, "-type", "f"}
+	result, err := m.client.RunCommand(ctx, defaultProvider, sandboxName, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("list files in workspace store %s in sandbox %s: %w", workspaceStoreRoot, sandboxName, err)
+	}
+
+	if result.ExitCode != 0 {
+		// If find fails or returns no files, check if it's because the directory doesn't exist
+		// or if it's just empty.
+		if len(strings.TrimSpace(string(result.Stdout))) == 0 && len(strings.TrimSpace(string(result.Stderr))) == 0 {
+			return []string{}, nil
+		}
+		return nil, fmt.Errorf("find command failed with exit code %d: %s", result.ExitCode, string(result.Stderr))
+	}
+
+	// Parse output: list of file paths
+	output := strings.TrimSpace(string(result.Stdout))
+	if output == "" {
+		return []string{}, nil
+	}
+
+	files := strings.Split(output, "\n")
+	var resultFiles []string
+	for _, f := range files {
+		f = strings.TrimSpace(f)
+		if f != "" {
+			resultFiles = append(resultFiles, f)
+		}
+	}
+	return resultFiles, nil
+}
+
+// parseInt64OrDefault parses a string to int64, returning defaultValue on error.
+func parseInt64OrDefault(s string, defaultValue int64) (int64, error) {
+	var result int64
+	var err error
+	// Try to parse as integer
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return defaultValue, fmt.Errorf("invalid number: %s", s)
+		}
+	}
+	result, err = parseInt64(s)
+	if err != nil {
+		return defaultValue, err
+	}
+	return result, nil
+}
+
+// parseInt64 is a simple parser for integer strings.
+func parseInt64(s string) (int64, error) {
+	var result int64
+	var neg bool
+	if len(s) > 0 && s[0] == '-' {
+		neg = true
+		s = s[1:]
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("invalid character: %c", c)
+		}
+		result = result*10 + int64(c-'0')
+	}
+	if neg {
+		result = -result
+	}
+	return result, nil
 }
