@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/norman/norman/pkg/client"
 	"github.com/norman/norman/pkg/protocol"
@@ -57,56 +56,6 @@ func handleFilesList(ctx context.Context, args []string) error {
 	return nil
 }
 
-// handleFilesGet fetches a server-side workspace file and prints its bytes to
-// stdout (default) or writes them to a local destination file (--dest).
-// Path-based reference; workspace-scoped download endpoint.
-func handleFilesGet(ctx context.Context, args []string, dest string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: norman files get <workspace> <path> [--dest <file>]")
-	}
-
-	name := args[0]
-	path := args[1]
-
-	c, err := client.GetProtocolClient()
-	if err != nil {
-		return fmt.Errorf("failed to create client: %v", err)
-	}
-
-	rsp, err := c.DownloadWorkspaceFile(ctx, name, path)
-	if err != nil {
-		return fmt.Errorf("error downloading file '%s' from workspace '%s': %v", path, name, err)
-	}
-
-	parsed, err := protocol.ParseDownloadWorkspaceFileResponse(rsp)
-	if err != nil {
-		return fmt.Errorf("error parsing response: %v", err)
-	}
-
-	if parsed.StatusCode() != 200 {
-		body := "no body"
-		if len(parsed.Body) > 0 {
-			body = string(parsed.Body)
-		}
-		return fmt.Errorf("server error (%d): %s", parsed.StatusCode(), body)
-	}
-
-	// Write bytes to the local destination file, or print to stdout if no dest.
-	if dest != "" {
-		if err := os.WriteFile(dest, parsed.Body, 0644); err != nil {
-			return fmt.Errorf("write file %s: %v", dest, err)
-		}
-		fmt.Printf("Downloaded '%s' from workspace '%s' to %s (%d bytes)\n", path, name, dest, len(parsed.Body))
-		return nil
-	}
-
-	_, err = os.Stdout.Write(parsed.Body)
-	if err != nil {
-		return fmt.Errorf("write to stdout: %v", err)
-	}
-	return nil
-}
-
 // handleFilesUpload uploads a sandbox file into server-side workspace storage.
 // The client delegates to the server UploadWorkspaceFile endpoint; the server
 // pulls bytes from the sandbox path via the FileTransfer layer.
@@ -123,14 +72,18 @@ func handleFilesUpload(ctx context.Context, args []string, nameOverride string) 
 		namePtr = &nameOverride
 	}
 
+	// Determine the workspace store path (same as sandbox path for upload process)
+	workspaceStorePath := sandboxPath
+
 	c, err := client.GetProtocolClient()
 	if err != nil {
 		return fmt.Errorf("failed to create client: %v", err)
 	}
 
 	body := protocol.WorkspaceFileUploadRequest{
-		SandboxPath: sandboxPath,
-		Name:        namePtr,
+		SandboxPath:        sandboxPath,
+		WorkspaceStorePath: workspaceStorePath,
+		Name:               namePtr,
 	}
 
 	rsp, err := c.UploadWorkspaceFile(ctx, name, body)
@@ -161,21 +114,16 @@ func handleFilesUpload(ctx context.Context, args []string, nameOverride string) 
 	return nil
 }
 
-// handleFilesDownload downloads a server-side workspace file into a local
-// destination file (default: path basename in cwd) or --dest override.
+// handleFilesDownload downloads a server-side workspace file and writes it to
+// a local destination file (--dest) or prints to stdout (--out).
 // Path-based reference; workspace-scoped download endpoint.
-func handleFilesDownload(ctx context.Context, args []string, dest string) error {
+func handleFilesDownload(ctx context.Context, args []string, dest string, out bool) error {
 	if len(args) < 2 {
-		return fmt.Errorf("usage: norman files download <workspace> <path> [--dest <file>]")
+		return fmt.Errorf("usage: norman files download <workspace> <path> [--dest <file> | --out]")
 	}
 
 	name := args[0]
 	path := args[1]
-
-	// Default destination: path basename in the current working directory.
-	if dest == "" {
-		dest = filepath.Base(path)
-	}
 
 	c, err := client.GetProtocolClient()
 	if err != nil {
@@ -200,9 +148,22 @@ func handleFilesDownload(ctx context.Context, args []string, dest string) error 
 		return fmt.Errorf("server error (%d): %s", parsed.StatusCode(), body)
 	}
 
-	if err := os.WriteFile(dest, parsed.Body, 0644); err != nil {
-		return fmt.Errorf("write file %s: %v", dest, err)
+	if out {
+		_, err = os.Stdout.Write(parsed.Body)
+		if err != nil {
+			return fmt.Errorf("write to stdout: %v", err)
+		}
+		fmt.Printf("Downloaded '%s' from workspace '%s' to stdout (%d bytes)\n", path, name, len(parsed.Body))
+		return nil
 	}
-	fmt.Printf("Downloaded '%s' from workspace '%s' to %s (%d bytes)\n", path, name, dest, len(parsed.Body))
-	return nil
+
+	if dest != "" {
+		if err := os.WriteFile(dest, parsed.Body, 0644); err != nil {
+			return fmt.Errorf("write file %s: %v", dest, err)
+		}
+		fmt.Printf("Downloaded '%s' from workspace '%s' to %s (%d bytes)\n", path, name, dest, len(parsed.Body))
+		return nil
+	}
+
+	return fmt.Errorf("must specify either --dest <file> or --out")
 }

@@ -791,13 +791,13 @@ Purpose can be provided inline (--purpose "text"), from a file (-f <path>), or p
 			},
 			{
 				Name:  "files",
-				Usage: "Manage workspace files (list/get/upload/download)",
+				Usage: "Manage workspace files (list/upload/download)",
 				Description: `files — Manage workspace files
 
 Usage: norman files <subcommand> [args...]
 
 Workspace-scoped, path-based file references. Upload pulls a sandbox file into
-server-side storage; download/get serve server-side bytes back to the client.`,
+server-side storage; download serves server-side bytes back to the client.`,
 				Commands: []*cli.Command{
 					{
 						Name:    "list",
@@ -805,23 +805,6 @@ server-side storage; download/get serve server-side bytes back to the client.`,
 						Usage:   "List files stored for a workspace",
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							err := handleFilesList(ctx, cmd.Args().Slice())
-							if err != nil {
-								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-							}
-							return err
-						},
-					},
-					{
-						Name:  "get",
-						Usage: "Fetch a workspace file (print bytes or write to --dest)",
-						Flags: []cli.Flag{
-							&cli.StringFlag{
-								Name:  "dest",
-								Usage: "Local destination file (default: print bytes to stdout)",
-							},
-						},
-						Action: func(ctx context.Context, cmd *cli.Command) error {
-							err := handleFilesGet(ctx, cmd.Args().Slice(), cmd.String("dest"))
 							if err != nil {
 								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 							}
@@ -847,15 +830,29 @@ server-side storage; download/get serve server-side bytes back to the client.`,
 					},
 					{
 						Name:  "download",
-						Usage: "Download a workspace file into a local destination file",
+						Usage: "Download a workspace file to a file (--dest) or stdout (--out)",
 						Flags: []cli.Flag{
 							&cli.StringFlag{
 								Name:  "dest",
-								Usage: "Local destination file (default: path basename in cwd)",
+								Usage: "Local destination file",
+							},
+							&cli.BoolFlag{
+								Name:  "out",
+								Usage: "Print to stdout",
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
-							err := handleFilesDownload(ctx, cmd.Args().Slice(), cmd.String("dest"))
+							dest := cmd.String("dest")
+							out := cmd.Bool("out")
+
+							if dest != "" && out {
+								return fmt.Errorf("cannot specify both --dest and --out")
+							}
+							if dest == "" && !out {
+								return fmt.Errorf("must specify either --dest <file> or --out")
+							}
+
+							err := handleFilesDownload(ctx, cmd.Args().Slice(), dest, out)
 							if err != nil {
 								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 							}

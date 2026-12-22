@@ -87,7 +87,7 @@ STM (active window + compression)
 | File read/write/edit | OpenShell `read`, `write`, `edit` |
 | Search | `ripgrep` / `grep` wrapper |
 | Git operations | `git log`, `git diff`, `git checkout` |
-| File transfer (workspace-scoped) | `publish_file`, `fetch_file` (upload sandbox → server path, download server path → client bytes) |
+| File transfer (workspace-scoped) | `publish_file`, `fetch_file` (upload: client to workspace storage via streaming; download: workspace storage to client via streaming. Server is only an API layer; state is only stored in the workspace. Sandbox connection is completely private to the workspace implementation; nothing (client, server, or agent) knows the sandbox connection exists. `ToolResult` returns path + metadata only, never bytes into LLM context.) |
 
 These are the minimum surface — no skill activation needed.
 
