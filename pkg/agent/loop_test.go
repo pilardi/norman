@@ -1038,23 +1038,16 @@ func (f *FakeOpenShellClient) StartIdleCleanupLoop(timeout time.Duration, stopCh
 	// no-op in fake client
 }
 
-// WriteFile is a no-op for the fake client.
-func (f *FakeOpenShellClient) WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error {
+// PutFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
 	return nil
 }
 
-// ReadFile is a no-op for the fake client.
-func (f *FakeOpenShellClient) ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	// no-op in fake client
-	return nil
-}
-
-func (f *FakeOpenShellClient) GetFile(ctx context.Context, workspacePath string) ([]byte, error) {
+// GetFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
@@ -1065,7 +1058,7 @@ func (f *FakeOpenShellClient) GetFileStats(ctx context.Context, workspace, works
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client
-	return 0, nil, fmt.Errorf("GetFileStats not yet implemented in FakeOpenShellClient")
+	return 0, nil, nil
 }
 
 func (f *FakeOpenShellClient) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {

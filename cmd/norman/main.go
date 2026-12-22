@@ -813,15 +813,23 @@ server-side storage; download serves server-side bytes back to the client.`,
 					},
 					{
 						Name:  "upload",
-						Usage: "Upload a sandbox file into server-side workspace storage",
+						Usage: "Upload a file to the workspace store (client bytes via io.Reader → workspace store path)",
 						Flags: []cli.Flag{
 							&cli.StringFlag{
-								Name:  "name",
-								Usage: "File basename override (defaults to sandbox path basename)",
+								Name:     "workspace-path",
+								Usage:    "Target workspace store path where the file should be stored",
+								Required: true,
+							},
+							&cli.StringFlag{
+								Name:     "in",
+								Usage:    "Source file to upload, or '-' for stdin",
+								Required: true,
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
-							err := handleFilesUpload(ctx, cmd.Args().Slice(), cmd.String("name"))
+							workspacePath := cmd.String("workspace-path")
+							inSource := cmd.String("in")
+							err := handleFilesUpload(ctx, cmd.Args().Slice(), workspacePath, inSource)
 							if err != nil {
 								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 							}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/norman/norman/pkg/client"
@@ -56,37 +57,63 @@ func handleFilesList(ctx context.Context, args []string) error {
 	return nil
 }
 
-// handleFilesUpload uploads a sandbox file into server-side workspace storage.
-// The client delegates to the server UploadWorkspaceFile endpoint; the server
-// pulls bytes from the sandbox path via the FileTransfer layer.
-func handleFilesUpload(ctx context.Context, args []string, nameOverride string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: norman files upload <workspace> <sandbox_path> [--name <basename>]")
+// handleFilesUpload uploads a file to the workspace store (client bytes via io.Reader → workspace store path).
+// Usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>
+// If --in -, the CLI consumes data from os.Stdin (standard input).
+// If --in <file-path>, the CLI opens the file using os.Open(<file-path>).
+func handleFilesUpload(ctx context.Context, args []string, workspacePath string, inSource string) error {
+	if workspacePath == "" {
+		return fmt.Errorf("usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>")
+	}
+	if inSource == "" {
+		return fmt.Errorf("usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>")
 	}
 
-	name := args[0]
-	sandboxPath := args[1]
-
-	var namePtr *string
-	if nameOverride != "" {
-		namePtr = &nameOverride
+	name := ""
+	for i, arg := range args {
+		if arg == "--workspace-path" && i+1 < len(args) {
+			workspacePath = args[i+1]
+		} else if arg == "--in" && i+1 < len(args) {
+			inSource = args[i+1]
+		} else if !startswith(arg, "--") {
+			if name == "" {
+				name = arg
+			}
+		}
 	}
 
-	// Determine the workspace store path (same as sandbox path for upload process)
-	workspaceStorePath := sandboxPath
+	if name == "" {
+		return fmt.Errorf("usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>")
+	}
+	if workspacePath == "" {
+		return fmt.Errorf("usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>")
+	}
+	if inSource == "" {
+		return fmt.Errorf("usage: norman files upload <workspace> --workspace-path <workspace-path> --in <source>")
+	}
+
+	var content io.Reader
+	if inSource == "-" {
+		content = os.Stdin
+	} else {
+		f, err := os.Open(inSource)
+		if err != nil {
+			return fmt.Errorf("failed to open input file %s: %v", inSource, err)
+		}
+		defer func() { _ = f.Close() }()
+		content = f
+	}
 
 	c, err := client.GetProtocolClient()
 	if err != nil {
 		return fmt.Errorf("failed to create client: %v", err)
 	}
 
-	body := protocol.WorkspaceFileUploadRequest{
-		SandboxPath:        sandboxPath,
-		WorkspaceStorePath: workspaceStorePath,
-		Name:               namePtr,
+	params := &protocol.UploadWorkspaceFileParams{
+		WorkspacePath: workspacePath,
 	}
 
-	rsp, err := c.UploadWorkspaceFile(ctx, name, body)
+	rsp, err := c.UploadWorkspaceFileWithBody(ctx, name, params, "application/octet-stream", content)
 	if err != nil {
 		return fmt.Errorf("error uploading file to workspace '%s': %v", name, err)
 	}
@@ -110,60 +137,69 @@ func handleFilesUpload(ctx context.Context, args []string, nameOverride string) 
 	if file.SizeBytes != nil {
 		size = *file.SizeBytes
 	}
-	fmt.Printf("Uploaded '%s' to workspace '%s' as %s (%d bytes)\n", sandboxPath, name, serverPath, size)
+	fmt.Printf("Uploaded to workspace '%s' as %s (%d bytes)\n", name, serverPath, size)
 	return nil
 }
 
-// handleFilesDownload downloads a server-side workspace file and writes it to
-// a local destination file (--dest) or prints to stdout (--out).
-// Path-based reference; workspace-scoped download endpoint.
+// handleFilesDownload downloads a file from a workspace (workspace store path → client bytes via io.ReadCloser).
+// Usage: norman files download <workspace> <workspace-path> --dest <local-file-path> | --out
 func handleFilesDownload(ctx context.Context, args []string, dest string, out bool) error {
 	if len(args) < 2 {
-		return fmt.Errorf("usage: norman files download <workspace> <path> [--dest <file> | --out]")
+		return fmt.Errorf("usage: norman files download <workspace> <workspace-path> --dest <local-file-path> | --out")
 	}
 
 	name := args[0]
-	path := args[1]
+	workspacePath := args[1]
 
 	c, err := client.GetProtocolClient()
 	if err != nil {
 		return fmt.Errorf("failed to create client: %v", err)
 	}
 
-	rsp, err := c.DownloadWorkspaceFile(ctx, name, path)
+	rsp, err := c.DownloadWorkspaceFile(ctx, name, workspacePath)
 	if err != nil {
-		return fmt.Errorf("error downloading file '%s' from workspace '%s': %v", path, name, err)
+		return fmt.Errorf("error downloading file '%s' from workspace '%s': %v", workspacePath, name, err)
 	}
+	defer rsp.Body.Close()
 
-	parsed, err := protocol.ParseDownloadWorkspaceFileResponse(rsp)
-	if err != nil {
-		return fmt.Errorf("error parsing response: %v", err)
-	}
-
-	if parsed.StatusCode() != 200 {
-		body := "no body"
-		if len(parsed.Body) > 0 {
-			body = string(parsed.Body)
+	if rsp.StatusCode != 200 {
+		var body string
+		bodyBytes, err := io.ReadAll(rsp.Body)
+		if err != nil {
+			body = fmt.Sprintf("error reading body: %v", err)
+		} else {
+			body = string(bodyBytes)
 		}
-		return fmt.Errorf("server error (%d): %s", parsed.StatusCode(), body)
+		return fmt.Errorf("server error (%d): %s", rsp.StatusCode, body)
 	}
 
 	if out {
-		_, err = os.Stdout.Write(parsed.Body)
+		_, err = io.Copy(os.Stdout, rsp.Body)
 		if err != nil {
 			return fmt.Errorf("write to stdout: %v", err)
 		}
-		fmt.Printf("Downloaded '%s' from workspace '%s' to stdout (%d bytes)\n", path, name, len(parsed.Body))
+		fmt.Printf("Downloaded '%s' from workspace '%s' to stdout\n", workspacePath, name)
 		return nil
 	}
 
 	if dest != "" {
-		if err := os.WriteFile(dest, parsed.Body, 0644); err != nil {
+		f, err := os.Create(dest)
+		if err != nil {
+			return fmt.Errorf("create file %s: %v", dest, err)
+		}
+		defer func() { _ = f.Close() }()
+
+		_, err = io.Copy(f, rsp.Body)
+		if err != nil {
 			return fmt.Errorf("write file %s: %v", dest, err)
 		}
-		fmt.Printf("Downloaded '%s' from workspace '%s' to %s (%d bytes)\n", path, name, dest, len(parsed.Body))
+		fmt.Printf("Downloaded '%s' from workspace '%s' to %s\n", workspacePath, name, dest)
 		return nil
 	}
 
 	return fmt.Errorf("must specify either --dest <file> or --out")
+}
+
+func startswith(s, prefix string) bool {
+	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }

@@ -9,14 +9,13 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/norman/norman/pkg/config"
-	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/protocol"
 )
 
 // newTestServer builds a minimal server for handler-level tests without any
-// OpenShell SDK involvement. The workspace manager carries a nil client — the
-// file handlers under test never touch sandbox resources, so nil is safe here.
+// OpenShell SDK involvement. The workspace manager is a FakeWorkspaceManager —
+// the file handlers under test use the fake implementation for file operations.
 // Full purge/sandbox integration is covered by the E2E verification in real
 // OpenShell, not by these unit tests.
 func newTestServer(t *testing.T) *server {
@@ -31,7 +30,7 @@ func newTestServer(t *testing.T) *server {
 	return &server{
 		cfg:              cfg,
 		store:            store,
-		workspaceManager: env.NewWorkspaceManager(nil, "http://localhost"),
+		workspaceManager: NewFakeWorkspaceManager(),
 		workspaces:       make(map[string]*protocol.Workspace),
 	}
 }
@@ -125,43 +124,36 @@ func TestDownloadWorkspaceFileHandler(t *testing.T) {
 }
 
 // TestUploadWorkspaceFileValidation covers the request-validation path that
-// returns before any sandbox transfer: an empty sandbox_path yields 400, and
-// an unregistered workspace yields 404. The actual byte transfer (SDK/CLI
-// fallback) is exercised by the E2E verification, not by these unit tests.
+// returns before any transfer: an empty workspace_path yields 400, and
+// an unregistered workspace yields 404.
 func TestUploadWorkspaceFileValidation(t *testing.T) {
 	s := newTestServer(t)
 	e := echo.New()
 
-	// Empty sandbox_path → 400.
-	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/alpha/files/upload", bytes.NewReader([]byte(`{"sandbox_path":""}`)))
-	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	// Empty workspace_path → 400.
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/alpha/files/upload?workspace_path=", bytes.NewReader([]byte("test content")))
+	req.Header.Set(echo.HeaderContentType, "application/octet-stream")
 	res := httptest.NewRecorder()
 	c := e.NewContext(req, res)
-	if err := s.UploadWorkspaceFile(c, "alpha"); err != nil {
+	params := protocol.UploadWorkspaceFileParams{
+		WorkspacePath: "",
+	}
+	if err := s.UploadWorkspaceFile(c, "alpha", params); err != nil {
 		t.Fatalf("UploadWorkspaceFile error: %v", err)
 	}
 	if res.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", res.Code, http.StatusBadRequest)
 	}
 
-	// Empty workspace_store_path → 400.
-	req2 := httptest.NewRequest(http.MethodPost, "/api/workspaces/alpha/files/upload", bytes.NewReader([]byte(`{"sandbox_path":"/tmp/report.bin","workspace_store_path":""}`)))
-	req2.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	res2 := httptest.NewRecorder()
-	c2 := e.NewContext(req2, res2)
-	if err := s.UploadWorkspaceFile(c2, "alpha"); err != nil {
-		t.Fatalf("UploadWorkspaceFile error: %v", err)
-	}
-	if res2.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", res2.Code, http.StatusBadRequest)
-	}
-
 	// Unregistered workspace → 404.
-	req3 := httptest.NewRequest(http.MethodPost, "/api/workspaces/ghost/files/upload", bytes.NewReader([]byte(`{"sandbox_path":"/tmp/report.bin","workspace_store_path":"/workspace/report.bin"}`)))
-	req3.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	req3 := httptest.NewRequest(http.MethodPost, "/api/workspaces/ghost/files/upload?workspace_path=/workspace/test.bin", bytes.NewReader([]byte("test content")))
+	req3.Header.Set(echo.HeaderContentType, "application/octet-stream")
 	res3 := httptest.NewRecorder()
 	c3 := e.NewContext(req3, res3)
-	if err := s.UploadWorkspaceFile(c3, "ghost"); err != nil {
+	params3 := protocol.UploadWorkspaceFileParams{
+		WorkspacePath: "/workspace/test.bin",
+	}
+	if err := s.UploadWorkspaceFile(c3, "ghost", params3); err != nil {
 		t.Fatalf("UploadWorkspaceFile(ghost) error: %v", err)
 	}
 	if res3.Code != http.StatusNotFound {

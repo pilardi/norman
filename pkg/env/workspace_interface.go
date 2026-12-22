@@ -4,6 +4,7 @@ package env
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -60,14 +61,13 @@ type Workspace interface {
 	DeleteWorkspaceResources(ctx context.Context, workspace string) error
 
 	// File operations
-	// WriteFile writes a file from the guest environment into the workspace.
-	WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error
+	// PutFile uploads content to the workspace's storage.
+	// The server streams the io.Reader directly to the sandbox storage.
+	PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error
 
-	// ReadFile reads a file from the workspace into the guest environment.
-	ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error
-
-	// GetFile reads a file's content from the workspace.
-	GetFile(ctx context.Context, workspacePath string) ([]byte, error)
+	// GetFile downloads content from the workspace's storage.
+	// The workspace streams the sandbox file content into the returned io.ReadCloser.
+	GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error)
 
 	// GetFileStats gets file stats (size, updated_at) for a file in the workspace.
 	GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error)

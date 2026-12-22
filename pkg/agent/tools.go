@@ -454,29 +454,22 @@ func (l *Loop) handlePublishFile(ctx context.Context, sessionId string, argsRaw 
 		return formatToolResult("error", "", "publish_file requires a 'sandbox_path' field (string)"), 1, fmt.Errorf("publish_file requires a 'sandbox_path' field (string)")
 	}
 
+	workspaceStorePath, ok := args["workspace_store_path"].(string)
+	if !ok || workspaceStorePath == "" {
+		return formatToolResult("error", "", "publish_file requires a 'workspace_store_path' field (string)"), 1, fmt.Errorf("publish_file requires a 'workspace_store_path' field (string)")
+	}
+
 	serverURL, err := l.serverURL()
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("publish_file server URL: %w", err).Error()), 1, err
 	}
 
-	// Build the upload request JSON body (compact, no spaces — safe for
-	// strings.Fields token splitting in RunCommand).
-	var namePtr *string
-	if n, ok := args["name"].(string); ok && n != "" {
-		namePtr = &n
-	}
-	body := protocol.WorkspaceFileUploadRequest{
-		SandboxPath: sandboxPath,
-		Name:        namePtr,
-	}
-	jsonBody, err := json.Marshal(body)
-	if err != nil {
-		return formatToolResult("error", "", fmt.Errorf("encode upload body: %w", err).Error()), 1, err
-	}
-
+	// Build the curl command to upload the file from the sandbox path to the workspace store path.
+	// The upload endpoint expects application/octet-stream with the file content in the request body
+	// and workspace_path as a query parameter.
 	cmd := fmt.Sprintf(
-		"curl -s -X POST %s/api/workspaces/%s/files/upload -H Content-Type:application/json -d %s",
-		serverURL, workspace, string(jsonBody),
+		"curl -s -X POST '%s/api/workspaces/%s/files/upload?workspace_path=%s' -H 'Content-Type:application/octet-stream' --data-binary '@%s'",
+		serverURL, workspace, workspaceStorePath, sandboxPath,
 	)
 
 	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
@@ -487,19 +480,19 @@ func (l *Loop) handlePublishFile(ctx context.Context, sessionId string, argsRaw 
 		return formatToolResult("error", "", fmt.Sprintf("publish_file curl failed (exit %d). Output: %s", exitCode, output)), exitCode, nil
 	}
 
-	// Parse the server response JSON into WorkspaceFile metadata.
-	var file protocol.WorkspaceFile
-	if err := json.Unmarshal([]byte(output), &file); err != nil {
+	// Parse the server response JSON into WorkspaceFileMetadata.
+	var metadata protocol.WorkspaceFileMetadata
+	if err := json.Unmarshal([]byte(output), &metadata); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse publish_file response: %w", err).Error()), 1, err
 	}
 
 	path := ""
-	if file.Path != nil {
-		path = *file.Path
+	if metadata.Path != nil {
+		path = *metadata.Path
 	}
 	size := 0
-	if file.SizeBytes != nil {
-		size = *file.SizeBytes
+	if metadata.SizeBytes != nil {
+		size = *metadata.SizeBytes
 	}
 
 	return formatToolResult("success", fmt.Sprintf("Published file %s (%d bytes)", path, size), ""), exitCode, nil

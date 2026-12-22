@@ -66,22 +66,12 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 	return c.JSON(http.StatusOK, workspaceFiles)
 }
 
-// UploadWorkspaceFile writes bytes from a guest path into the workspace.
-// The guest path and workspace path come from the request.
-// Transfer goes through the WorkspaceManager's WriteFile method
-// (SDK Files().Download with CLI fallback).
-func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
-	var req protocol.WorkspaceFileUploadRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-	}
-
-	if req.SandboxPath == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "sandbox_path must not be empty"})
-	}
-
-	if req.WorkspaceStorePath == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "workspace_store_path must not be empty"})
+// UploadWorkspaceFile uploads a file to the workspace store (client bytes via io.Reader → workspace store path).
+// The workspace_path is provided as a query parameter.
+// The file content is streamed from the request body (io.Reader).
+func (s *server) UploadWorkspaceFile(c echo.Context, name string, params protocol.UploadWorkspaceFileParams) error {
+	if params.WorkspacePath == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "workspace_path must not be empty"})
 	}
 
 	s.mu.Lock()
@@ -94,28 +84,28 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 
 	// Resolve the workspace identifier for sandbox-name resolution. Persisted
 	// workspaces loaded from disk may have a nil ID; fall back to the workspace
-	// name so the computed sandbox-name convention still resolves. The sandbox
-	// name itself is resolved internally by WriteFile.
+	// name so the computed sandbox-name convention still resolves.
 	workspaceID := name
 	if ws.Id != nil {
 		workspaceID = ws.Id.String()
 	}
 
-	// Filename: request override if provided, else workspace store path basename.
-	filename := filepath.Base(req.WorkspaceStorePath)
-	if req.Name != nil && *req.Name != "" {
-		filename = *req.Name
+	// Read the file content from the request body (io.Reader)
+	content := c.Request().Body
+	if content == nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "request body is required"})
 	}
 
-	if err := s.workspaceManager.WriteFile(c.Request().Context(), workspaceID, req.SandboxPath, req.WorkspaceStorePath); err != nil {
-		logging.Error(fmt.Sprintf("[server] file transfer failed for workspace %s: %v", name, err))
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error": fmt.Sprintf("transfer failure: %v", err),
+	// Upload the file to the workspace store via the WorkspaceManager's PutFile method.
+	if err := s.workspaceManager.PutFile(c.Request().Context(), workspaceID, params.WorkspacePath, content); err != nil {
+		logging.Error(fmt.Sprintf("[server] file upload to workspace failed for %s: %v", name, err))
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("upload to workspace failed: %v", err),
 		})
 	}
 
 	// Get file stats from the workspace.
-	workspacePath := req.WorkspaceStorePath
+	workspacePath := params.WorkspacePath
 	if !filepath.IsAbs(workspacePath) {
 		workspacePath = filepath.Join("/", name, workspacePath)
 	}
@@ -130,7 +120,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 	}
 
 	// Build the metadata response.
-	nameStr := filename
+	nameStr := filepath.Base(workspacePath)
 
 	metadata := &protocol.WorkspaceFileMetadata{
 		Path:      &workspacePath,
@@ -145,7 +135,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string) error {
 
 // DownloadWorkspaceFile serves the bytes stored at the workspace-scoped workspace
 // path back to the client. The path parameter is the workspace path.
-// Bytes are streamed as application/octet-stream;
+// Bytes are streamed as application/octet-stream via io.ReadCloser;
 // no file ID indirection is involved.
 func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string) error {
 	s.mu.Lock()
@@ -161,17 +151,25 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 		workspacePath = filepath.Join("/", name, path)
 	}
 
-	// Read the file from the workspace and stream it to the client.
-	content, err := s.workspaceManager.GetFile(c.Request().Context(), workspacePath)
+	// Resolve the workspace identifier for sandbox-name resolution.
+	ws := s.workspaces[name]
+	workspaceID := name
+	if ws != nil && ws.Id != nil {
+		workspaceID = ws.Id.String()
+	}
+
+	// Read the file from the workspace and stream it to the client via io.ReadCloser.
+	reader, err := s.workspaceManager.GetFile(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
 		logging.Error(fmt.Sprintf("[server] read file from workspace failed: %v", err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("read from workspace failed: %v", err),
 		})
 	}
+	defer reader.Close()
 
 	c.Response().Header().Set(echo.HeaderContentType, "application/octet-stream")
-	return c.Blob(http.StatusOK, "application/octet-stream", content)
+	return c.Stream(http.StatusOK, "application/octet-stream", reader)
 }
 
 // GetWorkspaceFileMetadata returns metadata for a file stored in a workspace.

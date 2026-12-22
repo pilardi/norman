@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -37,39 +38,25 @@ func NewFakeWorkspaceManager() *FakeWorkspaceManager {
 	}
 }
 
-// WriteFile simulates writing a file from the guest environment to the workspace.
-// In the fake implementation, it copies the file from the simulated guest files to the workspace.
-func (f *FakeWorkspaceManager) WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error {
+// PutFile simulates writing a file to the workspace from an io.Reader.
+// In the fake implementation, it copies the content to the workspace files.
+func (f *FakeWorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	content, ok := f.guestFiles[guestPath]
-	if !ok {
-		return fmt.Errorf("guest file not found: %s", guestPath)
+	// Read the content from the io.Reader
+	data, err := io.ReadAll(content)
+	if err != nil {
+		return fmt.Errorf("failed to read content: %w", err)
 	}
 
 	// Store in workspace (not server file system)
-	f.workspaceFiles[workspacePath] = content
+	f.workspaceFiles[workspacePath] = data
 	return nil
 }
 
-// ReadFile simulates reading a file from the workspace into the guest environment.
-// In the fake implementation, it copies the file from the workspace to the simulated guest files.
-func (f *FakeWorkspaceManager) ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	content, ok := f.workspaceFiles[workspacePath]
-	if !ok {
-		return fmt.Errorf("workspace file not found: %s", workspacePath)
-	}
-
-	f.guestFiles[guestPath] = content
-	return nil
-}
-
-// GetFile reads a file's content from the workspace.
-func (f *FakeWorkspaceManager) GetFile(ctx context.Context, workspacePath string) ([]byte, error) {
+// GetFile reads a file's content from the workspace and returns it as an io.ReadCloser.
+func (f *FakeWorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -78,7 +65,9 @@ func (f *FakeWorkspaceManager) GetFile(ctx context.Context, workspacePath string
 		return nil, fmt.Errorf("workspace file not found: %s", workspacePath)
 	}
 
-	return content, nil
+	// Return an io.ReadCloser from the byte slice
+	reader := io.NopCloser(bytes.NewReader(content))
+	return reader, nil
 }
 
 // GetFileStats gets file stats (size, updated_at) for a file in the workspace.
@@ -232,12 +221,15 @@ func TestE2EFileUploadDownloadByteForByteWithMock(t *testing.T) {
 	// Use the upload API to write the file from the guest to the workspace.
 	e := echo.New()
 	workspacePathForUpload := filepath.Join("/", workspaceName, "e2e-test-artifact.bin")
-	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+workspaceName+"/files/upload", bytes.NewReader([]byte(fmt.Sprintf(`{"sandbox_path":"/tmp/e2e-test-artifact.bin","workspace_store_path":"%s"}`, workspacePathForUpload))))
-	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+workspaceName+"/files/upload?workspace_path="+workspacePathForUpload, bytes.NewReader(testData))
+	req.Header.Set(echo.HeaderContentType, "application/octet-stream")
 	res := httptest.NewRecorder()
 	c := e.NewContext(req, res)
+	params := protocol.UploadWorkspaceFileParams{
+		WorkspacePath: workspacePathForUpload,
+	}
 
-	if err := s.UploadWorkspaceFile(c, workspaceName); err != nil {
+	if err := s.UploadWorkspaceFile(c, workspaceName, params); err != nil {
 		t.Fatalf("UploadWorkspaceFile error: %v", err)
 	}
 
@@ -291,32 +283,33 @@ func TestE2EFilePushPullWithMock(t *testing.T) {
 
 	workspaceName := "e2e-push-pull-ws-" + randomString(8)
 
-	// Define workspace paths and guest path.
+	// Define workspace paths.
 	workspacePath := "/workspace/upload-test.bin"
-	guestPath := "/tmp/e2e-push-pull-test.bin"
 	pulledWorkspacePath := "/workspace/pulled-test.bin"
 
-	// Step 1: Put the test data into the workspace.
-	fakeWorkspaceManager.mu.Lock()
-	fakeWorkspaceManager.workspaceFiles[workspacePath] = testData
-	fakeWorkspaceManager.mu.Unlock()
-
-	// Step 2: Read the file from the workspace to the guest using the fake workspace manager's ReadFile.
-	readErr := fakeWorkspaceManager.ReadFile(context.Background(), workspaceName, workspacePath, guestPath)
-	if readErr != nil {
-		t.Fatalf("ReadFile failed: %v", readErr)
+	// Step 1: Put the test data into the workspace using PutFile.
+	err := fakeWorkspaceManager.PutFile(context.Background(), workspaceName, workspacePath, bytes.NewReader(testData))
+	if err != nil {
+		t.Fatalf("PutFile failed: %v", err)
 	}
 
-	// Step 3: Write the file back using WriteFile.
-	writeErr := fakeWorkspaceManager.WriteFile(context.Background(), workspaceName, guestPath, pulledWorkspacePath)
-	if writeErr != nil {
-		t.Fatalf("WriteFile failed: %v", writeErr)
+	// Step 2: Simulate the "pull and push" by putting pulled data into the workspace using PutFile.
+	err = fakeWorkspaceManager.PutFile(context.Background(), workspaceName, pulledWorkspacePath, bytes.NewReader(testData))
+	if err != nil {
+		t.Fatalf("PutFile for pulled data failed: %v", err)
 	}
 
-	// Step 4: Read the pulled file from the workspace and compare bytes.
-	pulledData, readErr := fakeWorkspaceManager.GetFile(context.Background(), pulledWorkspacePath)
-	if readErr != nil {
-		t.Fatalf("read pulled file from workspace: %v", readErr)
+	// Step 3: Read the pulled file from the workspace using GetFile.
+	reader, err := fakeWorkspaceManager.GetFile(context.Background(), workspaceName, pulledWorkspacePath)
+	if err != nil {
+		t.Fatalf("read pulled file from workspace: %v", err)
+	}
+	defer reader.Close()
+
+	// Step 4: Read the pulled data and compare bytes.
+	pulledData, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("failed to read pulled data: %v", err)
 	}
 
 	if !bytes.Equal(pulledData, testData) {

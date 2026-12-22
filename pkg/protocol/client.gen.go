@@ -465,19 +465,12 @@ type ClientInterface interface {
 	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
 	ListWorkspaceFiles(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UploadWorkspaceFileWithBody Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+	// UploadWorkspaceFileWithBody Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-	UploadWorkspaceFileWithBody(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-	UploadWorkspaceFile(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UploadWorkspaceFileWithBody(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
 	//
@@ -1534,30 +1527,13 @@ func (c *Client) ListWorkspaceFiles(ctx context.Context, name string, reqEditors
 	return c.Client.Do(req)
 }
 
-// UploadWorkspaceFileWithBody Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+// UploadWorkspaceFileWithBody Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-func (c *Client) UploadWorkspaceFileWithBody(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUploadWorkspaceFileRequestWithBody(c.Server, name, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-func (c *Client) UploadWorkspaceFile(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUploadWorkspaceFileRequest(c.Server, name, body)
+func (c *Client) UploadWorkspaceFileWithBody(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadWorkspaceFileRequestWithBody(c.Server, name, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3468,19 +3444,8 @@ func NewListWorkspaceFilesRequest(server string, name string) (*http.Request, er
 	return req, nil
 }
 
-// NewUploadWorkspaceFileRequest calls the generic UploadWorkspaceFile builder with application/json body
-func NewUploadWorkspaceFileRequest(server string, name string, body UploadWorkspaceFileJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewUploadWorkspaceFileRequestWithBody(server, name, "application/json", bodyReader)
-}
-
 // NewUploadWorkspaceFileRequestWithBody constructs an http.Request for the UploadWorkspaceFile method, with any body, and a specified content type
-func NewUploadWorkspaceFileRequestWithBody(server string, name string, contentType string, body io.Reader) (*http.Request, error) {
+func NewUploadWorkspaceFileRequestWithBody(server string, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -3503,6 +3468,29 @@ func NewUploadWorkspaceFileRequestWithBody(server string, name string, contentTy
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "workspace_path", params.WorkspacePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
@@ -4313,19 +4301,12 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
 	ListWorkspaceFilesWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*ListWorkspaceFilesResponse, error)
 
-	// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+	// UploadWorkspaceFileWithBodyWithResponse Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-	UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
-
-	// UploadWorkspaceFileWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-	UploadWorkspaceFileWithResponse(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
+	UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
 
 	// DownloadWorkspaceFileWithResponse Download a file from a workspace (workspace store path → client bytes)
 	//
@@ -6163,11 +6144,11 @@ type UploadWorkspaceFileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON201 the response for an HTTP 201 `application/json` response
-	JSON201 *WorkspaceFile
+	JSON201 *WorkspaceFileMetadata
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r UploadWorkspaceFileResponse) GetJSON201() *WorkspaceFile {
+func (r UploadWorkspaceFileResponse) GetJSON201() *WorkspaceFileMetadata {
 	return r.JSON201
 }
 
@@ -7307,26 +7288,13 @@ func (c *ClientWithResponses) ListWorkspaceFilesWithResponse(ctx context.Context
 	return ParseListWorkspaceFilesResponse(rsp)
 }
 
-// UploadWorkspaceFileWithBodyWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+// UploadWorkspaceFileWithBodyWithResponse Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-func (c *ClientWithResponses) UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error) {
-	rsp, err := c.UploadWorkspaceFileWithBody(ctx, name, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUploadWorkspaceFileResponse(rsp)
-}
-
-// UploadWorkspaceFileWithResponse Upload a file from sandbox to workspace store (sandbox path → workspace store path)
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
-func (c *ClientWithResponses) UploadWorkspaceFileWithResponse(ctx context.Context, name string, body UploadWorkspaceFileJSONRequestBody, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error) {
-	rsp, err := c.UploadWorkspaceFile(ctx, name, body, reqEditors...)
+func (c *ClientWithResponses) UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error) {
+	rsp, err := c.UploadWorkspaceFileWithBody(ctx, name, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -8616,7 +8584,7 @@ func ParseUploadWorkspaceFileResponse(rsp *http.Response) (*UploadWorkspaceFileR
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest WorkspaceFile
+		var dest WorkspaceFileMetadata
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

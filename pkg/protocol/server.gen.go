@@ -1605,24 +1605,6 @@ type WorkspaceFileMetadata struct {
 	Workspace *string `json:"workspace,omitempty"`
 }
 
-// WorkspaceFileUploadRequest defines model for WorkspaceFileUploadRequest.
-type WorkspaceFileUploadRequest struct {
-	// Name Optional file basename override (defaults to sandbox path basename or workspace store path basename)
-	//
-	// Example: artifact.zip
-	Name *string `json:"name,omitempty"`
-
-	// SandboxPath Sandbox-side path to upload from (absolute path inside guest)
-	//
-	// Example: /sandbox/artifact.zip
-	SandboxPath string `json:"sandbox_path"`
-
-	// WorkspaceStorePath Target workspace store path where the file should be stored (workspace-scoped path inside the workspace store)
-	//
-	// Example: /workspace/artifact.zip
-	WorkspaceStorePath string `json:"workspace_store_path"`
-}
-
 // WorkspaceMap Map of workspace_id -> WorkspaceConfig
 type WorkspaceMap map[string]WorkspaceConfig
 
@@ -1688,6 +1670,12 @@ type ListWorkspacesParams struct {
 // ListWorkspacesParamsStatus defines parameters for ListWorkspaces.
 type ListWorkspacesParamsStatus string
 
+// UploadWorkspaceFileParams defines parameters for UploadWorkspaceFile.
+type UploadWorkspaceFileParams struct {
+	// WorkspacePath Target workspace store path where the file should be stored
+	WorkspacePath string `form:"workspace_path" json:"workspace_path"`
+}
+
 // ConnectWebSocketParams defines parameters for ConnectWebSocket.
 type ConnectWebSocketParams struct {
 	// SessionId Session ID to subscribe to real-time events for
@@ -1747,9 +1735,6 @@ type CreateWorkspaceJSONRequestBody = WorkspaceCreateRequest
 
 // UpdateWorkspaceJSONRequestBody defines body for UpdateWorkspace for application/json ContentType.
 type UpdateWorkspaceJSONRequestBody = WorkspaceUpdateRequest
-
-// UploadWorkspaceFileJSONRequestBody defines body for UploadWorkspaceFile for application/json ContentType.
-type UploadWorkspaceFileJSONRequestBody = WorkspaceFileUploadRequest
 
 // PurgeWorkspaceJSONRequestBody defines body for PurgeWorkspace for application/json ContentType.
 type PurgeWorkspaceJSONRequestBody = PurgeRequest
@@ -1891,9 +1876,9 @@ type ServerInterface interface {
 	// ListWorkspaceFiles List files in a workspace (path-based, workspace-scoped)
 	// (GET /api/workspaces/{name}/files)
 	ListWorkspaceFiles(ctx echo.Context, name string) error
-	// UploadWorkspaceFile Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+	// UploadWorkspaceFile Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
 	// (POST /api/workspaces/{name}/files/upload)
-	UploadWorkspaceFile(ctx echo.Context, name string) error
+	UploadWorkspaceFile(ctx echo.Context, name string, params UploadWorkspaceFileParams) error
 	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
 	// (GET /api/workspaces/{name}/files/{path})
 	DownloadWorkspaceFile(ctx echo.Context, name string, path string) error
@@ -2538,8 +2523,17 @@ func (w *ServerInterfaceWrapper) UploadWorkspaceFile(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadWorkspaceFileParams
+	// ------------- Required query parameter "workspace_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "workspace_path", ctx.QueryParams(), &params.WorkspacePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter workspace_path: %s", err))
+	}
+
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.UploadWorkspaceFile(ctx, name)
+	err = w.Handler.UploadWorkspaceFile(ctx, name, params)
 	return err
 }
 

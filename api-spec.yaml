@@ -277,7 +277,7 @@ paths:
   /api/workspaces/{name}/files/upload:
     post:
       tags: [file]
-      summary: Upload a file from sandbox to workspace store (sandbox path → workspace store path)
+      summary: Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
       operationId: uploadWorkspaceFile
       parameters:
         - name: name
@@ -285,23 +285,30 @@ paths:
           required: true
           schema:
             type: string
+        - name: workspace_path
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Target workspace store path where the file should be stored
       requestBody:
         required: true
         content:
-          application/json:
+          application/octet-stream:
             schema:
-              $ref: "#/components/schemas/WorkspaceFileUploadRequest"
+              type: string
+              format: binary
       responses:
         "201":
           description: File uploaded to workspace store
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WorkspaceFile"
+                $ref: "#/components/schemas/WorkspaceFileMetadata"
         "404":
           description: Workspace not found
         "400":
-          description: Invalid sandbox path or transfer failure
+          description: Invalid workspace path or transfer failure
 
   /api/workspaces/{name}/files/{path}/metadata:
     get:
@@ -2389,23 +2396,6 @@ components:
           type: string
           description: Workspace name the file belongs to
           example: "my-project"
-
-    WorkspaceFileUploadRequest:
-      type: object
-      required: [sandbox_path, workspace_store_path]
-      properties:
-        sandbox_path:
-          type: string
-          description: Sandbox-side path to upload from (absolute path inside guest)
-          example: "/sandbox/artifact.zip"
-        workspace_store_path:
-          type: string
-          description: Target workspace store path where the file should be stored (workspace-scoped path inside the workspace store)
-          example: "/workspace/artifact.zip"
-        name:
-          type: string
-          description: Optional file basename override (defaults to sandbox path basename or workspace store path basename)
-          example: "artifact.zip"
 
     WorkspaceFileMetadata:
       type: object

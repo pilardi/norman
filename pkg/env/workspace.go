@@ -3,14 +3,12 @@ package env
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
-
-	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 
 	"github.com/norman/norman/pkg/logging"
 )
@@ -501,107 +499,89 @@ func (m *WorkspaceManager) GetSessionWorkspace(sessionId string) (string, error)
 	return session.workspace, nil
 }
 
-// WriteFile writes a file from the guest environment into the workspace.
-// It tries the SDK Files().Upload first; when the SDK transport is
-// unavailable (ErrTransportNotAvailable) it falls back to the OpenShell CLI
-// sandbox upload command (SSH-proxy/tar transfer to the resolved gateway).
-// The sandbox name is resolved internally via the manager's definition cache.
-func (m *WorkspaceManager) WriteFile(ctx context.Context, workspace, guestPath, workspacePath string) error {
+// PutFile uploads content to the workspace's storage.
+// The server streams the io.Reader directly to the sandbox storage.
+func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
 	sandboxName, err := m.SandboxName(workspace)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-	err = m.client.client.Files().Upload(ctx, workspace, sandboxName, guestPath, workspacePath)
-	if err == nil {
-		return nil
-	}
+	logging.Info("[env] Streaming upload to workspace store via CLI",
+		"workspace", workspace, "sandbox", sandboxName, "workspace_path", workspacePath)
 
-	if errors.Is(err, v1.ErrTransportNotAvailable) {
-		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
-			"workspace", workspace, "sandbox", sandboxName, "guest_path", guestPath, "workspace_path", workspacePath)
-		return m.cliUpload(ctx, sandboxName, workspacePath, guestPath)
-	}
-
-	logging.Error("[env] SDK file upload failed", "error", err)
-	return fmt.Errorf("upload %s -> %s: %w", guestPath, workspacePath, err)
+	return m.cliUploadFromReader(ctx, sandboxName, workspacePath, content)
 }
 
-// ReadFile reads a file from the workspace into the guest environment.
-// It tries the SDK Files().Download first; when the SDK transport is
-// unavailable it falls back to the OpenShell CLI sandbox download command.
-func (m *WorkspaceManager) ReadFile(ctx context.Context, workspace, workspacePath, guestPath string) error {
-	sandboxName, err := m.SandboxName(workspace)
-	if err != nil {
-		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
-	}
-
-	err = m.client.client.Files().Download(ctx, workspace, sandboxName, workspacePath, guestPath)
-	if err == nil {
-		return nil
-	}
-
-	if errors.Is(err, v1.ErrTransportNotAvailable) {
-		logging.Warn("[env] SDK file transport unavailable, falling back to CLI transfer",
-			"workspace", workspace, "sandbox", sandboxName, "workspace_path", workspacePath, "guest_path", guestPath)
-		return m.cliDownload(ctx, sandboxName, workspacePath, guestPath)
-	}
-
-	logging.Error("[env] SDK file download failed", "error", err)
-	return fmt.Errorf("download %s -> %s: %w", workspacePath, guestPath, err)
-}
-
-// cliDownload shells out to the OpenShell CLI `sandbox download` command, which
-// performs SSH-proxy/tar transfer to the resolved gateway endpoint. Errors and
-// output are logged; the gateway endpoint is config-driven, never hardcoded.
-func (m *WorkspaceManager) cliDownload(ctx context.Context, sandboxName, guestPath, workspacePath string) error {
-	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "download",
-		"--gateway-endpoint", m.client.gateway,
-		sandboxName, guestPath, workspacePath)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		logging.Error("[env] CLI file download failed", "error", err, "output", string(out))
-		return fmt.Errorf("CLI download %s -> %s: %w", guestPath, workspacePath, err)
-	}
-	logging.Info("[env] CLI file download completed", "sandbox", sandboxName, "output", string(out))
-	return nil
-}
-
-// cliUpload shells out to the OpenShell CLI `sandbox upload` command, which
-// performs SSH-proxy/tar transfer to the resolved gateway endpoint.
-func (m *WorkspaceManager) cliUpload(ctx context.Context, sandboxName, workspacePath, guestPath string) error {
+// cliUploadFromReader shells out to the OpenShell CLI `sandbox upload` command,
+// reading content from the provided io.Reader via stdin.
+func (m *WorkspaceManager) cliUploadFromReader(ctx context.Context, sandboxName, workspacePath string, content io.Reader) error {
 	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "upload",
 		"--gateway-endpoint", m.client.gateway,
-		sandboxName, guestPath, workspacePath)
+		sandboxName, "-", workspacePath)
+
+	cmd.Stdin = content
+
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		logging.Error("[env] CLI file upload failed", "error", err, "output", string(out))
-		return fmt.Errorf("CLI upload %s -> %s: %w", guestPath, workspacePath, err)
+		logging.Error("[env] CLI file upload from reader failed", "error", err, "output", string(out))
+		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
-	logging.Info("[env] CLI file upload completed", "sandbox", sandboxName, "output", string(out))
+	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "output", string(out))
 	return nil
 }
 
-// GetFile reads a file's content from the workspace.
-// In the OpenShell SDK implementation, this would use the SDK's file reading
-// mechanisms or CLI commands to retrieve file content from the workspace
-// without storing on the server file system. For now, this is a placeholder
-// that returns an error indicating the method is not yet implemented in the SDK.
-func (m *WorkspaceManager) GetFile(ctx context.Context, workspacePath string) ([]byte, error) {
-	// The OpenShell SDK's FileInterface only has Upload and Download methods
-	// that work with file paths. There are no built-in methods for reading
-	// file content directly from the workspace without using file paths.
-	// This method would need to be implemented using the SDK's file reading
-	// mechanisms or CLI commands when they become available.
-	return nil, fmt.Errorf("GetFile not yet implemented - requires SDK/CLI file reading method")
+// GetFile downloads content from the workspace's storage.
+// The workspace streams the sandbox file content into the returned io.ReadCloser.
+func (m *WorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error) {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Use CLI download to stdout
+	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "download",
+		"--gateway-endpoint", m.client.gateway,
+		sandboxName, workspacePath, "-")
+
+	// Get the command's stdout pipe
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		logging.Error("[env] CLI file download stdout pipe failed", "error", err)
+		return nil, fmt.Errorf("CLI download stdout pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		logging.Error("[env] CLI file download start failed", "error", err)
+		stdout.Close()
+		return nil, fmt.Errorf("CLI download start: %w", err)
+	}
+
+	// Return a ReadCloser that waits for the command to complete when closed
+	return &cliDownloadReadCloser{
+		ReadCloser: stdout,
+		cmd:        cmd,
+	}, nil
+}
+
+// cliDownloadReadCloser is an io.ReadCloser that wraps a command's stdout pipe
+// and waits for the command to complete when Closed.
+type cliDownloadReadCloser struct {
+	io.ReadCloser
+	cmd *exec.Cmd
+}
+
+func (r *cliDownloadReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if err != nil {
+		return err
+	}
+	// Wait for the command to complete
+	return r.cmd.Wait()
 }
 
 // GetFileStats gets file stats (size, updated_at) for a file in the workspace.
 func (m *WorkspaceManager) GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error) {
-	if m.client == nil || m.client.client == nil {
-		return 0, nil, fmt.Errorf("GetFileStats not yet implemented - requires SDK/CLI file reading method")
-	}
-
 	sandboxName, err := m.SandboxName(workspace)
 	if err != nil {
 		return 0, nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
@@ -642,10 +622,6 @@ func (m *WorkspaceManager) GetFileStats(ctx context.Context, workspace, workspac
 
 // ListFiles lists files in the workspace for a given workspace and root path.
 func (m *WorkspaceManager) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {
-	if m.client == nil || m.client.client == nil {
-		return nil, fmt.Errorf("ListFiles not yet implemented - requires SDK/CLI file listing method")
-	}
-
 	sandboxName, err := m.SandboxName(workspace)
 	if err != nil {
 		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
