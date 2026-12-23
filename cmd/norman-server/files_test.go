@@ -92,8 +92,7 @@ func TestListWorkspaceFilesHandler(t *testing.T) {
 }
 
 // TestDownloadWorkspaceFileHandler verifies that download from workspace store
-// returns a not-implemented error since byte streaming from the workspace store
-// is not yet supported by the SDK/CLI.
+// returns a 404 when the file does not exist, and returns 404 for a missing workspace.
 func TestDownloadWorkspaceFileHandler(t *testing.T) {
 	s := newTestServer(t)
 	registerWorkspace(s, "alpha")
@@ -106,9 +105,9 @@ func TestDownloadWorkspaceFileHandler(t *testing.T) {
 	if err := s.DownloadWorkspaceFile(c, "alpha", "report.bin"); err != nil {
 		t.Fatalf("DownloadWorkspaceFile error: %v", err)
 	}
-	// Download from workspace store not yet implemented - returns 500.
-	if res.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want %d", res.Code, http.StatusInternalServerError)
+	// File not found in workspace store - returns 404.
+	if res.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", res.Code, http.StatusNotFound)
 	}
 
 	// Missing workspace → 404.

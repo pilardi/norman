@@ -107,7 +107,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string, params protoco
 	// Get file stats from the workspace.
 	workspacePath := params.WorkspacePath
 	if !filepath.IsAbs(workspacePath) {
-		workspacePath = filepath.Join("/sandbox", workspacePath)
+		workspacePath = filepath.Join("/", name, workspacePath)
 	}
 
 	// Get file stats from the workspace.
@@ -148,7 +148,7 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	// The workspace path is the target path in the workspace.
 	workspacePath := path
 	if !filepath.IsAbs(workspacePath) {
-		workspacePath = filepath.Join("/sandbox", workspacePath)
+		workspacePath = filepath.Join("/", name, path)
 	}
 
 	// Resolve the workspace identifier for sandbox-name resolution.
