@@ -27,6 +27,8 @@ tags:
     description: Real-time push events to connected clients
   - name: provider
     description: LLM provider lifecycle management (add, list, update, remove)
+  - name: file
+    description: Workspace-scoped file transfer (upload/download/list) for artifacts
 
 paths:
   /api/workspaces:
@@ -221,6 +223,118 @@ paths:
           description: Workspace not found
         "400":
           description: Confirmation not provided (confirm must be true)
+
+  /api/workspaces/{name}/files:
+    get:
+      tags: [file]
+      summary: List files in a workspace (path-based, workspace-scoped)
+      operationId: listWorkspaceFiles
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of workspace files
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkspaceFile"
+        "404":
+          description: Workspace not found
+
+  /api/workspaces/{name}/files/{path}:
+    get:
+      tags: [file]
+      summary: Download a file from a workspace (workspace store path → client bytes)
+      operationId: downloadWorkspaceFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File bytes streamed to client
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Workspace or file not found
+
+  /api/workspaces/{name}/files/upload:
+    post:
+      tags: [file]
+      summary: Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+      operationId: uploadWorkspaceFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: workspace_path
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Target workspace store path where the file should be stored
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: File uploaded to workspace store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFileMetadata"
+        "404":
+          description: Workspace not found
+        "400":
+          description: Invalid workspace path or transfer failure
+
+  /api/workspaces/{name}/files/{path}/metadata:
+    get:
+      tags: [file]
+      summary: Get metadata for a file in a workspace
+      operationId: getWorkspaceFileMetadata
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFileMetadata"
+        "404":
+          description: Workspace or file not found
 
   /api/sessions:
     get:
@@ -2263,3 +2377,51 @@ components:
         provider_name:
           type: string
           description: Name of the verified provider
+
+    WorkspaceFile:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Workspace store path where the file is stored (workspace-scoped)
+          example: "/workspace/artifact.zip"
+        name:
+          type: string
+          description: File basename extracted from the sandbox path
+          example: "artifact.zip"
+        size_bytes:
+          type: integer
+          description: File size in bytes
+        workspace:
+          type: string
+          description: Workspace name the file belongs to
+          example: "my-project"
+
+    WorkspaceFileMetadata:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Workspace store path where the file is stored (workspace-scoped)
+          example: "/workspace/artifact.zip"
+        name:
+          type: string
+          description: File basename extracted from the sandbox path
+          example: "artifact.zip"
+        size_bytes:
+          type: integer
+          description: File size in bytes
+        workspace:
+          type: string
+          description: Workspace name the file belongs to
+          example: "my-project"
+        updated_at:
+          type: string
+          format: date-time
+          description: Last modification time (RFC3339)
+          example: "2026-12-19T10:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          description: Creation time (RFC3339). On platforms where creation time is not available, this falls back to the modification time.
+          example: "2026-12-19T10:30:00Z"

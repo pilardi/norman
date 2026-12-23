@@ -4,6 +4,7 @@ package env
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -58,6 +59,21 @@ type Workspace interface {
 
 	// DeleteWorkspaceResources deletes the workspace's underlying environment resources.
 	DeleteWorkspaceResources(ctx context.Context, workspace string) error
+
+	// File operations
+	// PutFile uploads content to the workspace's storage.
+	// The server streams the io.Reader directly to the sandbox storage.
+	PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error
+
+	// GetFile downloads content from the workspace's storage.
+	// The workspace streams the sandbox file content into the returned io.ReadCloser.
+	GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error)
+
+	// GetFileStats gets file stats (size, updated_at) for a file in the workspace.
+	GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error)
+
+	// ListFiles lists files in the workspace for a given workspace and root path.
+	ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error)
 
 	// Definition management
 	// SetDefinition assigns a workspace definition to the manager's cache.

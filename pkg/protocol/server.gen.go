@@ -1553,6 +1553,58 @@ type WorkspaceCreateRequest struct {
 	Tags *[]string `json:"tags,omitempty"`
 }
 
+// WorkspaceFile defines model for WorkspaceFile.
+type WorkspaceFile struct {
+	// Name File basename extracted from the sandbox path
+	//
+	// Example: artifact.zip
+	Name *string `json:"name,omitempty"`
+
+	// Path Workspace store path where the file is stored (workspace-scoped)
+	//
+	// Example: /workspace/artifact.zip
+	Path *string `json:"path,omitempty"`
+
+	// SizeBytes File size in bytes
+	SizeBytes *int `json:"size_bytes,omitempty"`
+
+	// Workspace Workspace name the file belongs to
+	//
+	// Example: my-project
+	Workspace *string `json:"workspace,omitempty"`
+}
+
+// WorkspaceFileMetadata defines model for WorkspaceFileMetadata.
+type WorkspaceFileMetadata struct {
+	// CreatedAt Creation time (RFC3339). On platforms where creation time is not available, this falls back to the modification time.
+	//
+	// Example: 2026-12-19T10:30:00Z
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// Name File basename extracted from the sandbox path
+	//
+	// Example: artifact.zip
+	Name *string `json:"name,omitempty"`
+
+	// Path Workspace store path where the file is stored (workspace-scoped)
+	//
+	// Example: /workspace/artifact.zip
+	Path *string `json:"path,omitempty"`
+
+	// SizeBytes File size in bytes
+	SizeBytes *int `json:"size_bytes,omitempty"`
+
+	// UpdatedAt Last modification time (RFC3339)
+	//
+	// Example: 2026-12-19T10:30:00Z
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+
+	// Workspace Workspace name the file belongs to
+	//
+	// Example: my-project
+	Workspace *string `json:"workspace,omitempty"`
+}
+
 // WorkspaceMap Map of workspace_id -> WorkspaceConfig
 type WorkspaceMap map[string]WorkspaceConfig
 
@@ -1617,6 +1669,12 @@ type ListWorkspacesParams struct {
 
 // ListWorkspacesParamsStatus defines parameters for ListWorkspaces.
 type ListWorkspacesParamsStatus string
+
+// UploadWorkspaceFileParams defines parameters for UploadWorkspaceFile.
+type UploadWorkspaceFileParams struct {
+	// WorkspacePath Target workspace store path where the file should be stored
+	WorkspacePath string `form:"workspace_path" json:"workspace_path"`
+}
 
 // ConnectWebSocketParams defines parameters for ConnectWebSocket.
 type ConnectWebSocketParams struct {
@@ -1815,6 +1873,18 @@ type ServerInterface interface {
 	// UpdateWorkspace Update workspace definition (partial update)
 	// (PATCH /api/workspaces/{name})
 	UpdateWorkspace(ctx echo.Context, name string) error
+	// ListWorkspaceFiles List files in a workspace (path-based, workspace-scoped)
+	// (GET /api/workspaces/{name}/files)
+	ListWorkspaceFiles(ctx echo.Context, name string) error
+	// UploadWorkspaceFile Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+	// (POST /api/workspaces/{name}/files/upload)
+	UploadWorkspaceFile(ctx echo.Context, name string, params UploadWorkspaceFileParams) error
+	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
+	// (GET /api/workspaces/{name}/files/{path})
+	DownloadWorkspaceFile(ctx echo.Context, name string, path string) error
+	// GetWorkspaceFileMetadata Get metadata for a file in a workspace
+	// (GET /api/workspaces/{name}/files/{path}/metadata)
+	GetWorkspaceFileMetadata(ctx echo.Context, name string, path string) error
 	// PurgeWorkspace Permanently purge a workspace (deletes all traces)
 	// (DELETE /api/workspaces/{name}/purge)
 	PurgeWorkspace(ctx echo.Context, name string) error
@@ -2426,6 +2496,95 @@ func (w *ServerInterfaceWrapper) UpdateWorkspace(ctx echo.Context) error {
 	return err
 }
 
+// ListWorkspaceFiles converts echo context to params.
+func (w *ServerInterfaceWrapper) ListWorkspaceFiles(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListWorkspaceFiles(ctx, name)
+	return err
+}
+
+// UploadWorkspaceFile converts echo context to params.
+func (w *ServerInterfaceWrapper) UploadWorkspaceFile(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadWorkspaceFileParams
+	// ------------- Required query parameter "workspace_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "workspace_path", ctx.QueryParams(), &params.WorkspacePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter workspace_path: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UploadWorkspaceFile(ctx, name, params)
+	return err
+}
+
+// DownloadWorkspaceFile converts echo context to params.
+func (w *ServerInterfaceWrapper) DownloadWorkspaceFile(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// ------------- Path parameter "path" -------------
+	var path string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "path", ctx.Param("path"), &path, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter path: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.DownloadWorkspaceFile(ctx, name, path)
+	return err
+}
+
+// GetWorkspaceFileMetadata converts echo context to params.
+func (w *ServerInterfaceWrapper) GetWorkspaceFileMetadata(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// ------------- Path parameter "path" -------------
+	var path string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "path", ctx.Param("path"), &path, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter path: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetWorkspaceFileMetadata(ctx, name, path)
+	return err
+}
+
 // PurgeWorkspace converts echo context to params.
 func (w *ServerInterfaceWrapper) PurgeWorkspace(ctx echo.Context) error {
 	var err error
@@ -2565,6 +2724,10 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.POST(options.BaseURL+"/api/workspaces/:name/stop", wrapper.StopWorkspace, options.OperationMiddlewares["stopWorkspace"]...)
 	router.POST(options.BaseURL+"/api/workspaces/:name/restore", wrapper.RestoreWorkspace, options.OperationMiddlewares["restoreWorkspace"]...)
 	router.DELETE(options.BaseURL+"/api/workspaces/:name/purge", wrapper.PurgeWorkspace, options.OperationMiddlewares["purgeWorkspace"]...)
+	router.GET(options.BaseURL+"/api/workspaces/:name/files", wrapper.ListWorkspaceFiles, options.OperationMiddlewares["listWorkspaceFiles"]...)
+	router.GET(options.BaseURL+"/api/workspaces/:name/files/:path", wrapper.DownloadWorkspaceFile, options.OperationMiddlewares["downloadWorkspaceFile"]...)
+	router.POST(options.BaseURL+"/api/workspaces/:name/files/upload", wrapper.UploadWorkspaceFile, options.OperationMiddlewares["uploadWorkspaceFile"]...)
+	router.GET(options.BaseURL+"/api/workspaces/:name/files/:path/metadata", wrapper.GetWorkspaceFileMetadata, options.OperationMiddlewares["getWorkspaceFileMetadata"]...)
 	router.GET(options.BaseURL+"/api/sessions", wrapper.ListSessions, options.OperationMiddlewares["listSessions"]...)
 	router.POST(options.BaseURL+"/api/sessions", wrapper.CreateSession, options.OperationMiddlewares["createSession"]...)
 	router.DELETE(options.BaseURL+"/api/sessions/:id", wrapper.DeleteSession, options.OperationMiddlewares["deleteSession"]...)

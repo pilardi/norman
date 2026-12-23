@@ -460,6 +460,28 @@ type ClientInterface interface {
 	// Corresponds with PATCH /api/workspaces/{name} (the `UpdateWorkspace` operationId).
 	UpdateWorkspace(ctx context.Context, name string, body UpdateWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListWorkspaceFiles List files in a workspace (path-based, workspace-scoped)
+	//
+	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
+	ListWorkspaceFiles(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadWorkspaceFileWithBody Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
+	UploadWorkspaceFileWithBody(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
+	//
+	// Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
+	DownloadWorkspaceFile(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkspaceFileMetadata Get metadata for a file in a workspace
+	//
+	// Corresponds with GET /api/workspaces/{name}/files/{path}/metadata (the `GetWorkspaceFileMetadata` operationId).
+	GetWorkspaceFileMetadata(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PurgeWorkspaceWithBody Permanently purge a workspace (deletes all traces)
 	//
 	// Takes any type of body and a specified content type.
@@ -1480,6 +1502,68 @@ func (c *Client) UpdateWorkspaceWithBody(ctx context.Context, name string, conte
 // Corresponds with PATCH /api/workspaces/{name} (the `UpdateWorkspace` operationId).
 func (c *Client) UpdateWorkspace(ctx context.Context, name string, body UpdateWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateWorkspaceRequest(c.Server, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListWorkspaceFiles List files in a workspace (path-based, workspace-scoped)
+//
+// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
+func (c *Client) ListWorkspaceFiles(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkspaceFilesRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UploadWorkspaceFileWithBody Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
+func (c *Client) UploadWorkspaceFileWithBody(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadWorkspaceFileRequestWithBody(c.Server, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DownloadWorkspaceFile Download a file from a workspace (workspace store path → client bytes)
+//
+// Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
+func (c *Client) DownloadWorkspaceFile(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDownloadWorkspaceFileRequest(c.Server, name, path)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkspaceFileMetadata Get metadata for a file in a workspace
+//
+// Corresponds with GET /api/workspaces/{name}/files/{path}/metadata (the `GetWorkspaceFileMetadata` operationId).
+func (c *Client) GetWorkspaceFileMetadata(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkspaceFileMetadataRequest(c.Server, name, path)
 	if err != nil {
 		return nil, err
 	}
@@ -3326,6 +3410,181 @@ func NewUpdateWorkspaceRequestWithBody(server string, name string, contentType s
 	return req, nil
 }
 
+// NewListWorkspaceFilesRequest constructs an http.Request for the ListWorkspaceFiles method
+func NewListWorkspaceFilesRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/workspaces/" + pathParam0 + "/files"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUploadWorkspaceFileRequestWithBody constructs an http.Request for the UploadWorkspaceFile method, with any body, and a specified content type
+func NewUploadWorkspaceFileRequestWithBody(server string, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/workspaces/" + pathParam0 + "/files/upload"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "workspace_path", params.WorkspacePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDownloadWorkspaceFileRequest constructs an http.Request for the DownloadWorkspaceFile method
+func NewDownloadWorkspaceFileRequest(server string, name string, path string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "path", path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/workspaces/" + pathParam0 + "/files/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetWorkspaceFileMetadataRequest constructs an http.Request for the GetWorkspaceFileMetadata method
+func NewGetWorkspaceFileMetadataRequest(server string, name string, path string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "path", path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/workspaces/" + pathParam0 + "/files/" + pathParam1 + "/metadata"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewPurgeWorkspaceRequest calls the generic PurgeWorkspace builder with application/json body
 func NewPurgeWorkspaceRequest(server string, name string, body PurgeWorkspaceJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4034,6 +4293,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /api/workspaces/{name} (the `UpdateWorkspace` operationId).
 	UpdateWorkspaceWithResponse(ctx context.Context, name string, body UpdateWorkspaceJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateWorkspaceResponse, error)
+
+	// ListWorkspaceFilesWithResponse List files in a workspace (path-based, workspace-scoped)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
+	ListWorkspaceFilesWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*ListWorkspaceFilesResponse, error)
+
+	// UploadWorkspaceFileWithBodyWithResponse Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
+	UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error)
+
+	// DownloadWorkspaceFileWithResponse Download a file from a workspace (workspace store path → client bytes)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
+	DownloadWorkspaceFileWithResponse(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*DownloadWorkspaceFileResponse, error)
+
+	// GetWorkspaceFileMetadataWithResponse Get metadata for a file in a workspace
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/workspaces/{name}/files/{path}/metadata (the `GetWorkspaceFileMetadata` operationId).
+	GetWorkspaceFileMetadataWithResponse(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*GetWorkspaceFileMetadataResponse, error)
 
 	// PurgeWorkspaceWithBodyWithResponse Permanently purge a workspace (deletes all traces)
 	//
@@ -5812,6 +6099,163 @@ func (r UpdateWorkspaceResponse) ContentType() string {
 	return ""
 }
 
+type ListWorkspaceFilesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]WorkspaceFile
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkspaceFilesResponse) GetJSON200() *[]WorkspaceFile {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkspaceFilesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkspaceFilesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkspaceFilesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkspaceFilesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UploadWorkspaceFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkspaceFileMetadata
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r UploadWorkspaceFileResponse) GetJSON201() *WorkspaceFileMetadata {
+	return r.JSON201
+}
+
+// GetBody returns the raw response body bytes
+func (r UploadWorkspaceFileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadWorkspaceFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadWorkspaceFileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UploadWorkspaceFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DownloadWorkspaceFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r DownloadWorkspaceFileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DownloadWorkspaceFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DownloadWorkspaceFileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DownloadWorkspaceFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetWorkspaceFileMetadataResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceFileMetadata
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkspaceFileMetadataResponse) GetJSON200() *WorkspaceFileMetadata {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkspaceFileMetadataResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkspaceFileMetadataResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkspaceFileMetadataResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkspaceFileMetadataResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PurgeWorkspaceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6829,6 +7273,58 @@ func (c *ClientWithResponses) UpdateWorkspaceWithResponse(ctx context.Context, n
 		return nil, err
 	}
 	return ParseUpdateWorkspaceResponse(rsp)
+}
+
+// ListWorkspaceFilesWithResponse List files in a workspace (path-based, workspace-scoped)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/workspaces/{name}/files (the `ListWorkspaceFiles` operationId).
+func (c *ClientWithResponses) ListWorkspaceFilesWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*ListWorkspaceFilesResponse, error) {
+	rsp, err := c.ListWorkspaceFiles(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkspaceFilesResponse(rsp)
+}
+
+// UploadWorkspaceFileWithBodyWithResponse Upload a file to the workspace store (client bytes via io.Reader → workspace store path)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/workspaces/{name}/files/upload (the `UploadWorkspaceFile` operationId).
+func (c *ClientWithResponses) UploadWorkspaceFileWithBodyWithResponse(ctx context.Context, name string, params *UploadWorkspaceFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadWorkspaceFileResponse, error) {
+	rsp, err := c.UploadWorkspaceFileWithBody(ctx, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadWorkspaceFileResponse(rsp)
+}
+
+// DownloadWorkspaceFileWithResponse Download a file from a workspace (workspace store path → client bytes)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/workspaces/{name}/files/{path} (the `DownloadWorkspaceFile` operationId).
+func (c *ClientWithResponses) DownloadWorkspaceFileWithResponse(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*DownloadWorkspaceFileResponse, error) {
+	rsp, err := c.DownloadWorkspaceFile(ctx, name, path, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDownloadWorkspaceFileResponse(rsp)
+}
+
+// GetWorkspaceFileMetadataWithResponse Get metadata for a file in a workspace
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/workspaces/{name}/files/{path}/metadata (the `GetWorkspaceFileMetadata` operationId).
+func (c *ClientWithResponses) GetWorkspaceFileMetadataWithResponse(ctx context.Context, name string, path string, reqEditors ...RequestEditorFn) (*GetWorkspaceFileMetadataResponse, error) {
+	rsp, err := c.GetWorkspaceFileMetadata(ctx, name, path, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkspaceFileMetadataResponse(rsp)
 }
 
 // PurgeWorkspaceWithBodyWithResponse Permanently purge a workspace (deletes all traces)
@@ -8031,6 +8527,112 @@ func ParseUpdateWorkspaceResponse(rsp *http.Response) (*UpdateWorkspaceResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Workspace
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseListWorkspaceFilesResponse parses an HTTP response from a ListWorkspaceFilesWithResponse call
+func ParseListWorkspaceFilesResponse(rsp *http.Response) (*ListWorkspaceFilesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkspaceFilesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []WorkspaceFile
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseUploadWorkspaceFileResponse parses an HTTP response from a UploadWorkspaceFileWithResponse call
+func ParseUploadWorkspaceFileResponse(rsp *http.Response) (*UploadWorkspaceFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadWorkspaceFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkspaceFileMetadata
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseDownloadWorkspaceFileResponse parses an HTTP response from a DownloadWorkspaceFileWithResponse call
+func ParseDownloadWorkspaceFileResponse(rsp *http.Response) (*DownloadWorkspaceFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DownloadWorkspaceFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkspaceFileMetadataResponse parses an HTTP response from a GetWorkspaceFileMetadataWithResponse call
+func ParseGetWorkspaceFileMetadataResponse(rsp *http.Response) (*GetWorkspaceFileMetadataResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkspaceFileMetadataResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceFileMetadata
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

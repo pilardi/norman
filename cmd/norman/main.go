@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -511,8 +512,10 @@ Examples:
 							for _, arg := range args {
 								if sessionID == "" && !strings.HasPrefix(arg, "-") {
 									sessionID = arg
-								} else if num, _ := fmt.Sscanf(arg, "%d", &n); num > 0 {
-									n = num
+								} else if !strings.HasPrefix(arg, "-") {
+									if parsedN, err := strconv.Atoi(arg); err == nil {
+										n = parsedN
+									}
 								}
 							}
 
@@ -781,6 +784,90 @@ Purpose can be provided inline (--purpose "text"), from a file (-f <path>), or p
 								tags = t
 							}
 							err := handleWorkspaceUpdate(ctx, cmd.Args().Slice(), purpose, tags)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+				},
+			},
+			{
+				Name:  "files",
+				Usage: "Manage workspace files (list/upload/download)",
+				Description: `files — Manage workspace files
+
+Usage: norman files <subcommand> [args...]
+
+Workspace-scoped, path-based file references. Upload pulls a sandbox file into
+server-side storage; download serves server-side bytes back to the client.`,
+				Commands: []*cli.Command{
+					{
+						Name:    "list",
+						Aliases: []string{"ls"},
+						Usage:   "List files stored for a workspace",
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := handleFilesList(ctx, cmd.Args().Slice())
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
+						Name:  "upload",
+						Usage: "Upload a file to the workspace store (client bytes via io.Reader → workspace store path)",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:     "workspace-path",
+								Usage:    "Target workspace store path where the file should be stored",
+								Required: true,
+							},
+							&cli.StringFlag{
+								Name:     "in",
+								Usage:    "Source file to upload, or '-' for stdin",
+								Required: true,
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							workspacePath := cmd.String("workspace-path")
+							inSource := cmd.String("in")
+							err := handleFilesUpload(ctx, cmd.Args().Slice(), workspacePath, inSource)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+							}
+							return err
+						},
+					},
+					{
+						Name:  "download",
+						Usage: "Download a workspace file to a file (--dest) or stdout (--out)",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:  "dest",
+								Usage: "Local destination file",
+							},
+							&cli.BoolFlag{
+								Name:  "out",
+								Usage: "Print to stdout",
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							dest := cmd.String("dest")
+							out := cmd.Bool("out")
+
+							if dest != "" && out {
+								err := fmt.Errorf("cannot specify both --dest and --out")
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							if dest == "" && !out {
+								err := fmt.Errorf("must specify either --dest <file> or --out")
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+
+							err := handleFilesDownload(ctx, cmd.Args().Slice(), dest, out)
 							if err != nil {
 								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 							}

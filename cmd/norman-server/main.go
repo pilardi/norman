@@ -40,7 +40,7 @@ type server struct {
 	notifier         *notify.Notifier
 	scheduler        *scheduler.Scheduler
 	registry         *skills.Registry
-	workspaceManager *env.WorkspaceManager
+	workspaceManager env.Workspace
 
 	// workspaceRegistry tracks created workspaces (in-memory + persisted).
 	mu                sync.Mutex

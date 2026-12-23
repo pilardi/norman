@@ -4,6 +4,9 @@ package env
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -495,4 +498,213 @@ func (m *WorkspaceManager) GetSessionWorkspace(sessionId string) (string, error)
 	}
 
 	return session.workspace, nil
+}
+
+// PutFile uploads content to the workspace's storage.
+// The server streams the io.Reader directly to the sandbox storage.
+func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	logging.Info("[env] Streaming upload to workspace store via CLI",
+		"workspace", workspace, "sandbox", sandboxName, "workspace_path", workspacePath)
+
+	return m.cliUploadFromReader(ctx, sandboxName, workspacePath, content)
+}
+
+// cliUploadFromReader shells out to the OpenShell CLI `sandbox exec` command,
+// reading content from the provided io.Reader via stdin and writing to the workspace path.
+func (m *WorkspaceManager) cliUploadFromReader(ctx context.Context, sandboxName, workspacePath string, content io.Reader) error {
+	// Disable TTY allocation so binary/multiline stdin isn't mangled
+	cmd := exec.CommandContext(
+		ctx,
+		"openshell", "sandbox", "exec",
+		"-n", sandboxName,
+		"--no-tty",
+		"--", "sh", "-c", fmt.Sprintf("cat > %q", workspacePath),
+	)
+	cmd.Stdin = content
+	cmd.Stderr = os.Stderr
+
+	if err := cmd.Start(); err != nil {
+		logging.Error("[env] CLI file upload from reader failed to start", "error", err)
+		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
+	}
+
+	if err := cmd.Wait(); err != nil {
+		logging.Error("[env] CLI file upload from reader failed", "error", err)
+		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
+	}
+
+	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "workspace_path", workspacePath)
+	return nil
+}
+
+// GetFile downloads content from the workspace's storage.
+// The workspace streams the sandbox file content into the returned io.ReadCloser.
+func (m *WorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error) {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Use CLI exec to cat the file to stdout
+	cmd := exec.CommandContext(
+		ctx,
+		"openshell", "sandbox", "exec",
+		"-n", sandboxName,
+		"--no-tty",
+		"--", "sh", "-c", fmt.Sprintf("cat %q", workspacePath),
+	)
+	cmd.Stderr = os.Stderr
+
+	// Get the command's stdout pipe
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		logging.Error("[env] CLI file download stdout pipe failed", "error", err)
+		return nil, fmt.Errorf("CLI download stdout pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		logging.Error("[env] CLI file download start failed", "error", err)
+		stdout.Close()
+		return nil, fmt.Errorf("CLI download start: %w", err)
+	}
+
+	// Return a ReadCloser that waits for the command to complete when closed
+	return &cliDownloadReadCloser{
+		ReadCloser: stdout,
+		cmd:        cmd,
+	}, nil
+}
+
+// cliDownloadReadCloser is an io.ReadCloser that wraps a command's stdout pipe
+// and waits for the command to complete when Closed.
+type cliDownloadReadCloser struct {
+	io.ReadCloser
+	cmd *exec.Cmd
+}
+
+func (r *cliDownloadReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if err != nil {
+		return err
+	}
+	// Wait for the command to complete
+	return r.cmd.Wait()
+}
+
+// GetFileStats gets file stats (size, updated_at) for a file in the workspace.
+func (m *WorkspaceManager) GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error) {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return 0, nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Run stat command to get file size and modification time
+	// stat -c "%s %Y" <file-path> returns: size mtime (unix timestamp)
+	cmd := []string{"stat", "-c", "%s %Y", workspacePath}
+	result, err := m.client.RunCommand(ctx, defaultProvider, sandboxName, cmd)
+	if err != nil {
+		return 0, nil, fmt.Errorf("stat file %s in sandbox %s: %w", workspacePath, sandboxName, err)
+	}
+
+	if result.ExitCode != 0 {
+		return 0, nil, fmt.Errorf("stat command failed with exit code %d: %s", result.ExitCode, string(result.Stderr))
+	}
+
+	// Parse output: "size mtime"
+	output := strings.TrimSpace(string(result.Stdout))
+	parts := strings.Split(output, " ")
+	if len(parts) < 2 {
+		return 0, nil, fmt.Errorf("unexpected stat output: %s", output)
+	}
+
+	size, err = parseInt64OrDefault(parts[0], 0)
+	if err != nil {
+		return 0, nil, fmt.Errorf("parse stat size: %w", err)
+	}
+
+	mtime, err := parseInt64OrDefault(parts[1], 0)
+	if err != nil {
+		return 0, nil, fmt.Errorf("parse stat mtime: %w", err)
+	}
+
+	updatedAtTime := time.Unix(mtime, 0)
+	return size, &updatedAtTime, nil
+}
+
+// ListFiles lists files in the workspace for a given workspace and root path.
+func (m *WorkspaceManager) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {
+	sandboxName, err := m.SandboxName(workspace)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
+	}
+
+	// Run find command to list files in the workspace root
+	// find <workspaceRoot> -type f
+	cmd := []string{"find", workspaceRoot, "-type", "f"}
+	result, err := m.client.RunCommand(ctx, defaultProvider, sandboxName, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("list files in workspace %s in sandbox %s: %w", workspaceRoot, sandboxName, err)
+	}
+
+	if result.ExitCode != 0 {
+		return nil, fmt.Errorf("find command failed with exit code %d: %s", result.ExitCode, string(result.Stderr))
+	}
+
+	// Parse output: list of file paths
+	output := strings.TrimSpace(string(result.Stdout))
+	if output == "" {
+		return []string{}, nil
+	}
+
+	files := strings.Split(output, "\n")
+	var resultFiles []string
+	for _, f := range files {
+		f = strings.TrimSpace(f)
+		if f != "" {
+			resultFiles = append(resultFiles, f)
+		}
+	}
+	return resultFiles, nil
+}
+
+// parseInt64OrDefault parses a string to int64, returning defaultValue on error.
+func parseInt64OrDefault(s string, defaultValue int64) (int64, error) {
+	var result int64
+	var err error
+	// Try to parse as integer
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return defaultValue, fmt.Errorf("invalid number: %s", s)
+		}
+	}
+	result, err = parseInt64(s)
+	if err != nil {
+		return defaultValue, err
+	}
+	return result, nil
+}
+
+// parseInt64 is a simple parser for integer strings.
+func parseInt64(s string) (int64, error) {
+	var result int64
+	var neg bool
+	if len(s) > 0 && s[0] == '-' {
+		neg = true
+		s = s[1:]
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("invalid character: %c", c)
+		}
+		result = result*10 + int64(c-'0')
+	}
+	if neg {
+		result = -result
+	}
+	return result, nil
 }

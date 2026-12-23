@@ -1038,6 +1038,36 @@ func (f *FakeOpenShellClient) StartIdleCleanupLoop(timeout time.Duration, stopCh
 	// no-op in fake client
 }
 
+// PutFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return nil
+}
+
+// GetFile is a no-op for the fake client.
+func (f *FakeOpenShellClient) GetFile(ctx context.Context, workspace, workspacePath string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return nil, fmt.Errorf("GetFile not yet implemented in FakeOpenShellClient")
+}
+
+func (f *FakeOpenShellClient) GetFileStats(ctx context.Context, workspace, workspacePath string) (size int64, updatedAt *time.Time, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return 0, nil, nil
+}
+
+func (f *FakeOpenShellClient) ListFiles(ctx context.Context, workspace, workspaceRoot string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// no-op in fake client
+	return []string{}, nil
+}
+
 // --- Task Cap Tests (Phase 1) ---
 
 func TestTaskCapEnforcement(t *testing.T) {
