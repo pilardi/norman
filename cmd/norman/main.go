@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -511,8 +512,10 @@ Examples:
 							for _, arg := range args {
 								if sessionID == "" && !strings.HasPrefix(arg, "-") {
 									sessionID = arg
-								} else if num, _ := fmt.Sscanf(arg, "%d", &n); num > 0 {
-									n = num
+								} else if !strings.HasPrefix(arg, "-") {
+									if parsedN, err := strconv.Atoi(arg); err == nil {
+										n = parsedN
+									}
 								}
 							}
 
@@ -854,10 +857,14 @@ server-side storage; download serves server-side bytes back to the client.`,
 							out := cmd.Bool("out")
 
 							if dest != "" && out {
-								return fmt.Errorf("cannot specify both --dest and --out")
+								err := fmt.Errorf("cannot specify both --dest and --out")
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
 							}
 							if dest == "" && !out {
-								return fmt.Errorf("must specify either --dest <file> or --out")
+								err := fmt.Errorf("must specify either --dest <file> or --out")
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
 							}
 
 							err := handleFilesDownload(ctx, cmd.Args().Slice(), dest, out)

@@ -178,7 +178,7 @@ func handleFilesDownload(ctx context.Context, args []string, dest string, out bo
 		if err != nil {
 			return fmt.Errorf("write to stdout: %v", err)
 		}
-		fmt.Printf("Downloaded '%s' from workspace '%s' to stdout\n", workspacePath, name)
+		fmt.Fprintf(os.Stderr, "Downloaded '%s' from workspace '%s' to stdout\n", workspacePath, name)
 		return nil
 	}
 
@@ -193,7 +193,7 @@ func handleFilesDownload(ctx context.Context, args []string, dest string, out bo
 		if err != nil {
 			return fmt.Errorf("write file %s: %v", dest, err)
 		}
-		fmt.Printf("Downloaded '%s' from workspace '%s' to %s\n", workspacePath, name, dest)
+		fmt.Fprintf(os.Stderr, "Downloaded '%s' from workspace '%s' to %s\n", workspacePath, name, dest)
 		return nil
 	}
 

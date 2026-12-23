@@ -107,7 +107,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string, params protoco
 	// Get file stats from the workspace.
 	workspacePath := params.WorkspacePath
 	if !filepath.IsAbs(workspacePath) {
-		workspacePath = filepath.Join("/", name, workspacePath)
+		workspacePath = filepath.Join("/sandbox", workspacePath)
 	}
 
 	// Get file stats from the workspace.
@@ -148,7 +148,7 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	// The workspace path is the target path in the workspace.
 	workspacePath := path
 	if !filepath.IsAbs(workspacePath) {
-		workspacePath = filepath.Join("/", name, path)
+		workspacePath = filepath.Join("/sandbox", workspacePath)
 	}
 
 	// Resolve the workspace identifier for sandbox-name resolution.
@@ -156,6 +156,15 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	workspaceID := name
 	if ws != nil && ws.Id != nil {
 		workspaceID = ws.Id.String()
+	}
+
+	// Check if the file exists before streaming.
+	_, _, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, workspacePath)
+	if err != nil {
+		logging.Error(fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
+		return c.JSON(http.StatusNotFound, map[string]string{
+			"error": fmt.Sprintf("file not found: %v", err),
+		})
 	}
 
 	// Read the file from the workspace and stream it to the client via io.ReadCloser.

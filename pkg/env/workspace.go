@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -513,21 +514,31 @@ func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath
 	return m.cliUploadFromReader(ctx, sandboxName, workspacePath, content)
 }
 
-// cliUploadFromReader shells out to the OpenShell CLI `sandbox upload` command,
-// reading content from the provided io.Reader via stdin.
+// cliUploadFromReader shells out to the OpenShell CLI `sandbox exec` command,
+// reading content from the provided io.Reader via stdin and writing to the workspace path.
 func (m *WorkspaceManager) cliUploadFromReader(ctx context.Context, sandboxName, workspacePath string, content io.Reader) error {
-	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "upload",
-		"--gateway-endpoint", m.client.gateway,
-		sandboxName, "-", workspacePath)
-
+	// Disable TTY allocation so binary/multiline stdin isn't mangled
+	cmd := exec.CommandContext(
+		ctx,
+		"openshell", "sandbox", "exec",
+		"-n", sandboxName,
+		"--no-tty",
+		"--", "sh", "-c", fmt.Sprintf("cat > %q", workspacePath),
+	)
 	cmd.Stdin = content
+	cmd.Stderr = os.Stderr
 
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		logging.Error("[env] CLI file upload from reader failed", "error", err, "output", string(out))
+	if err := cmd.Start(); err != nil {
+		logging.Error("[env] CLI file upload from reader failed to start", "error", err)
 		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
-	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "output", string(out))
+
+	if err := cmd.Wait(); err != nil {
+		logging.Error("[env] CLI file upload from reader failed", "error", err)
+		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
+	}
+
+	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "workspace_path", workspacePath)
 	return nil
 }
 
@@ -539,10 +550,15 @@ func (m *WorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath
 		return nil, fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-	// Use CLI download to stdout
-	cmd := exec.CommandContext(ctx, "openshell", "sandbox", "download",
-		"--gateway-endpoint", m.client.gateway,
-		sandboxName, workspacePath, "-")
+	// Use CLI exec to cat the file to stdout
+	cmd := exec.CommandContext(
+		ctx,
+		"openshell", "sandbox", "exec",
+		"-n", sandboxName,
+		"--no-tty",
+		"--", "sh", "-c", fmt.Sprintf("cat %q", workspacePath),
+	)
+	cmd.Stderr = os.Stderr
 
 	// Get the command's stdout pipe
 	stdout, err := cmd.StdoutPipe()
