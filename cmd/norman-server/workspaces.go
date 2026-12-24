@@ -274,7 +274,7 @@ func (s *server) StopWorkspace(c echo.Context, name string) error {
 	}
 
 	// Close all sessions for this workspace (free agent loop resources).
-	s.closeWorkspaceSessions(name)
+	s.closeWorkspaceSessions(c.Request().Context(), name)
 	if err := s.workspaceManager.StopWorkspace(context.Background(), name); err != nil {
 		msg := fmt.Sprintf("failed to stop sandbox for workspace %s: %v", name, err)
 		if strings.Contains(err.Error(), "NotFound") || strings.Contains(err.Error(), "not found") {
@@ -354,7 +354,7 @@ func (s *server) PurgeWorkspace(c echo.Context, name string) error {
 	}
 
 	// Close sessions and delete the workspace resources to free resources.
-	s.closeWorkspaceSessions(name)
+	s.closeWorkspaceSessions(c.Request().Context(), name)
 	if err := s.workspaceManager.DeleteWorkspaceResources(context.Background(), name); err != nil {
 		logging.Error(context.Background(), "[server] Error deleting sandbox for workspace %s: %v", name, err)
 	}
@@ -387,8 +387,8 @@ func isValidWorkspaceName(name string) bool {
 }
 
 // closeWorkspaceSessions finds and deletes all sessions associated with a workspace.
-func (s *server) closeWorkspaceSessions(workspaceName string) {
-	if err := s.workspaceManager.DeleteSessionsByWorkspace(workspaceName); err != nil {
-		logging.Error(context.Background(), "[server] Error deleting sessions for workspace %s: %v", workspaceName, err)
+func (s *server) closeWorkspaceSessions(ctx context.Context, workspaceName string) {
+	if err := s.workspaceManager.DeleteSessionsByWorkspace(ctx, workspaceName); err != nil {
+		logging.Error(ctx, "[server] Error deleting sessions for workspace %s: %v", workspaceName, err)
 	}
 }

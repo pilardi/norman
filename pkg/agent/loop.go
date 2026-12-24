@@ -85,18 +85,18 @@ func (l *Loop) GetWorkspaceDefinition() *env.WorkspaceDefinition {
 
 // ActivateWithSession activates a skill with dependency install inside the given workspace.
 // Falls back to local venv if session is nil. Deploys skill files into the workspace first.
-func (l *Loop) ActivateWithSession(name string, session *env.Session) error {
+func (l *Loop) ActivateWithSession(ctx context.Context, name string, session *env.Session) error {
 	if l.activator != nil {
 		// Deploy skill files into workspace before activation
 		if session != nil {
-			_, err := l.activator.DeployToWorkspace(name, session)
+			_, err := l.activator.DeployToWorkspace(ctx, name, session)
 			if err != nil {
-				logging.Warn(context.Background(), "deploy to workspace for skill", slog.String("skill", name), slog.Any("error", err))
+				logging.Warn(ctx, "deploy to workspace for skill", slog.String("skill", name), slog.Any("error", err))
 				// Non-fatal — continue with activation if files are already present
 			}
 		}
 
-		_, err := l.activator.Activate(name, session)
+		_, err := l.activator.Activate(ctx, name, session)
 		return err
 	}
 	return nil
@@ -109,16 +109,16 @@ func (l *Loop) Activator() *skills.Activator {
 
 // ActivateSkill directly activates a skill by name. This is used by scheduled/deferred tasks
 // to activate their associated skill before execution (P4: task→skill mapping).
-func (l *Loop) ActivateSkill(name string, session *env.Session) error {
+func (l *Loop) ActivateSkill(ctx context.Context, name string, session *env.Session) error {
 	if l.activator == nil {
 		return fmt.Errorf("activator not initialized")
 	}
-	_, err := l.activator.Activate(name, session) // nil = local venv fallback
+	_, err := l.activator.Activate(ctx, name, session) // nil = local venv fallback
 	if err != nil {
-		logging.Warn(context.Background(), "activate skill", slog.String("skill", name), slog.Any("error", err))
+		logging.Warn(ctx, "activate skill", slog.String("skill", name), slog.Any("error", err))
 		return err
 	}
-	logging.Info(context.Background(), "activated skill for task execution", slog.String("skill", name))
+	logging.Info(ctx, "activated skill for task execution", slog.String("skill", name))
 	return nil
 }
 
@@ -140,13 +140,13 @@ func (l *Loop) resolveWorkspace(sessionID string) string {
 
 // GetSession returns a session for the given workspace ID.
 // Returns NotFound error if the session doesn't exist — no auto-creation.
-func (l *Loop) GetSession(workspaceID string, sessionId string) (*env.Session, error) {
-	session, err := l.Ws.GetSession(context.Background(), sessionId)
+func (l *Loop) GetSession(ctx context.Context, workspaceID string, sessionId string) (*env.Session, error) {
+	session, err := l.Ws.GetSession(ctx, sessionId)
 	if err != nil {
 		return nil, fmt.Errorf("session %s not found for workspace %s: %w", sessionId[:8], workspaceID, err)
 	}
 
-	logging.Info(context.Background(), "using existing session for workspace", slog.String("session_id", sessionId[:8]), slog.String("workspace_id", workspaceID))
+	logging.Info(ctx, "using existing session for workspace", slog.String("session_id", sessionId[:8]), slog.String("workspace_id", workspaceID))
 	return session, nil
 }
 
@@ -1335,22 +1335,22 @@ func contains(slice []string, val string) bool {
 }
 
 // MarkActive signals that a workspace is currently in use (updates last activity).
-func (l *Loop) MarkActive(workspace string) {
+func (l *Loop) MarkActive(ctx context.Context, workspace string) {
 	l.mu.Lock()
 	l.processing = true
 	l.mu.Unlock()
 	if l.workspaceDef != nil && l.workspaceDef.Name == workspace {
-		logging.Info(context.Background(), "workspace marked active", slog.String("workspace", workspace))
+		logging.Info(ctx, "workspace marked active", slog.String("workspace", workspace))
 	}
 }
 
 // MarkIdle signals that a workspace has no active sessions (start idle timer).
-func (l *Loop) MarkIdle(workspace string) {
+func (l *Loop) MarkIdle(ctx context.Context, workspace string) {
 	l.mu.Lock()
 	l.processing = false
 	l.mu.Unlock()
 	if l.workspaceDef != nil && l.workspaceDef.Name == workspace {
-		logging.Info(context.Background(), "workspace marked idle", slog.String("workspace", workspace))
+		logging.Info(ctx, "workspace marked idle", slog.String("workspace", workspace))
 	}
 }
 

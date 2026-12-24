@@ -298,7 +298,7 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 					continue
 				}
 
-				result := s.executeTask(entry)
+				result := s.executeTask(ctx, entry)
 				s.results <- result
 
 				// Update state under Lock
@@ -319,7 +319,7 @@ func (s *Scheduler) tickLoop(ctx context.Context) {
 }
 
 // executeTask runs a task's activation callback (skill activation), then activation command, and finally the main command.
-func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
+func (s *Scheduler) executeTask(ctx context.Context, entry *TaskEntry) TaskResult {
 	start := time.Now()
 	output := ""
 	var err error
@@ -327,9 +327,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	// 1. Run activation callback (e.g., skill activation via agent loop)
 	if entry.ActivationCallback != nil {
 		if actErr := entry.ActivationCallback(); actErr != nil {
-			logging.Error(context.Background(), "[scheduler] activation callback failed", "task_id", entry.ID, "error", actErr)
+			logging.Error(ctx, "[scheduler] activation callback failed", "task_id", entry.ID, "error", actErr)
 		} else {
-			logging.Info(context.Background(), "[scheduler] activation callback completed", "task_id", entry.ID, "skill", entry.Skill)
+			logging.Info(ctx, "[scheduler] activation callback completed", "task_id", entry.ID, "skill", entry.Skill)
 		}
 	}
 
@@ -337,9 +337,9 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 	if entry.ActivationCommand != "" {
 		actOutput, actErr := runCommand([]string{"bash", "-c", entry.ActivationCommand})
 		if actErr != nil {
-			logging.Error(context.Background(), "[scheduler] activation command failed", "task_id", entry.ID, "error", actErr, "output", actOutput)
+			logging.Error(ctx, "[scheduler] activation command failed", "task_id", entry.ID, "error", actErr, "output", actOutput)
 		} else {
-			logging.Info(context.Background(), "[scheduler] activation command completed", "task_id", entry.ID)
+			logging.Info(ctx, "[scheduler] activation command completed", "task_id", entry.ID)
 		}
 	}
 
@@ -347,7 +347,7 @@ func (s *Scheduler) executeTask(entry *TaskEntry) TaskResult {
 
 	if s.runCommand != nil {
 		// Use OpenShell Exec() for workspace execution
-		result, execErr := s.runCommand(context.Background(), "default", "", cmd)
+		result, execErr := s.runCommand(ctx, "default", "", cmd)
 		if execErr != nil {
 			err = fmt.Errorf("exec: %w", execErr)
 		} else {

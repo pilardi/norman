@@ -69,7 +69,7 @@ func (s *Store) SaveTask(taskID string, data map[string]interface{}) error {
 }
 
 // ArchiveSession writes a full transcript to the sessions directory as JSON.
-func (s *Store) ArchiveSession(taskID string, turns []interface{}) error {
+func (s *Store) ArchiveSession(ctx context.Context, taskID string, turns []interface{}) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -114,7 +114,7 @@ func (s *Store) ArchiveSession(taskID string, turns []interface{}) error {
 	// Remove the session's .jsonl turns file.
 	turnsPath := filepath.Join(s.base, "turns", taskID+".jsonl")
 	if err := os.Remove(turnsPath); err != nil && !os.IsNotExist(err) {
-		logging.Warn(context.Background(), "warn: failed to remove turns file for session %s: %v", taskID, err)
+		logging.Warn(ctx, "warn: failed to remove turns file for session %s: %v", taskID, err)
 	}
 
 	// Delete all task files associated with this session (inline to avoid deadlock).
@@ -136,7 +136,7 @@ func (s *Store) ArchiveSession(taskID string, turns []interface{}) error {
 			taskIDInner, _ := task["id"].(string)
 			if sid == taskID && taskIDInner != "" {
 				if delErr := os.Remove(filepath.Join(tasksDir, entry.Name())); delErr != nil {
-					logging.Warn(context.Background(), "warn: failed to delete task %s for session %s: %v", taskIDInner, taskID, delErr)
+					logging.Warn(ctx, "warn: failed to delete task %s for session %s: %v", taskIDInner, taskID, delErr)
 				}
 			}
 		}
@@ -230,7 +230,7 @@ func (s *Store) ListTasks() ([]map[string]interface{}, error) {
 
 // DeleteOldestTaskBySession removes the oldest task (by CreatedAt) for a given session
 // from disk. Returns an error if no tasks exist for the session or if deletion fails.
-func (s *Store) DeleteOldestTaskBySession(sessionID string) error {
+func (s *Store) DeleteOldestTaskBySession(ctx context.Context, sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -287,7 +287,7 @@ func (s *Store) DeleteOldestTaskBySession(sessionID string) error {
 	}
 
 	path := filepath.Join(dir, oldestID+".json")
-	logging.Info(context.Background(), "[store] evicting task %s (oldest at %v)", oldestID, oldestTime)
+	logging.Info(ctx, "[store] evicting task %s (oldest at %v)", oldestID, oldestTime)
 	if err := os.Remove(path); err != nil {
 		if os.IsNotExist(err) {
 			return nil // already gone
@@ -414,7 +414,7 @@ func (s *Store) LoadSession(sessionID string) (map[string]interface{}, error) {
 }
 
 // DeleteSession removes a session's state from disk including turns and associated tasks.
-func (s *Store) DeleteSession(sessionID string) error {
+func (s *Store) DeleteSession(ctx context.Context, sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -430,7 +430,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 	// Remove the session's .jsonl turns file.
 	turnsPath := filepath.Join(s.base, "turns", sessionID+".jsonl")
 	if err := os.Remove(turnsPath); err != nil && !os.IsNotExist(err) {
-		logging.Warn(context.Background(), "warn: failed to remove turns file for session %s: %v", sessionID, err)
+		logging.Warn(ctx, "warn: failed to remove turns file for session %s: %v", sessionID, err)
 	}
 
 	// Delete all task files associated with this session (inline to avoid deadlock).
@@ -452,7 +452,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 			taskIDInner, _ := task["id"].(string)
 			if sid == sessionID && taskIDInner != "" {
 				if delErr := os.Remove(filepath.Join(tasksDir, entry.Name())); delErr != nil {
-					logging.Warn(context.Background(), "warn: failed to delete task %s for session %s: %v", taskIDInner, sessionID, delErr)
+					logging.Warn(ctx, "warn: failed to delete task %s for session %s: %v", taskIDInner, sessionID, delErr)
 				}
 			}
 		}
@@ -462,7 +462,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 }
 
 // ListSessions returns all active sessions.
-func (s *Store) ListSessions() []map[string]interface{} {
+func (s *Store) ListSessions(ctx context.Context) []map[string]interface{} {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -480,13 +480,13 @@ func (s *Store) ListSessions() []map[string]interface{} {
 
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
-			logging.Error(context.Background(), "memory: failed to read session file %s: %v", entry.Name(), err)
+			logging.Error(ctx, "memory: failed to read session file %s: %v", entry.Name(), err)
 			continue
 		}
 
 		var session map[string]interface{}
 		if err := json.Unmarshal(data, &session); err != nil {
-			logging.Error(context.Background(), "memory: failed to parse session file %s: %v", entry.Name(), err)
+			logging.Error(ctx, "memory: failed to parse session file %s: %v", entry.Name(), err)
 			continue
 		}
 

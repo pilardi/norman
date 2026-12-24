@@ -56,7 +56,7 @@ func (l *Loop) Submit(ctx context.Context, prompt string, workspaceID string, se
 		if count >= l.config.System.MaxTasksPerSession {
 			l.mu.Unlock()
 			// Evict the oldest task for this session before adding the new one.
-			if err := l.evictOldestTask(sessionID); err != nil {
+			if err := l.evictOldestTask(ctx, sessionID); err != nil {
 				logging.Error(ctx, "failed to evict oldest task for session", slog.String("session_id", sessionID), slog.Any("error", err))
 			}
 		} else {
@@ -121,12 +121,12 @@ func (l *Loop) CancelTask(taskID string) error {
 	return fmt.Errorf("task %s is not cancellable (status: %s)", taskID, task.Status)
 }
 
-func (l *Loop) evictOldestTask(sessionID string) error {
+func (l *Loop) evictOldestTask(ctx context.Context, sessionID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	// Delegate disk deletion to the store; remove from in-memory map after.
-	if err := l.store.DeleteOldestTaskBySession(sessionID); err != nil {
+	if err := l.store.DeleteOldestTaskBySession(ctx, sessionID); err != nil {
 		return err
 	}
 
@@ -268,7 +268,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 	skillsToActivate := l.resolveSkills(task.Prompt, nil, nil)
 	if l.activator != nil {
 		for _, name := range skillsToActivate {
-			_, err := l.activator.Activate(name, nil) // nil = local venv fallback
+			_, err := l.activator.Activate(ctx, name, nil) // nil = local venv fallback
 			if err != nil {
 				logging.Error(ctx, "failed to activate skill", slog.String("skill", name), slog.Any("error", err))
 			}
@@ -1019,7 +1019,7 @@ func (l *Loop) checkAndCompress(ctx context.Context, taskID string) {
 	}
 
 	// Archive full transcript before compression
-	if err := l.store.ArchiveSession(taskID, turnsToInterface(l.budget.Turns)); err != nil {
+	if err := l.store.ArchiveSession(ctx, taskID, turnsToInterface(l.budget.Turns)); err != nil {
 		logging.Error(ctx, "failed to archive session", slog.String("task_id", taskID), slog.Any("error", err))
 	}
 
@@ -1045,7 +1045,7 @@ func (l *Loop) checkAndCompress(ctx context.Context, taskID string) {
 	// Run compression (aggressive if critical threshold hit)
 	aggressive := state == budget.BudgetCritical
 	compressor := budget.NewCompressor(nil, l.budget.Budget) // nil client = no-op in tests
-	result, err := compressor.Summarize(l.budget, aggressive)
+	result, err := compressor.Summarize(ctx, l.budget, aggressive)
 	if err != nil {
 		logging.Error(ctx, "compression failed for task", slog.String("task_id", taskID), slog.Any("error", err))
 	} else {
@@ -1077,7 +1077,7 @@ func (l *Loop) pushThresholdNotification(ctx context.Context, taskID string, sta
 		Timestamp: time.Now(),
 	}
 
-	if err := l.notifier.Notify(n); err != nil {
+	if err := l.notifier.Notify(ctx, n); err != nil {
 		logging.Error(ctx, "notifier failed for threshold event", slog.String("task_id", taskID[:8]), slog.Any("error", err))
 	}
 }
@@ -1155,7 +1155,7 @@ func (l *Loop) pushCompletion(ctx context.Context, task *Task) {
 			Timestamp: time.Now(),
 		}
 
-		if err := l.notifier.Notify(n); err != nil {
+		if err := l.notifier.Notify(ctx, n); err != nil {
 			logging.Error(ctx, "notifier failed for task", slog.String("task_id", task.ID), slog.Any("error", err))
 		}
 	}
@@ -1173,7 +1173,7 @@ func (l *Loop) pushCompletion(ctx context.Context, task *Task) {
 					Timestamp: time.Now(),
 				}
 				if l.notifier != nil {
-					_ = l.notifier.Notify(n)
+					_ = l.notifier.Notify(ctx, n)
 				}
 			} else if result.Output != "" {
 				n := notify.Notification{
@@ -1184,7 +1184,7 @@ func (l *Loop) pushCompletion(ctx context.Context, task *Task) {
 					Timestamp: time.Now(),
 				}
 				if l.notifier != nil {
-					_ = l.notifier.Notify(n)
+					_ = l.notifier.Notify(ctx, n)
 				}
 			}
 		default:

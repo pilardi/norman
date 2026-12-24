@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -332,7 +333,7 @@ func TestArchiveSessionRemovesTurnsFile(t *testing.T) {
 
 	// Archive the session
 	sessions := []interface{}{sessionData}
-	if err := store.ArchiveSession(sid, sessions); err != nil {
+	if err := store.ArchiveSession(context.Background(), sid, sessions); err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
 
@@ -422,7 +423,7 @@ func TestArchiveSessionRemovesAssociatedTasks(t *testing.T) {
 
 	// Archive the session
 	sessions := []interface{}{sessionData}
-	if err := store.ArchiveSession(sid, sessions); err != nil {
+	if err := store.ArchiveSession(context.Background(), sid, sessions); err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
 
@@ -463,7 +464,7 @@ func TestArchiveSessionNoTurnsFile(t *testing.T) {
 
 	// Archive the session (turns file doesn't exist — should be idempotent)
 	sessions := []interface{}{sessionData}
-	if err := store.ArchiveSession(sid, sessions); err != nil {
+	if err := store.ArchiveSession(context.Background(), sid, sessions); err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
 
@@ -521,7 +522,7 @@ func TestArchiveSessionNoTasksForSession(t *testing.T) {
 
 	// Archive the session
 	sessions := []interface{}{sessionData}
-	if err := store.ArchiveSession(sid, sessions); err != nil {
+	if err := store.ArchiveSession(context.Background(), sid, sessions); err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
 
@@ -573,7 +574,7 @@ func TestArchiveSessionCreatesValidArchiveFile(t *testing.T) {
 
 	// Archive the session — pass multiple session-like objects to simulate turns
 	sessions := []interface{}{sessionData, entries[0], entries[1], entries[2]}
-	if err := store.ArchiveSession(sid, sessions); err != nil {
+	if err := store.ArchiveSession(context.Background(), sid, sessions); err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
 

@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"context"
 	"testing"
 )
 
@@ -22,7 +23,7 @@ func TestActivatorActivateDeactivate(t *testing.T) {
 	a := NewActivator(reg, 3)
 
 	// Activate skill-a
-	_, err := a.Activate("skill-a", nil)
+	_, err := a.Activate(context.Background(), "skill-a", nil)
 	if err != nil {
 		t.Fatalf("activate skill-a: %v", err)
 	}
@@ -34,7 +35,7 @@ func TestActivatorActivateDeactivate(t *testing.T) {
 	}
 
 	// Activate skill-b
-	_, err = a.Activate("skill-b", nil)
+	_, err = a.Activate(context.Background(), "skill-b", nil)
 	if err != nil {
 		t.Fatalf("activate skill-b: %v", err)
 	}
@@ -69,11 +70,11 @@ func TestActivatorDeactivateAll(t *testing.T) {
 	}
 
 	a := NewActivator(reg, 3)
-	_, err := a.Activate("s1", nil)
+	_, err := a.Activate(context.Background(), "s1", nil)
 	if err != nil {
 		t.Fatalf("activate s1: %v", err)
 	}
-	_, err = a.Activate("s2", nil)
+	_, err = a.Activate(context.Background(), "s2", nil)
 	if err != nil {
 		t.Fatalf("activate s2: %v", err)
 	}
@@ -95,17 +96,17 @@ func TestActivatorMaxCapacity(t *testing.T) {
 
 	a := NewActivator(reg, 2) // max 2 active
 
-	_, err := a.Activate("s1", nil)
+	_, err := a.Activate(context.Background(), "s1", nil)
 	if err != nil {
 		t.Fatalf("activate s1: %v", err)
 	}
-	_, err = a.Activate("s2", nil)
+	_, err = a.Activate(context.Background(), "s2", nil)
 	if err != nil {
 		t.Fatalf("activate s2: %v", err)
 	}
 
 	// Activating s3 should evict s1 (first inserted)
-	_, err = a.Activate("s3", nil)
+	_, err = a.Activate(context.Background(), "s3", nil)
 	if err != nil {
 		t.Fatalf("activate s3: %v", err)
 	}
@@ -139,12 +140,12 @@ func TestActivatorIdempotentActivate(t *testing.T) {
 
 	a := NewActivator(reg, 3)
 
-	injected1, _ := a.Activate("skill-x", nil)
+	injected1, _ := a.Activate(context.Background(), "skill-x", nil)
 	if injected1 == "" {
 		t.Error("first Activate should return injection string")
 	}
 
-	injected2, _ := a.Activate("skill-x", nil)
+	injected2, _ := a.Activate(context.Background(), "skill-x", nil)
 	if injected2 != "" {
 		t.Errorf("second Activate should return empty string for already-active skill, got %q", injected2)
 	}

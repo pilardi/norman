@@ -129,7 +129,7 @@ func (f *FakeWorkspaceManager) GetLogs(ctx context.Context, sessionId string) ([
 func (f *FakeWorkspaceManager) UpdateActivity(ctx context.Context, sessionId string) {
 }
 
-func (f *FakeWorkspaceManager) DeleteSessionsByWorkspace(workspaceName string) error {
+func (f *FakeWorkspaceManager) DeleteSessionsByWorkspace(ctx context.Context, workspaceName string) error {
 	return nil
 }
 

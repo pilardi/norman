@@ -15,7 +15,6 @@ import (
 
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/llm/internal/sse"
-	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -193,16 +192,6 @@ func (c *Client) ProviderInfo() ProviderMetadata {
 		MaxTokensPerCall: c.MaxTokens,
 		BatchSupport:     false, // OpenAI batch API is separate; not exposed here at MVP
 	}
-}
-
-// Logf logs with a [llm][{provider}] prefix.
-func (c *Client) Logf(format string, args ...any) {
-	name := c.ProviderName
-	if name == "" {
-		name = string(protocol.ProviderConfigTypeOpenai)
-	}
-	msg := fmt.Sprintf("[llm][%s] "+format, append([]any{name}, args...)...)
-	logging.Debug(context.Background(), msg)
 }
 
 // --- Helpers ---

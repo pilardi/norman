@@ -122,7 +122,7 @@ func New(wsHub WSHubPublisher, bellEnabled bool, slackURL string, rateLimitPerMi
 
 // Notify sends a notification through all configured channels.
 // Returns an error if the rate limit is exceeded or delivery fails.
-func (n *Notifier) Notify(notification Notification) error {
+func (n *Notifier) Notify(ctx context.Context, notification Notification) error {
 	// Check rate limit (token bucket)
 	if !n.consumeToken() {
 		return fmt.Errorf("rate limit exceeded: max %d notifications/minute", n.rateLimit)
@@ -133,12 +133,12 @@ func (n *Notifier) Notify(notification Notification) error {
 
 	// 2. Ring terminal bell if enabled
 	if n.bellEnabled {
-		n.ringBell(notification.Title, notification.Body)
+		n.ringBell(ctx, notification.Title, notification.Body)
 	}
 
 	// 3. Post to Slack webhook if configured
 	if n.slackURL != "" {
-		go n.postSlack(notification) // non-blocking
+		go n.postSlack(ctx, notification) // non-blocking
 	}
 
 	return nil
@@ -349,13 +349,13 @@ func (n *Notifier) Escalate(notification Notification) Notification {
 }
 
 // ringBell prints a bell character and brief text to stdout.
-func (n *Notifier) ringBell(title, body string) {
+func (n *Notifier) ringBell(ctx context.Context, title, body string) {
 	fmt.Print("\a") // ASCII bell character (0x07)
-	logging.Debug(context.Background(), "[bell] %s: %s", title, truncate(body, 80))
+	logging.Debug(ctx, "[bell] %s: %s", title, truncate(body, 80))
 }
 
 // postSlack sends a notification to a Slack webhook URL.
-func (n *Notifier) postSlack(notification Notification) {
+func (n *Notifier) postSlack(ctx context.Context, notification Notification) {
 	payload := map[string]interface{}{
 		"blocks": []map[string]interface{}{
 			{
@@ -370,33 +370,33 @@ func (n *Notifier) postSlack(notification Notification) {
 
 	data, err := json.Marshal(payload)
 	if err != nil {
-		logging.Error(context.Background(), "notify: slack marshal error: %v", err)
+		logging.Error(ctx, "notify: slack marshal error: %v", err)
 		return
 	}
 
 	req, err := http.NewRequestWithContext(
-		context.Background(),
+		ctx,
 		http.MethodPost,
 		n.slackURL,
 		bytes.NewBuffer(data),
 	)
 	if err != nil {
-		logging.Error(context.Background(), "notify: slack request error: %v", err)
+		logging.Error(ctx, "notify: slack request error: %v", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		logging.Error(context.Background(), "notify: slack POST failed: %v (webhook may be unreachable)", err)
+		logging.Error(ctx, "notify: slack POST failed: %v (webhook may be unreachable)", err)
 		return
 	}
 	_ = resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		logging.Error(context.Background(), "notify: slack returned HTTP %d for task %s", resp.StatusCode, notification.TaskID)
+		logging.Error(ctx, "notify: slack returned HTTP %d for task %s", resp.StatusCode, notification.TaskID)
 	} else {
-		logging.Info(context.Background(), "notify: slack notification sent for task %s", notification.TaskID)
+		logging.Info(ctx, "notify: slack notification sent for task %s", notification.TaskID)
 	}
 }
 

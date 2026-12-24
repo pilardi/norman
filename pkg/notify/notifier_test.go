@@ -78,7 +78,7 @@ func TestNotifyBasic(t *testing.T) {
 	wh := &mockWSHub{}
 	n := New(wh, true, "", 10)
 
-	err := n.Notify(Notification{
+	err := n.Notify(context.Background(), Notification{
 		TaskID:    "task-123",
 		Title:     "Build Complete",
 		Body:      "All tests passed successfully",
@@ -99,14 +99,14 @@ func TestNotifyRateLimit(t *testing.T) {
 	n := New(wh, false, "", 3) // limit of 3/min
 
 	for i := 0; i < 3; i++ {
-		err := n.Notify(Notification{TaskID: "task", Title: "test", Body: "msg"})
+		err := n.Notify(context.Background(), Notification{TaskID: "task", Title: "test", Body: "msg"})
 		if err != nil {
 			t.Fatalf("notification %d failed: %v", i, err)
 		}
 	}
 
 	// Fourth should be rate-limited
-	err := n.Notify(Notification{TaskID: "task", Title: "test", Body: "msg"})
+	err := n.Notify(context.Background(), Notification{TaskID: "task", Title: "test", Body: "msg"})
 	if err == nil {
 		t.Error("expected rate limit error")
 	}
@@ -115,7 +115,7 @@ func TestNotifyRateLimit(t *testing.T) {
 func TestNotifyNoWS(t *testing.T) {
 	n := New(nil, false, "", 10) // nil WS hub
 
-	err := n.Notify(Notification{TaskID: "task", Title: "test", Body: "msg"})
+	err := n.Notify(context.Background(), Notification{TaskID: "task", Title: "test", Body: "msg"})
 	if err != nil {
 		t.Fatalf("expected no error with nil WS hub: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestNotifySlack(t *testing.T) {
 	wh := &mockWSHub{}
 	n := New(wh, false, "https://hooks.slack.com/test", 10)
 
-	err := n.Notify(Notification{TaskID: "task-456", Title: "Deploy", Body: "v2.1 deployed"})
+	err := n.Notify(context.Background(), Notification{TaskID: "task-456", Title: "Deploy", Body: "v2.1 deployed"})
 	if err != nil {
 		t.Fatalf("expected no error: %v", err)
 	}

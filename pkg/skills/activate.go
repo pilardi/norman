@@ -59,7 +59,7 @@ func NewActivator(registry map[string]SkillEntry, maxActive int) *Activator {
 // Activate activates a skill's tools into the current context.
 // If session is non-nil, dependencies are installed inside that OpenShell sandbox.
 // Returns the injected tool definitions as a string (for prompt injection).
-func (a *Activator) Activate(name string, session *env.Session) (string, error) {
+func (a *Activator) Activate(ctx context.Context, name string, session *env.Session) (string, error) {
 	entry, ok := a.registry[name]
 	if !ok {
 		return "", fmt.Errorf("skill '%s' not found in registry", name)
@@ -69,7 +69,7 @@ func (a *Activator) Activate(name string, session *env.Session) (string, error) 
 	if len(entry.Dependencies) > 0 {
 		if err := InstallDependencies(entry, session); err != nil {
 			// Log warning but don't block activation
-			logging.Error(context.Background(), "[skills] dependency install failed", "skill_name", name, "error", err)
+			logging.Error(ctx, "[skills] dependency install failed", "skill_name", name, "error", err)
 		}
 	}
 
@@ -96,14 +96,12 @@ func (a *Activator) Activate(name string, session *env.Session) (string, error) 
 // For git-based skills: clones into /workspace/skills/<name>/ and runs install.sh.
 // For uploaded files: writes files into /workspace/skills/<name>/ and parses SKILL.md.
 // Returns the deployed SkillEntry or an error.
-func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.Session, sourceURL string, version string, files []SkillFile) (*SkillEntry, error) {
+func (a *Activator) DeploySkillToWorkspaceFromSource(ctx context.Context, name string, session *env.Session, sourceURL string, version string, files []SkillFile) (*SkillEntry, error) {
 	if session == nil {
 		return nil, fmt.Errorf("DeploySkillToWorkspaceFromSource requires a non-nil session")
 	}
 
 	workspaceName := session.Workspace()
-	ctx := context.Background()
-
 	skillDir := filepath.Join("/workspace", "skills", name)
 
 	// Check if skill is already deployed in this workspace
@@ -111,7 +109,7 @@ func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.S
 	output, err := session.Exec(ctx, []string{"bash", "-c", checkCmd})
 	var entry SkillEntry
 	if err == nil && strings.Contains(strings.TrimSpace(output), "exists") {
-		logging.Info(context.Background(), "[skills] skill already deployed, skipping deploy", "skill_name", name, "workspace_name", workspaceName)
+		logging.Info(ctx, "[skills] skill already deployed, skipping deploy", "skill_name", name, "workspace_name", workspaceName)
 		entry, err = readSkillMetadata(skillDir)
 		if err != nil {
 			return nil, fmt.Errorf("parse SKILL.md in workspace '%s': %w", workspaceName, err)
@@ -128,7 +126,7 @@ func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.S
 
 	// Handle uploaded files
 	if len(files) > 0 {
-		logging.Info(context.Background(), "[skills] uploading files for skill", "files_count", len(files), "skill_name", name, "workspace_name", workspaceName)
+		logging.Info(ctx, "[skills] uploading files for skill", "files_count", len(files), "skill_name", name, "workspace_name", workspaceName)
 		for _, f := range files {
 			fullPath := filepath.Join(skillDir, f.Name)
 			// Create directory if needed
@@ -153,7 +151,7 @@ func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.S
 
 	// Handle git-based skill: clone into /workspace/skills/<name>/
 	if sourceURL != "" {
-		logging.Info(context.Background(), "[skills] cloning skill", "source_url", sourceURL, "workspace_name", workspaceName, "skill_dir", skillDir)
+		logging.Info(ctx, "[skills] cloning skill", "source_url", sourceURL, "workspace_name", workspaceName, "skill_dir", skillDir)
 		// Clone into workspace via session.Exec
 		cloneCmd := fmt.Sprintf("git clone --depth 1 %s %s && cd %s && git checkout %s 2>/dev/null || true",
 			sourceURL, skillDir, skillDir, version)
@@ -167,7 +165,7 @@ func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.S
 	installCmd := fmt.Sprintf("cd %s && if [ -f install.sh ]; then bash install.sh; fi", skillDir)
 	output, err = session.Exec(ctx, []string{"bash", "-c", installCmd})
 	if err != nil {
-		logging.Info(context.Background(), "[skills] platform install step", "skill_name", name, "workspace_name", workspaceName, "output", output)
+		logging.Info(ctx, "[skills] platform install step", "skill_name", name, "workspace_name", workspaceName, "output", output)
 	}
 
 	// Parse and return the deployed entry
@@ -192,13 +190,12 @@ func (a *Activator) DeploySkillToWorkspaceFromSource(name string, session *env.S
 // For git-based skills: clones into /workspace/skills/<name>/ and runs install.sh.
 // For binary skills (BinaryPath set): copies the host binary to ~/.local/bin/<name>.
 // Returns the deployed SkillEntry or an error.
-func (a *Activator) DeployToWorkspace(name string, session *env.Session) (*SkillEntry, error) {
+func (a *Activator) DeployToWorkspace(ctx context.Context, name string, session *env.Session) (*SkillEntry, error) {
 	if session == nil {
 		return nil, fmt.Errorf("DeployToWorkspace requires a non-nil session")
 	}
 
 	workspaceName := session.Workspace()
-	ctx := context.Background()
 
 	// Get entry from registry to find source_url/version/binary_path
 	entry, ok := a.registry[name]
@@ -218,7 +215,7 @@ func (a *Activator) DeployToWorkspace(name string, session *env.Session) (*Skill
 	checkCmd := fmt.Sprintf("test -d %s && echo 'exists'", skillDir)
 	output, err := session.Exec(ctx, []string{"bash", "-c", checkCmd})
 	if err == nil && strings.Contains(strings.TrimSpace(output), "exists") {
-		logging.Info(context.Background(), "[skills] skill already deployed, skipping clone", "skill_name", name, "workspace_name", workspaceName)
+		logging.Info(ctx, "[skills] skill already deployed, skipping clone", "skill_name", name, "workspace_name", workspaceName)
 		entry, err := readSkillMetadata(skillDir)
 		if err != nil {
 			return nil, fmt.Errorf("parse SKILL.md in workspace '%s': %w", workspaceName, err)
@@ -238,7 +235,7 @@ func (a *Activator) DeployToWorkspace(name string, session *env.Session) (*Skill
 	installCmd := fmt.Sprintf("cd %s && if [ -f install.sh ]; then bash install.sh; fi", skillDir)
 	output, err = session.Exec(ctx, []string{"bash", "-c", installCmd})
 	if err != nil {
-		logging.Info(context.Background(), "[skills] platform install step", "skill_name", name, "workspace_name", workspaceName, "output", output)
+		logging.Info(ctx, "[skills] platform install step", "skill_name", name, "workspace_name", workspaceName, "output", output)
 	}
 
 	// Parse and return the deployed entry
@@ -258,7 +255,7 @@ func (a *Activator) deployBinary(name string, session *env.Session, entry *Skill
 	checkCmd := fmt.Sprintf("test -f %s && echo 'exists'", targetPath)
 	output, err := session.Exec(ctx, []string{"bash", "-c", checkCmd})
 	if err == nil && strings.Contains(strings.TrimSpace(output), "exists") {
-		logging.Info(context.Background(), "[skills] skill already deployed, skipping copy", "skill_name", name, "workspace_name", workspaceName)
+		logging.Info(ctx, "[skills] skill already deployed, skipping copy", "skill_name", name, "workspace_name", workspaceName)
 		return entry, nil
 	}
 
@@ -273,10 +270,10 @@ func (a *Activator) deployBinary(name string, session *env.Session, entry *Skill
 	pathCmd := `grep -q '$HOME/.local/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"`
 	output, err = session.Exec(ctx, []string{"bash", "-c", pathCmd})
 	if err != nil {
-		logging.Info(context.Background(), "[skills] PATH injection", "skill_name", name, "workspace_name", workspaceName, "output", output)
+		logging.Info(ctx, "[skills] PATH injection", "skill_name", name, "workspace_name", workspaceName, "output", output)
 	}
 
-	logging.Info(context.Background(), "[skills] deployed binary skill", "skill_name", name, "target_path", targetPath, "workspace_name", workspaceName)
+	logging.Info(ctx, "[skills] deployed binary skill", "skill_name", name, "target_path", targetPath, "workspace_name", workspaceName)
 	return entry, nil
 }
 

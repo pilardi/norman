@@ -92,113 +92,121 @@ func TraceContextFrom(ctx context.Context) *TraceContext {
 
 // Debug logs a debug message with trace context from the given context.
 func Debug(ctx context.Context, msg string, args ...any) {
-	if Logger != nil {
-		if tc := TraceContextFrom(ctx); tc != nil {
-			attr := make([]any, 0, 10)
-			if tc.TraceID != "" {
-				attr = append(attr, slog.String("trace_id", tc.TraceID))
-			}
-			if tc.RequestID != "" {
-				attr = append(attr, slog.String("request_id", tc.RequestID))
-			}
-			if tc.SessionID != "" {
-				attr = append(attr, slog.String("session_id", tc.SessionID))
-			}
-			if tc.WorkspaceID != "" {
-				attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
-			}
-			if tc.TaskID != "" {
-				attr = append(attr, slog.String("task_id", tc.TaskID))
-			}
-			// Append original args
-			attr = append(attr, args...)
-			Logger.Debug(msg, attr...)
-		} else {
-			Logger.Debug(msg, args...)
+	if Logger == nil || !Logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+
+	if tc := TraceContextFrom(ctx); tc != nil {
+		attr := make([]any, 0, 10)
+		if tc.TraceID != "" {
+			attr = append(attr, slog.String("trace_id", tc.TraceID))
 		}
+		if tc.RequestID != "" {
+			attr = append(attr, slog.String("request_id", tc.RequestID))
+		}
+		if tc.SessionID != "" {
+			attr = append(attr, slog.String("session_id", tc.SessionID))
+		}
+		if tc.WorkspaceID != "" {
+			attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
+		}
+		if tc.TaskID != "" {
+			attr = append(attr, slog.String("task_id", tc.TaskID))
+		}
+		// Append original args
+		attr = append(attr, args...)
+		Logger.Debug(msg, attr...)
+	} else {
+		Logger.Debug(msg, args...)
 	}
 }
 
 // Info logs an info message with trace context from the given context.
 func Info(ctx context.Context, msg string, args ...any) {
-	if Logger != nil {
-		if tc := TraceContextFrom(ctx); tc != nil {
-			attr := make([]any, 0, 10)
-			if tc.TraceID != "" {
-				attr = append(attr, slog.String("trace_id", tc.TraceID))
-			}
-			if tc.RequestID != "" {
-				attr = append(attr, slog.String("request_id", tc.RequestID))
-			}
-			if tc.SessionID != "" {
-				attr = append(attr, slog.String("session_id", tc.SessionID))
-			}
-			if tc.WorkspaceID != "" {
-				attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
-			}
-			if tc.TaskID != "" {
-				attr = append(attr, slog.String("task_id", tc.TaskID))
-			}
-			attr = append(attr, args...)
-			Logger.Info(msg, attr...)
-		} else {
-			Logger.Info(msg, args...)
+	if Logger == nil || !Logger.Enabled(ctx, slog.LevelInfo) {
+		return
+	}
+
+	if tc := TraceContextFrom(ctx); tc != nil {
+		attr := make([]any, 0, 10)
+		if tc.TraceID != "" {
+			attr = append(attr, slog.String("trace_id", tc.TraceID))
 		}
+		if tc.RequestID != "" {
+			attr = append(attr, slog.String("request_id", tc.RequestID))
+		}
+		if tc.SessionID != "" {
+			attr = append(attr, slog.String("session_id", tc.SessionID))
+		}
+		if tc.WorkspaceID != "" {
+			attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
+		}
+		if tc.TaskID != "" {
+			attr = append(attr, slog.String("task_id", tc.TaskID))
+		}
+		attr = append(attr, args...)
+		Logger.Info(msg, attr...)
+	} else {
+		Logger.Info(msg, args...)
 	}
 }
 
 // Warn logs a warn message with trace context from the given context.
 func Warn(ctx context.Context, msg string, args ...any) {
-	if Logger != nil {
-		if tc := TraceContextFrom(ctx); tc != nil {
-			attr := make([]any, 0, 10)
-			if tc.TraceID != "" {
-				attr = append(attr, slog.String("trace_id", tc.TraceID))
-			}
-			if tc.RequestID != "" {
-				attr = append(attr, slog.String("request_id", tc.RequestID))
-			}
-			if tc.SessionID != "" {
-				attr = append(attr, slog.String("session_id", tc.SessionID))
-			}
-			if tc.WorkspaceID != "" {
-				attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
-			}
-			if tc.TaskID != "" {
-				attr = append(attr, slog.String("task_id", tc.TaskID))
-			}
-			attr = append(attr, args...)
-			Logger.Warn(msg, attr...)
-		} else {
-			Logger.Warn(msg, args...)
+	if Logger == nil || !Logger.Enabled(ctx, slog.LevelWarn) {
+		return
+	}
+
+	if tc := TraceContextFrom(ctx); tc != nil {
+		attr := make([]any, 0, 10)
+		if tc.TraceID != "" {
+			attr = append(attr, slog.String("trace_id", tc.TraceID))
 		}
+		if tc.RequestID != "" {
+			attr = append(attr, slog.String("request_id", tc.RequestID))
+		}
+		if tc.SessionID != "" {
+			attr = append(attr, slog.String("session_id", tc.SessionID))
+		}
+		if tc.WorkspaceID != "" {
+			attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
+		}
+		if tc.TaskID != "" {
+			attr = append(attr, slog.String("task_id", tc.TaskID))
+		}
+		attr = append(attr, args...)
+		Logger.Warn(msg, attr...)
+	} else {
+		Logger.Warn(msg, args...)
 	}
 }
 
 // Error logs an error message with trace context from the given context.
 func Error(ctx context.Context, msg string, args ...any) {
-	if Logger != nil {
-		if tc := TraceContextFrom(ctx); tc != nil {
-			attr := make([]any, 0, 10)
-			if tc.TraceID != "" {
-				attr = append(attr, slog.String("trace_id", tc.TraceID))
-			}
-			if tc.RequestID != "" {
-				attr = append(attr, slog.String("request_id", tc.RequestID))
-			}
-			if tc.SessionID != "" {
-				attr = append(attr, slog.String("session_id", tc.SessionID))
-			}
-			if tc.WorkspaceID != "" {
-				attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
-			}
-			if tc.TaskID != "" {
-				attr = append(attr, slog.String("task_id", tc.TaskID))
-			}
-			attr = append(attr, args...)
-			Logger.Error(msg, attr...)
-		} else {
-			Logger.Error(msg, args...)
+	if Logger == nil || !Logger.Enabled(ctx, slog.LevelError) {
+		return
+	}
+
+	if tc := TraceContextFrom(ctx); tc != nil {
+		attr := make([]any, 0, 10)
+		if tc.TraceID != "" {
+			attr = append(attr, slog.String("trace_id", tc.TraceID))
 		}
+		if tc.RequestID != "" {
+			attr = append(attr, slog.String("request_id", tc.RequestID))
+		}
+		if tc.SessionID != "" {
+			attr = append(attr, slog.String("session_id", tc.SessionID))
+		}
+		if tc.WorkspaceID != "" {
+			attr = append(attr, slog.String("workspace_id", tc.WorkspaceID))
+		}
+		if tc.TaskID != "" {
+			attr = append(attr, slog.String("task_id", tc.TaskID))
+		}
+		attr = append(attr, args...)
+		Logger.Error(msg, attr...)
+	} else {
+		Logger.Error(msg, args...)
 	}
 }

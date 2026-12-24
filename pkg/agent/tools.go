@@ -73,9 +73,9 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 	case "write_file":
 		return l.handleWriteFile(ctx, sessionId, argsRaw)
 	case "list_dir":
-		return l.handleListDir(sessionId, argsRaw)
+		return l.handleListDir(ctx, sessionId, argsRaw)
 	case "find_files":
-		return l.handleFindFiles(sessionId, argsRaw)
+		return l.handleFindFiles(ctx, sessionId, argsRaw)
 	case "publish_file":
 		return l.handlePublishFile(ctx, sessionId, argsRaw)
 	case "fetch_file":
@@ -89,9 +89,9 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 	case "file_diff":
 		return l.handleFileDiff(ctx, sessionId, argsRaw)
 	case "mcp_list_tools":
-		return l.handleMCPListTools(sessionId, argsRaw)
+		return l.handleMCPListTools(ctx, sessionId, argsRaw)
 	case "mcp_call":
-		return l.handleMCPCall(sessionId, argsRaw)
+		return l.handleMCPCall(ctx, sessionId, argsRaw)
 	default:
 		// Fall back to raw RunCommand for activated skill tools
 		output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, argsRaw)
@@ -302,7 +302,7 @@ func (l *Loop) handleFileDiff(ctx context.Context, sessionId string, argsRaw str
 }
 
 // handleListDir lists the contents of a directory inside the workspace.
-func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, error) {
+func (l *Loop) handleListDir(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse list_dir args: %w", err).Error()), 1, fmt.Errorf("parse list_dir args: %w", err)
@@ -314,12 +314,12 @@ func (l *Loop) handleListDir(sessionId string, argsRaw string) (string, int, err
 	}
 
 	cmd := "ls -la " + shellEscape(path)
-	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
 	return formatToolOutput(output, exitCode, err), exitCode, err
 }
 
 // handleFindFiles searches for files matching a glob pattern inside the workspace.
-func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, error) {
+func (l *Loop) handleFindFiles(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse find_files args: %w", err).Error()), 1, fmt.Errorf("parse find_files args: %w", err)
@@ -331,7 +331,7 @@ func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, e
 	}
 
 	cmd := "find . -name " + shellEscape(pattern)
-	output, exitCode, err := l.Ws.RunCommand(context.Background(), sessionId, cmd)
+	output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, cmd)
 	if err != nil {
 		return formatToolResult("error", "", err.Error()), exitCode, err
 	}
@@ -345,7 +345,7 @@ func (l *Loop) handleFindFiles(sessionId string, argsRaw string) (string, int, e
 }
 
 // handleMCPListTools lists available tools from the connected MCP server.
-func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int, error) {
+func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_list_tools args: %w", err).Error()), 1, fmt.Errorf("parse mcp_list_tools args: %w", err)
@@ -359,7 +359,7 @@ func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int
 	// Currently unused in the MVP; kept for schema completeness.
 	_ = args["endpoint"] // endpoint override (unused in MVP)
 
-	tools, err := l.mcpClient.ListTools(context.Background())
+	tools, err := l.mcpClient.ListTools(ctx)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: %w", err).Error()), 1, err
 	}
@@ -370,7 +370,7 @@ func (l *Loop) handleMCPListTools(sessionId string, argsRaw string) (string, int
 }
 
 // handleMCPCall invokes a tool on the connected MCP server by name with typed arguments.
-func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, error) {
+func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_call args: %w", err).Error()), 1, fmt.Errorf("parse mcp_call args: %w", err)
@@ -394,7 +394,7 @@ func (l *Loop) handleMCPCall(sessionId string, argsRaw string) (string, int, err
 		}
 	}
 
-	result, err := l.mcpClient.CallTool(context.Background(), name, toolArgs)
+	result, err := l.mcpClient.CallTool(ctx, name, toolArgs)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_call %q: %w", name, err).Error()), 1, err
 	}

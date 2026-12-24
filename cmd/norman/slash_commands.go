@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -24,7 +25,7 @@ func parseSlashCommand(line string) (string, []string, bool) {
 // Returns (newSessionID, handled). If handled is false, the caller should
 // treat the line as a normal message. If newSessionID differs from the input,
 // the session has been switched or a new one created.
-func dispatchSlashCommand(cmd string, args []string, sessionID string, workspaceName string) (string, bool) {
+func dispatchSlashCommand(ctx context.Context, cmd string, args []string, sessionID string, workspaceName string) (string, bool) {
 	switch cmd {
 	case "help":
 		fmt.Fprintln(os.Stderr, chatHelpText)
@@ -34,7 +35,7 @@ func dispatchSlashCommand(cmd string, args []string, sessionID string, workspace
 		fmt.Println("Closing session...")
 	case "new":
 		fmt.Printf("Creating new session for workspace '%s'...\n", workspaceName)
-		sessID, err := CreateNewSession(workspaceName)
+		sessID, err := CreateNewSession(ctx, workspaceName)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			return sessionID, true
@@ -55,7 +56,7 @@ func dispatchSlashCommand(cmd string, args []string, sessionID string, workspace
 				fmt.Fprintln(os.Stderr, "Usage: /sessions show <session-id>")
 				return sessionID, true
 			}
-			if err := handleSessionShow(args[1]); err != nil {
+			if err := handleSessionShow(ctx, args[1]); err != nil {
 				fmt.Fprintf(os.Stderr, "Error showing session: %v\n", err)
 			}
 		default:

@@ -35,7 +35,7 @@ func TestSummarizeEmpty(t *testing.T) {
 	state := NewSessionState(cfg)
 	c := NewCompressor(&mockLLMClient{response: "summary"}, cfg)
 
-	result, err := c.Summarize(state, false)
+	result, err := c.Summarize(context.Background(), state, false)
 	if err != nil {
 		t.Errorf("expected no error, got %v", err)
 	}
@@ -64,7 +64,7 @@ func TestSummarizeNothingToCompress(t *testing.T) {
 	mock := &mockLLMClient{response: "compressed summary"}
 	c := NewCompressor(mock, cfg)
 
-	result, err := c.Summarize(state, false)
+	result, err := c.Summarize(context.Background(), state, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSummarizeWithCompression(t *testing.T) {
 	mock := &mockLLMClient{response: "Compressed: user requested X, assistant executed tools resulting in Y."}
 	c := NewCompressor(mock, cfg)
 
-	result, err := c.Summarize(state, false)
+	result, err := c.Summarize(context.Background(), state, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestSummarizeAggressive(t *testing.T) {
 	mock := &mockLLMClient{response: "Aggressive summary"}
 	c := NewCompressor(mock, cfg)
 
-	result, err := c.Summarize(state, true)
+	result, err := c.Summarize(context.Background(), state, true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestSummarizeLLMError(t *testing.T) {
 	mock := &mockLLMClient{response: "", err: fmt.Errorf("API timeout")}
 	c := NewCompressor(mock, cfg)
 
-	result, err := c.Summarize(state, false)
+	result, err := c.Summarize(context.Background(), state, false)
 	if err == nil {
 		t.Fatal("expected error from LLM failure")
 	}
@@ -218,7 +218,7 @@ func TestCompressorWithPinnedAndNonPinned(t *testing.T) {
 	mock := &mockLLMClient{response: "User asked X. Assistant ran tools producing Y and Z. Final decision made."}
 	c := NewCompressor(mock, cfg)
 
-	result, err := c.Summarize(state, false)
+	result, err := c.Summarize(context.Background(), state, false)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

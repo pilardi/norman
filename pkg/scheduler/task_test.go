@@ -33,7 +33,7 @@ func TestWithOutputHandler(t *testing.T) {
 	s.tasks["test-oh"] = &entry
 	s.mu.Unlock()
 
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 	if !handlerCalled {
 		t.Error("expected OutputHandler to be called")
 	}
@@ -63,7 +63,7 @@ func TestExecuteTask_ActivationCallback(t *testing.T) {
 	}
 
 	_ = s.Add(entry)
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 
 	if !callbackCalled {
 		t.Error("expected ActivationCallback to be called")
@@ -85,7 +85,7 @@ func TestExecuteTask_ActivationCommand(t *testing.T) {
 	}
 
 	_ = s.Add(entry)
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 
 	if result.Err != nil {
 		t.Errorf("unexpected error: %v", result.Err)
@@ -103,7 +103,7 @@ func TestExecuteTask_RunCommand(t *testing.T) {
 
 	entry := TaskEntry{ID: "test-run-cmd", Name: "run-cmd-test", Command: "echo test"}
 	_ = s.Add(entry)
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 
 	if result.Output != "sandbox output" {
 		t.Errorf("unexpected output: %q; want 'sandbox output'", result.Output)
@@ -121,7 +121,7 @@ func TestExecuteTask_RunCommandError(t *testing.T) {
 
 	entry := TaskEntry{ID: "test-run-cmd-err", Name: "run-cmd-err-test", Command: "echo test"}
 	_ = s.Add(entry)
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 
 	if result.Err == nil {
 		t.Error("expected error for non-zero exit code")
@@ -225,7 +225,7 @@ func TestExecuteTask_NoOutputHandler(t *testing.T) {
 	_ = s.Add(entry)
 
 	// No OutputHandler set — should not panic
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 	if result.Err != nil {
 		t.Errorf("unexpected error: %v", result.Err)
 	}
@@ -245,7 +245,7 @@ func TestExecuteTask_ActivationCallbackError(t *testing.T) {
 	}
 
 	_ = s.Add(entry)
-	result := s.executeTask(&entry)
+	result := s.executeTask(context.Background(), &entry)
 	if result.Err != nil {
 		t.Errorf("unexpected error: %v", result.Err)
 	}

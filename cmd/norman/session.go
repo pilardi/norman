@@ -370,7 +370,7 @@ func nlistEmergentTasks(sessionID string) {
 }
 
 // handleSessionShow shows session information including status, token usage, etc.
-func handleSessionShow(sessionID string) error {
+func handleSessionShow(ctx context.Context, sessionID string) error {
 	actualID, found, err := resolveSessionID(sessionID)
 	if err != nil {
 		return fmt.Errorf("resolve session '%s': %w", sessionID, err)
@@ -379,7 +379,7 @@ func handleSessionShow(sessionID string) error {
 		return fmt.Errorf("session '%s' not found, run 'norman sessions list' to see available sessions", sessionID)
 	}
 
-	detail, err := client.GetSession(actualID)
+	detail, err := client.GetSession(ctx, actualID)
 	if err != nil {
 		return fmt.Errorf("failed to fetch session details: %w", err)
 	}

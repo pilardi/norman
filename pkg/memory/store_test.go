@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ func TestStoreArchiveSession(t *testing.T) {
 		map[string]interface{}{"role": "assistant", "content": "Hi there!"},
 	}
 
-	err = store.ArchiveSession("task-001", turns)
+	err = store.ArchiveSession(context.Background(), "task-001", turns)
 	if err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
@@ -51,11 +52,11 @@ func TestStoreArchiveSessionMultiple(t *testing.T) {
 
 	// First archival
 	turns1 := []interface{}{map[string]interface{}{"role": "user", "content": "First"}}
-	_ = store.ArchiveSession("task-002", turns1)
+	_ = store.ArchiveSession(context.Background(), "task-002", turns1)
 
 	// Second archival (should overwrite previous)
 	turns2 := []interface{}{map[string]interface{}{"role": "assistant", "content": "Second"}}
-	_ = store.ArchiveSession("task-002", turns2)
+	_ = store.ArchiveSession(context.Background(), "task-002", turns2)
 
 	// Verify archive file was created (.archive.json extension)
 	path := filepath.Join(base, "sessions", "task-002.archive.json")
@@ -84,7 +85,7 @@ func TestStoreArchiveSessionEmpty(t *testing.T) {
 		t.Fatalf("create store: %v", err)
 	}
 
-	err = store.ArchiveSession("task-empty", nil)
+	err = store.ArchiveSession(context.Background(), "task-empty", nil)
 	if err != nil {
 		t.Fatalf("archive empty: %v", err)
 	}
@@ -527,7 +528,7 @@ func TestStoreArchiveSessionHasArchiveStatus(t *testing.T) {
 		map[string]interface{}{"role": "assistant", "content": "Hi there!"},
 	}
 
-	err = store.ArchiveSession("task-archived", turns)
+	err = store.ArchiveSession(context.Background(), "task-archived", turns)
 	if err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
