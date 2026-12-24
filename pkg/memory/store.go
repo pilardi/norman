@@ -981,6 +981,7 @@ func (s *Store) PersistSessionTurn(ctx context.Context, sessionID string, turn m
 			entry["task_id"] = tc.TaskID
 		}
 	}
+	// The llm always has a provider that runs the model, so store it always
 	if providerName != "" {
 		entry["provider"] = providerName
 	}
