@@ -3,8 +3,10 @@ package sse
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -20,15 +22,17 @@ type sseStreamReader struct {
 	providerName string
 	usage        *api.Usage // accumulated usage from SSE stream
 	scanner      *bufio.Scanner
+	ctx          context.Context
 }
 
 // NewStreamReader creates a new SSE stream reader.
-func NewStreamReader(resp *http.Response, providerName string) api.StreamReader {
+func NewStreamReader(ctx context.Context, resp *http.Response, providerName string) api.StreamReader {
 	return &sseStreamReader{
 		resp:         resp,
 		done:         make(chan struct{}),
 		providerName: providerName,
 		scanner:      bufio.NewScanner(resp.Body),
+		ctx:          ctx,
 	}
 }
 
@@ -54,13 +58,13 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		rawData := strings.TrimPrefix(line, "data: ")
 
 		// Debug: expose raw SSE data for troubleshooting.
-		logging.Debug("[llm] SSE raw data", "provider", s.providerName, "raw_data", rawData)
+		logging.Debug(s.ctx, "[llm] SSE raw data", slog.String("provider", s.providerName), slog.String("raw_data", rawData))
 
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
 			// Do not silently skip — log the full raw data for debugging.
-			logging.Error("[llm] SSE parse error", "provider", s.providerName, "error", err, "raw_data", rawData)
+			logging.Error(s.ctx, "[llm] SSE parse error", slog.String("provider", s.providerName), slog.Any("error", err), slog.String("raw_data", rawData))
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
@@ -69,7 +73,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 		for k := range delta {
 			keys = append(keys, k)
 		}
-		logging.Debug("[llm] SSE delta keys", "provider", s.providerName, "keys", keys)
+		logging.Debug(s.ctx, "[llm] SSE delta keys", slog.String("provider", s.providerName), slog.Any("keys", keys))
 
 		chunk := api.Chunk{}
 
@@ -98,9 +102,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				}
 			}
 			// Extract timings
-			logging.Debug("[llm] Checking timings map", "provider", s.providerName, "exists", delta["timings"] != nil)
+			logging.Debug(s.ctx, "[llm] Checking timings map", slog.String("provider", s.providerName), slog.Bool("exists", delta["timings"] != nil))
 			if timingsMap, ok := delta["timings"].(map[string]interface{}); ok {
-				logging.Debug("[llm] Timings map extracted successfully", "provider", s.providerName, "keys", getMapKeys(timingsMap))
+				logging.Debug(s.ctx, "[llm] Timings map extracted successfully", slog.String("provider", s.providerName), slog.Any("keys", getMapKeys(timingsMap)))
 				if s.usage == nil {
 					s.usage = &api.Usage{}
 				}
@@ -131,9 +135,9 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 				if predictPerSecond, ok := extractFloat(timingsMap, "predicted_per_second"); ok {
 					s.usage.PredictPerSecond = predictPerSecond
 				}
-				logging.Debug("[llm] Timings extracted", "provider", s.providerName, "cache_n", s.usage.CacheN, "prompt_n", s.usage.PromptN, "predict_n", s.usage.PredictN, "prompt_ms", s.usage.PromptMS, "predict_ms", s.usage.PredictMS)
+				logging.Debug(s.ctx, "[llm] Timings extracted", slog.String("provider", s.providerName), slog.Int("cache_n", s.usage.CacheN), slog.Int("prompt_n", s.usage.PromptN), slog.Int("predict_n", s.usage.PredictN), slog.Float64("prompt_ms", s.usage.PromptMS), slog.Float64("predict_ms", s.usage.PredictMS))
 			} else {
-				logging.Error("[llm] Failed to extract timings map from delta", "provider", s.providerName)
+				logging.Error(s.ctx, "[llm] Failed to extract timings map from delta", slog.String("provider", s.providerName))
 			}
 			chunk.FinishReason = "[done]"
 			if s.usage != nil {
@@ -246,7 +250,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 			}
 		}
 
-		logging.Debug("[llm] SSE parsed", "provider", s.providerName, "delta", chunk.Delta, "finish_reason", chunk.FinishReason, "tool_calls_count", len(chunk.ToolCalls), "reasoning_content", chunk.ReasoningContent)
+		logging.Debug(s.ctx, "[llm] SSE parsed", slog.String("provider", s.providerName), slog.String("delta", chunk.Delta), slog.String("finish_reason", chunk.FinishReason), slog.Int("tool_calls_count", len(chunk.ToolCalls)), slog.String("reasoning_content", chunk.ReasoningContent))
 
 		return chunk, nil
 	}

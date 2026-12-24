@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -254,7 +256,7 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 			turn["created_at"] = t.CreatedAt.Format(time.RFC3339)
 		}
 		if err := s.store.PersistSessionTurn(resolvedID, turn); err != nil {
-			logging.Warn("warn: failed to persist compressed turn for session %s: %v", resolvedID, err)
+			logging.Warn(c.Request().Context(), "warn: failed to persist compressed turn for session", slog.String("session_id", resolvedID), slog.Any("error", err))
 		}
 	}
 
@@ -301,6 +303,13 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 
 	ctx := c.Request().Context()
 
+	// Debug: verify trace context is present
+	if tc := logging.TraceContextFrom(ctx); tc == nil {
+		logging.Warn(ctx, "warn: trace context is missing from request context")
+	} else {
+		logging.Debug(ctx, "debug: trace context present")
+	}
+
 	// Use SendMessage to pass the provider override and new control parameters into the task.
 	toolChoiceStr := ""
 	if req.ToolChoice != nil {
@@ -320,8 +329,6 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": errMsg})
 	}
 
-	logging.Info("server: sendMessage response for session %s - response_len=%d, token_usage=%+v", id, len(resp.Response), resp.TokenUsage)
-
 	// Persist the final assistant turn to disk (the loop already persists the user turn
 	// chronologically at the start of processChatMessage, so no duplicate user persistence here).
 	if resp.Response != "" {
@@ -338,7 +345,7 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 			}
 		}
 		if err := s.store.PersistSessionTurn(id, turn); err != nil {
-			logging.Warn("warn: failed to persist assistant turn for session %s: %v", id, err)
+			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
 		}
 	}
 
@@ -510,15 +517,15 @@ func (s *server) idleCleanupLoop(timeout time.Duration) {
 			}
 			updatedAt, err := time.Parse(time.RFC3339, updatedAtStr)
 			if err != nil {
-				logging.Error("idle cleanup: bad updated_at in session file: %v", err)
+				logging.Error(context.Background(), "idle cleanup: bad updated_at in session file", slog.Any("error", err))
 				continue
 			}
 
 			if now.Sub(updatedAt) > timeout {
 				sessionID, _ := sessMap["id"].(string)
-				logging.Info("idle cleanup: deleting session %s (inactive for %v)", sessionID[:8], now.Sub(updatedAt).Round(time.Minute))
+				logging.Info(context.Background(), "idle cleanup: deleting session", slog.String("session_id", sessionID[:8]), slog.Duration("inactive_for", now.Sub(updatedAt).Round(time.Minute)))
 				if err := s.store.DeleteSession(sessionID); err != nil {
-					logging.Error("idle cleanup: failed to delete session %s: %v", sessionID, err)
+					logging.Error(context.Background(), "idle cleanup: failed to delete session", slog.String("session_id", sessionID), slog.Any("error", err))
 				} else {
 					s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 						Event:   protocol.SessionEvent,

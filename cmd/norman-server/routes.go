@@ -13,9 +13,75 @@ import (
 	"github.com/norman/norman/pkg/protocol"
 )
 
+// traceContextMiddleware is an Echo middleware that extracts trace context from the request and injects it into the request context.
+func traceContextMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		// Extract request_id
+		requestID := c.Request().Header.Get(echo.HeaderXRequestID)
+		if requestID == "" {
+			requestID = uuid.New().String()
+		}
+
+		// Extract session_id from query parameters or path
+		sessionID := c.QueryParam("session_id")
+		if sessionID == "" {
+			// Try path params
+			sessionID = c.Param("session_id")
+			if sessionID == "" {
+				sessionID = c.Param("id")
+			}
+		}
+
+		// Extract workspace_id from query parameters or path
+		workspaceID := c.QueryParam("workspace_id")
+		if workspaceID == "" {
+			workspaceID = c.Param("workspace_id")
+			if workspaceID == "" {
+				workspaceID = c.Param("workspace")
+			}
+		}
+
+		// Extract task_id from query parameters or path
+		taskID := c.QueryParam("task_id")
+		if taskID == "" {
+			taskID = c.Param("task_id")
+			if taskID == "" {
+				taskID = c.Param("task")
+			}
+		}
+
+		// Extract trace_id from header
+		traceID := c.Request().Header.Get("X-Trace-ID")
+		if traceID == "" {
+			traceID = c.Request().Header.Get("traceparent")
+		}
+
+		// Create trace context
+		tc := &logging.TraceContext{
+			RequestID:   requestID,
+			SessionID:   sessionID,
+			WorkspaceID: workspaceID,
+			TaskID:      taskID,
+			TraceID:     traceID,
+		}
+
+		// Inject trace context into the request context
+		req := c.Request().WithContext(logging.WithTraceContext(c.Request().Context(), tc))
+		c.SetRequest(req)
+
+		// Also set the request_id in the response header
+		c.Response().Header().Set(echo.HeaderXRequestID, requestID)
+
+		return next(c)
+	}
+}
+
 // registerRoutes registers all HTTP API routes on the Echo router.
 func registerRoutes(e *echo.Echo, srv *server) {
 	e.Use(middleware.Recover())
+
+	// Trace context middleware - runs before handlers to inject trace context into request context
+	e.Use(traceContextMiddleware)
 
 	// Request logging middleware with request_id
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
@@ -24,20 +90,17 @@ func registerRoutes(e *echo.Echo, srv *server) {
 		LogMethod:  true,
 		LogURI:     true,
 		LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
-			requestID := c.Response().Header().Get(echo.HeaderXRequestID)
-			if requestID == "" {
-				requestID = uuid.New().String()
-			}
-
 			statusText := http.StatusText(v.Status)
-			logging.Info("HTTP request",
-				slog.String("request_id", requestID),
+			// Use the request's context which now has the trace context injected
+			ctx := c.Request().Context()
+			logging.Info(ctx, "HTTP request",
 				slog.String("method", v.Method),
 				slog.String("uri", v.URI),
 				slog.Int("status", v.Status),
 				slog.String("status_text", statusText),
 				slog.Duration("latency", v.Latency),
 			)
+
 			return nil
 		},
 	}))

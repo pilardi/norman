@@ -177,7 +177,7 @@ func (c *Client) Stream(ctx context.Context, req CompletionRequest) (StreamReade
 		return nil, wrapError(ErrProviderDown, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, string(body)))
 	}
 
-	return sse.NewStreamReader(resp, c.ProviderName), nil
+	return sse.NewStreamReader(ctx, resp, c.ProviderName), nil
 }
 
 // ProviderInfo returns metadata about the underlying provider.
@@ -202,7 +202,7 @@ func (c *Client) Logf(format string, args ...any) {
 		name = string(protocol.ProviderConfigTypeOpenai)
 	}
 	msg := fmt.Sprintf("[llm][%s] "+format, append([]any{name}, args...)...)
-	logging.Debug(msg)
+	logging.Debug(context.Background(), msg)
 }
 
 // --- Helpers ---

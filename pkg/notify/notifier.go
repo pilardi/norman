@@ -351,7 +351,7 @@ func (n *Notifier) Escalate(notification Notification) Notification {
 // ringBell prints a bell character and brief text to stdout.
 func (n *Notifier) ringBell(title, body string) {
 	fmt.Print("\a") // ASCII bell character (0x07)
-	logging.Debug("[bell] %s: %s", title, truncate(body, 80))
+	logging.Debug(context.Background(), "[bell] %s: %s", title, truncate(body, 80))
 }
 
 // postSlack sends a notification to a Slack webhook URL.
@@ -370,7 +370,7 @@ func (n *Notifier) postSlack(notification Notification) {
 
 	data, err := json.Marshal(payload)
 	if err != nil {
-		logging.Error("notify: slack marshal error: %v", err)
+		logging.Error(context.Background(), "notify: slack marshal error: %v", err)
 		return
 	}
 
@@ -381,22 +381,22 @@ func (n *Notifier) postSlack(notification Notification) {
 		bytes.NewBuffer(data),
 	)
 	if err != nil {
-		logging.Error("notify: slack request error: %v", err)
+		logging.Error(context.Background(), "notify: slack request error: %v", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		logging.Error("notify: slack POST failed: %v (webhook may be unreachable)", err)
+		logging.Error(context.Background(), "notify: slack POST failed: %v (webhook may be unreachable)", err)
 		return
 	}
 	_ = resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		logging.Error("notify: slack returned HTTP %d for task %s", resp.StatusCode, notification.TaskID)
+		logging.Error(context.Background(), "notify: slack returned HTTP %d for task %s", resp.StatusCode, notification.TaskID)
 	} else {
-		logging.Info("notify: slack notification sent for task %s", notification.TaskID)
+		logging.Info(context.Background(), "notify: slack notification sent for task %s", notification.TaskID)
 	}
 }
 

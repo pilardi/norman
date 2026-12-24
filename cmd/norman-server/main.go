@@ -137,7 +137,7 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 	// API reference documentation (Scalar-powered).
 	e.GET("/docs", docs.Handler("api-spec.yaml", "Norman API Reference", false, ":root{--bg-color:#000000;--color-gold:#D4AF37;--color-red:#A52A2A;--color-silver:#E5E5E5;--color-charcoal:#1C1C1C}"))
 
-	logging.Info("Norman Agent Server starting on server", slog.String("host", host), slog.Int("port", port))
+	logging.Info(context.Background(), "Norman Agent Server starting on server", slog.String("host", host), slog.Int("port", port))
 
 	// Start HTTP listener in a goroutine so we can react to binding errors immediately.
 	errCh := make(chan error, 1)
@@ -153,15 +153,15 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 
 	// Parse session idle timeout from config.
 	if srv.cfg.System.SessionIdleTimeout == "never" {
-		logging.Info("idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
+		logging.Info(context.Background(), "idle cleanup: session idle timeout is disabled (sessions will not expire due to inactivity)")
 	} else {
 		idleTimeout, err := time.ParseDuration(srv.cfg.System.SessionIdleTimeout)
 		if err != nil {
-			logging.Error("idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
+			logging.Error(context.Background(), "idle cleanup: invalid session_idle_timeout '%s': %v", srv.cfg.System.SessionIdleTimeout, err)
 			os.Exit(1)
 		}
 		if idleTimeout <= 0 {
-			logging.Error("idle cleanup: session_idle_timeout must be greater than 0")
+			logging.Error(context.Background(), "idle cleanup: session_idle_timeout must be greater than 0")
 			os.Exit(1)
 		}
 
@@ -175,12 +175,12 @@ func runServer(logLevel string, logJSON bool, selectedProvider string) error {
 
 	select {
 	case err := <-errCh:
-		logging.Error("http server error: %v", err)
+		logging.Error(context.Background(), "http server error: %v", err)
 		schedCancel()
 		_ = e.Close()
 		return err
 	case <-sigCh:
-		logging.Info("shutting down...")
+		logging.Info(context.Background(), "shutting down...")
 		schedCancel()
 		_ = e.Close()
 		return nil

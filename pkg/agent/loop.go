@@ -91,7 +91,7 @@ func (l *Loop) ActivateWithSession(name string, session *env.Session) error {
 		if session != nil {
 			_, err := l.activator.DeployToWorkspace(name, session)
 			if err != nil {
-				logging.Warn("deploy to workspace for skill", slog.String("skill", name), slog.Any("error", err))
+				logging.Warn(context.Background(), "deploy to workspace for skill", slog.String("skill", name), slog.Any("error", err))
 				// Non-fatal — continue with activation if files are already present
 			}
 		}
@@ -115,10 +115,10 @@ func (l *Loop) ActivateSkill(name string, session *env.Session) error {
 	}
 	_, err := l.activator.Activate(name, session) // nil = local venv fallback
 	if err != nil {
-		logging.Warn("activate skill", slog.String("skill", name), slog.Any("error", err))
+		logging.Warn(context.Background(), "activate skill", slog.String("skill", name), slog.Any("error", err))
 		return err
 	}
-	logging.Info("activated skill for task execution", slog.String("skill", name))
+	logging.Info(context.Background(), "activated skill for task execution", slog.String("skill", name))
 	return nil
 }
 
@@ -146,7 +146,7 @@ func (l *Loop) GetSession(workspaceID string, sessionId string) (*env.Session, e
 		return nil, fmt.Errorf("session %s not found for workspace %s: %w", sessionId[:8], workspaceID, err)
 	}
 
-	logging.Info("using existing session for workspace", slog.String("session_id", sessionId[:8]), slog.String("workspace_id", workspaceID))
+	logging.Info(context.Background(), "using existing session for workspace", slog.String("session_id", sessionId[:8]), slog.String("workspace_id", workspaceID))
 	return session, nil
 }
 
@@ -241,16 +241,16 @@ func (l *Loop) getProvider(name string) (*llm.ClientAdapter, error) {
 }
 
 // logf logs with a [llm][{provider}] prefix using the current LLM client's provider name.
-func (l *Loop) logf(format string, args ...any) {
+func (l *Loop) logf(ctx context.Context, format string, args ...any) {
 	if l.llmClient == nil {
-		logging.Debug("llm log", slog.String("format", fmt.Sprintf(format, args...)))
+		logging.Debug(ctx, "llm log", slog.String("format", fmt.Sprintf(format, args...)))
 		return
 	}
 	name := l.llmClient.ProviderInfo().Name
 	if name == "" {
 		name = "unknown"
 	}
-	logging.Debug("llm log", slog.String("provider", name), slog.String("format", fmt.Sprintf(format, args...)))
+	logging.Debug(ctx, "llm log", slog.String("provider", name), slog.String("format", fmt.Sprintf(format, args...)))
 }
 
 // WithDebug enables verbose debug logging of messages sent to the LLM.
@@ -289,7 +289,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 		return nil, err
 	}
 
-	logging.Info("sendMessage response", slog.String("session_id", sessionID), slog.Int("response_len", len(resp.Response)), slog.Any("token_usage", resp.TokenUsage))
+	logging.Info(ctx, "sendMessage response", slog.Int("response_len", len(resp.Response)), slog.Any("token_usage", resp.TokenUsage))
 
 	return resp, nil
 }
@@ -303,7 +303,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		"content": message,
 	}
 	if err := l.store.PersistSessionTurn(sessionID, userTurn); err != nil {
-		logging.Warn("failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
+		logging.Warn(ctx, "failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
 	}
 
 	// Build conversation messages from session history + raw sources + skills
@@ -371,7 +371,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		if turn >= maxTurnsLimit {
 			// Ask user whether to continue or abort
 			if l.notifier == nil {
-				logging.Warn("notifier not configured, aborting at max turns", slog.Int("max_turns", maxTurnsLimit))
+				logging.Warn(ctx, "notifier not configured, aborting at max turns", slog.Int("max_turns", maxTurnsLimit))
 				// Build response with max turns error message
 				resp := &AgentResponse{
 					SessionID:       sessionID,
@@ -385,7 +385,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
 			resp, err := l.notifier.AskUserBlockingForSession(sessionID, askMsg)
 			if err != nil {
-				logging.Error("failed to ask user for continue/abort", slog.Any("error", err))
+				logging.Error(ctx, "failed to ask user for continue/abort", slog.Any("error", err))
 				// Fallback to abort
 				resp = "abort"
 			}
@@ -393,11 +393,11 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			if resp == "continue" || resp == "yes" || resp == "y" || resp == "c" {
 				// Extend turns limit
 				maxTurnsLimit += 10
-				logging.Info("user chose to continue, extending max_turns limit", slog.Int("max_turns", maxTurnsLimit))
+				logging.Info(ctx, "user chose to continue, extending max_turns limit", slog.Int("max_turns", maxTurnsLimit))
 				continue
 			} else {
 				// Abort
-				logging.Info("user chose to abort at max turns", slog.Int("max_turns", maxTurnsLimit))
+				logging.Info(ctx, "user chose to abort at max turns", slog.Int("max_turns", maxTurnsLimit))
 				// Build response with max turns error message
 				resp := &AgentResponse{
 					SessionID:       sessionID,
@@ -410,7 +410,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			}
 		}
 		// Log turn progress
-		logging.Info("turn used tokens", slog.Int("turn", turn+1), slog.Int("tokens_used", tokenUsage.TotalTokens), slog.Int("cumulative_tokens", tokenUsage.TotalTokens))
+		logging.Info(ctx, "turn used tokens", slog.Int("turn", turn+1), slog.Int("tokens_used", tokenUsage.TotalTokens), slog.Int("cumulative_tokens", tokenUsage.TotalTokens))
 
 		// Build tools from active skills and pass to LLM.
 		allTools := l.buildTools(skills, excludeSkills)
@@ -450,7 +450,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			if provider != nil {
 				logProvider = provider.ProviderInfo().Name
 			}
-			logging.Debug("sending messages to model", slog.Int("messages_count", len(messages)), slog.String("provider", logProvider), slog.String("model", model))
+			logging.Debug(ctx, "sending messages to model", slog.Int("messages_count", len(messages)), slog.String("provider", logProvider), slog.String("model", model))
 			for i, m := range messages {
 				preview := m.Content
 				if len(preview) > 200 {
@@ -458,9 +458,9 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				}
 				// For tool messages, include the tool name
 				if m.Role == "tool" && m.Name != "" {
-					logging.Debug("message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("name", m.Name), slog.String("content", preview))
+					logging.Debug(ctx, "message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("name", m.Name), slog.String("content", preview))
 				} else {
-					logging.Debug("message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("content", preview))
+					logging.Debug(ctx, "message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("content", preview))
 				}
 			}
 		}
@@ -496,7 +496,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 		stream, err := provider.Stream(ctx, req)
 		if err != nil {
-			logging.Error("LLM stream failed", slog.Int("turn", turn), slog.Any("error", err))
+			logging.Error(ctx, "LLM stream failed", slog.Int("turn", turn), slog.Any("error", err))
 			return nil, fmt.Errorf("LLM API error at turn %d: %v", turn, err)
 		}
 
@@ -511,7 +511,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			// Check for context cancellation to support interruption
 			select {
 			case <-ctx.Done():
-				logging.Warn("stream interrupted by context cancellation")
+				logging.Warn(ctx, "stream interrupted by context cancellation")
 				_ = stream.Close()
 				return nil, fmt.Errorf("streaming interrupted: %w", ctx.Err())
 			default:
@@ -519,7 +519,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 			chunk, err := stream.Next()
 			if err != nil {
-				logging.Error("stream read error", slog.Int("turn", turn), slog.Any("error", err))
+				logging.Error(ctx, "stream read error", slog.Int("turn", turn), slog.Any("error", err))
 				_ = stream.Close()
 				return nil, fmt.Errorf("streaming failed at turn %d: %v", turn, err)
 			}
@@ -612,7 +612,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		for _, tc := range toolCalls {
 			var m map[string]interface{}
 			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn("incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
+				logging.Warn(ctx, "incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
 				// Keep the tool call with raw arguments so the dispatcher can return an error tool result
 				validCalls = append(validCalls, tc)
 				continue
@@ -659,7 +659,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				assistantTurn["tool_calls"] = toolCallsJSON
 			}
 			if err := l.store.PersistSessionTurn(sessionID, assistantTurn); err != nil {
-				logging.Warn("failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
+				logging.Warn(ctx, "failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 			}
 
 			// Execute tool calls in the workspace
@@ -702,18 +702,18 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
 				if execErr != nil {
-					logging.Error("tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+					logging.Error(ctx, "tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
 					// Check if it's an internal error (e.g., session not found, workspace not found)
 					errMsg := fmt.Sprintf("%v", execErr)
 					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
 						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error("internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+						logging.Error(ctx, "internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
 						return nil, fmt.Errorf("internal error: %v", execErr)
 					}
 				} else if exitCode != 0 {
-					logging.Warn("tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
+					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
 				} else {
-					logging.Info("tool executed successfully", slog.String("tool_name", tc.Name))
+					logging.Info(ctx, "tool executed successfully", slog.String("tool_name", tc.Name))
 				}
 
 				// Post-execution broadcast with result status
@@ -747,7 +747,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					turn["id"] = tc.ID
 				}
 				if err := l.store.PersistSessionTurn(sessionID, turn); err != nil {
-					logging.Warn("failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
+					logging.Warn(ctx, "failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 				}
 			}
 
@@ -1340,7 +1340,7 @@ func (l *Loop) MarkActive(workspace string) {
 	l.processing = true
 	l.mu.Unlock()
 	if l.workspaceDef != nil && l.workspaceDef.Name == workspace {
-		logging.Info("workspace marked active", slog.String("workspace", workspace))
+		logging.Info(context.Background(), "workspace marked active", slog.String("workspace", workspace))
 	}
 }
 
@@ -1350,7 +1350,7 @@ func (l *Loop) MarkIdle(workspace string) {
 	l.processing = false
 	l.mu.Unlock()
 	if l.workspaceDef != nil && l.workspaceDef.Name == workspace {
-		logging.Info("workspace marked idle", slog.String("workspace", workspace))
+		logging.Info(context.Background(), "workspace marked idle", slog.String("workspace", workspace))
 	}
 }
 

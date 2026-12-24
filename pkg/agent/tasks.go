@@ -37,6 +37,13 @@ type Task struct {
 func (l *Loop) Submit(ctx context.Context, prompt string, workspaceID string, sessionID string) (*Task, error) {
 	taskID := uuid.New().String()
 
+	// Enrich trace context with WorkspaceID and TaskID
+	if tc := logging.TraceContextFrom(ctx); tc != nil {
+		tc.WorkspaceID = workspaceID
+		tc.TaskID = taskID
+		ctx = logging.WithTraceContext(ctx, tc)
+	}
+
 	// Enforce per-session task cap (configurable via max_tasks_per_session).
 	if l.config != nil && l.config.System.MaxTasksPerSession > 0 {
 		l.mu.Lock()
@@ -50,7 +57,7 @@ func (l *Loop) Submit(ctx context.Context, prompt string, workspaceID string, se
 			l.mu.Unlock()
 			// Evict the oldest task for this session before adding the new one.
 			if err := l.evictOldestTask(sessionID); err != nil {
-				logging.Error("failed to evict oldest task for session", slog.String("session_id", sessionID), slog.Any("error", err))
+				logging.Error(ctx, "failed to evict oldest task for session", slog.String("session_id", sessionID), slog.Any("error", err))
 			}
 		} else {
 			l.mu.Unlock()
@@ -72,7 +79,7 @@ func (l *Loop) Submit(ctx context.Context, prompt string, workspaceID string, se
 
 	// Persist initial state
 	if err := l.store.SaveTask(taskID, taskToMap(task)); err != nil {
-		logging.Error("failed to persist task", slog.String("task_id", taskID), slog.Any("error", err))
+		logging.Error(ctx, "failed to persist task", slog.String("task_id", taskID), slog.Any("error", err))
 	}
 
 	// Push progress event (session-aware)
@@ -162,7 +169,7 @@ func (l *Loop) CreateTask(ctx context.Context, prompt string, config map[string]
 
 	// Warn if no workspace was resolved (the task will still be created but will fail at execution).
 	if workspaceID == "" {
-		logging.Warn("CreateTask called without workspace_id", slog.Any("warning", "task will fail during workspace execution"))
+		logging.Warn(ctx, "CreateTask called without workspace_id", slog.Any("warning", "task will fail during workspace execution"))
 	}
 
 	// Parse priority from config (default: "normal").
@@ -194,7 +201,7 @@ func (l *Loop) CreateTask(ctx context.Context, prompt string, config map[string]
 		"priority":   string(priority),
 		"created_at": task.CreatedAt.Format(time.RFC3339),
 	}); err != nil {
-		logging.Error("failed to persist task", slog.String("task_id", taskID), slog.Any("error", err))
+		logging.Error(ctx, "failed to persist task", slog.String("task_id", taskID), slog.Any("error", err))
 	}
 
 	// Broadcast progress event (carries session_id so consumers can filter).
@@ -222,7 +229,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 		l.mu.Unlock()
 
 		if err := l.store.SaveTask(task.ID, taskToMap(task)); err != nil {
-			logging.Error("failed to persist final state for task", slog.String("task_id", task.ID), slog.Any("error", err))
+			logging.Error(ctx, "failed to persist final state for task", slog.String("task_id", task.ID), slog.Any("error", err))
 		}
 	}()
 
@@ -230,16 +237,16 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 	if task.Workspace == "" {
 		task.Status = protocol.TaskStatusFailed
 		task.Error = "no workspace resolved; cannot execute task without a workspace context"
-		l.pushCompletion(task)
+		l.pushCompletion(ctx, task)
 		return
 	}
 
 	// No workspace configured — coding error, must not recover.
 	if l.Ws == nil {
-		logging.Error("no workspace configured; task execution cannot proceed")
+		logging.Error(ctx, "no workspace configured; task execution cannot proceed")
 		task.Status = protocol.TaskStatusFailed
 		task.Error = "no workspace configured; task execution cannot proceed"
-		l.pushCompletion(task)
+		l.pushCompletion(ctx, task)
 		return
 	}
 
@@ -263,7 +270,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 		for _, name := range skillsToActivate {
 			_, err := l.activator.Activate(name, nil) // nil = local venv fallback
 			if err != nil {
-				logging.Error("failed to activate skill", slog.String("skill", name), slog.Any("error", err))
+				logging.Error(ctx, "failed to activate skill", slog.String("skill", name), slog.Any("error", err))
 			}
 		}
 
@@ -305,7 +312,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 	}
 	task.Output = output
 
-	l.pushCompletion(task)
+	l.pushCompletion(ctx, task)
 
 	// Final budget check after task completion
 	if l.budget != nil {
@@ -324,7 +331,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	if err != nil {
 		task.Status = protocol.TaskStatusFailed
 		task.Error = fmt.Sprintf("ensure session for execute task: %v", err)
-		l.pushCompletion(task)
+		l.pushCompletion(ctx, task)
 		return task.Output, nil
 	}
 
@@ -373,7 +380,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		if turn >= maxTurnsLimit {
 			// Ask user whether to continue or abort
 			if l.notifier == nil {
-				logging.Warn("notifier not configured, aborting at max turns", slog.Int("max_turns", maxTurnsLimit))
+				logging.Warn(ctx, "notifier not configured, aborting at max turns", slog.Int("max_turns", maxTurnsLimit))
 				task.Status = protocol.TaskStatusFailed
 				task.Error = fmt.Sprintf("reached max turns (%d) without completing", maxTurnsLimit)
 				// Granular event: turn.failed
@@ -388,7 +395,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			askMsg := fmt.Sprintf("Reached max turns (%d) without completing. Continue or abort?", maxTurnsLimit)
 			resp, err := l.notifier.AskUserBlockingForSession(task.SessionId, askMsg)
 			if err != nil {
-				logging.Error("failed to ask user for continue/abort", slog.Any("error", err))
+				logging.Error(ctx, "failed to ask user for continue/abort", slog.Any("error", err))
 				// Fallback to abort
 				resp = "abort"
 			}
@@ -396,11 +403,11 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			if resp == "continue" || resp == "yes" || resp == "y" || resp == "c" {
 				// Extend turns limit
 				maxTurnsLimit += 10
-				logging.Info("user chose to continue, extending max_turns limit", slog.Int("max_turns", maxTurnsLimit))
+				logging.Info(ctx, "user chose to continue, extending max_turns limit", slog.Int("max_turns", maxTurnsLimit))
 				continue
 			} else {
 				// Abort
-				logging.Info("user chose to abort at max turns", slog.Int("max_turns", maxTurnsLimit))
+				logging.Info(ctx, "user chose to abort at max turns", slog.Int("max_turns", maxTurnsLimit))
 				task.Status = protocol.TaskStatusFailed
 				task.Error = fmt.Sprintf("reached max turns (%d) without completing (user aborted)", maxTurnsLimit)
 				// Granular event: turn.failed
@@ -429,7 +436,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			if provider != nil {
 				logProvider = provider.ProviderInfo().Name
 			}
-			logging.Debug("sending messages to model", slog.Int("messages_count", len(messages)), slog.String("provider", logProvider), slog.String("model", model))
+			logging.Debug(ctx, "sending messages to model", slog.Int("messages_count", len(messages)), slog.String("provider", logProvider), slog.String("model", model))
 			for i, m := range messages {
 				preview := m.Content
 				if len(preview) > 200 {
@@ -437,9 +444,9 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				}
 				// For tool messages, include the tool name
 				if m.Role == "tool" && m.Name != "" {
-					logging.Debug("message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("name", m.Name), slog.String("content", preview))
+					logging.Debug(ctx, "message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("name", m.Name), slog.String("content", preview))
 				} else {
-					logging.Debug("message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("content", preview))
+					logging.Debug(ctx, "message detail", slog.Int("index", i), slog.String("role", m.Role), slog.String("content", preview))
 				}
 			}
 		}
@@ -453,7 +460,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			MaxTokens:   maxTokens,
 		})
 		if err != nil {
-			logging.Error("LLM stream failed", slog.Int("turn", turn), slog.Any("error", err))
+			logging.Error(ctx, "LLM stream failed", slog.Int("turn", turn), slog.Any("error", err))
 			task.Status = protocol.TaskStatusFailed
 			task.Error = fmt.Sprintf("LLM API error: %v", err)
 			return nil, fmt.Errorf("LLM API error at turn %d: %v", turn, err)
@@ -472,7 +479,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		for !done {
 			chunk, err := stream.Next()
 			if err != nil {
-				logging.Error("stream read error", slog.Int("turn", turn), slog.Any("error", err))
+				logging.Error(ctx, "stream read error", slog.Int("turn", turn), slog.Any("error", err))
 				task.Status = protocol.TaskStatusFailed
 				task.Error = fmt.Sprintf("streaming failed at turn %d: %v", turn, err)
 				// Granular event: turn.failed (stored + pushed via scope=events WebSocket clients)
@@ -551,7 +558,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		_ = stream.Close()
 
 		responseText := fullText.String()
-		l.logf("accumulated response text: %q", responseText)
+		l.logf(ctx, "accumulated response text: %q", responseText)
 
 		// Store task token usage
 		task.TokenUsage = &usage
@@ -574,11 +581,11 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				}
 			}
 
-			logging.Info("turn used tokens", slog.Int("turn", turn+1), slog.Int("tokens_used", usage.TotalTokens), slog.Int("cumulative_tokens", cumulativeTokens))
+			logging.Info(ctx, "turn used tokens", slog.Int("turn", turn+1), slog.Int("tokens_used", usage.TotalTokens), slog.Int("cumulative_tokens", cumulativeTokens))
 
 			// Save budget state to session JSON
 			if err := l.store.SaveSessionBudget(task.SessionId, cumulativeTokens, maxTokens); err != nil {
-				logging.Error("failed to save budget state to session", slog.String("session_id", task.SessionId), slog.Any("error", err))
+				logging.Error(ctx, "failed to save budget state to session", slog.String("session_id", task.SessionId), slog.Any("error", err))
 			}
 		}
 
@@ -590,7 +597,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				Name:      acc.Name,
 				Arguments: json.RawMessage(acc.Args),
 			})
-			l.logf("accumulated tool call args (id=%s): %q", id, string(acc.Args))
+			l.logf(ctx, "accumulated tool call args (id=%s): %q", id, string(acc.Args))
 		}
 
 		// Validate accumulated args; discard incomplete ones and fall back to text parsing.
@@ -598,7 +605,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		for _, tc := range toolCalls {
 			var m map[string]interface{}
 			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn("discarding incomplete tool call", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
+				logging.Warn(ctx, "discarding incomplete tool call", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
 				continue // invalid JSON — fall back to text parsing below
 			}
 			validCalls = append(validCalls, tc)
@@ -609,7 +616,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			if len(toolCalls) > 0 {
 				task.Status = protocol.TaskStatusFailed
 				task.Error = fmt.Sprintf("failed to parse %d tool call(s): arguments incomplete or invalid", len(toolCalls))
-				l.pushCompletion(task)
+				l.pushCompletion(ctx, task)
 				return task.Output, nil
 			}
 			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
@@ -638,12 +645,12 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 
 				output, exitCode, execErr := l.dispatchToolCall(ctx, task.SessionId, tc.Name, string(tc.Arguments))
 				if execErr != nil {
-					logging.Error("tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+					logging.Error(ctx, "tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
 					// Check if it's an internal error (e.g., session not found, workspace not found)
 					errMsg := fmt.Sprintf("%v", execErr)
 					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
 						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error("internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+						logging.Error(ctx, "internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
 						task.Status = protocol.TaskStatusFailed
 						task.Error = fmt.Sprintf("internal error: %v", execErr)
 						// Granular event: turn.failed
@@ -656,7 +663,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 						return task.Output, nil
 					}
 				} else if exitCode != 0 {
-					logging.Warn("tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
+					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
 				}
 
 				// Post-execution broadcast with result status (item #6)
@@ -681,7 +688,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 
 				// Persist tool call result for replay/debugging (item #5 companion)
 				if err := l.store.PersistToolCallResult(task.ID, tc.Name, string(tc.Arguments), output, exitCode); err != nil {
-					logging.Error("failed to persist tool call result", slog.String("tool_name", tc.Name), slog.Any("error", err))
+					logging.Error(ctx, "failed to persist tool call result", slog.String("tool_name", tc.Name), slog.Any("error", err))
 				}
 
 				// Add tool result as a message in the conversation
@@ -708,7 +715,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 				"content": responseText,
 			}
 			if err := l.store.PersistTurn(task.ID, turnMap); err != nil {
-				logging.Error("failed to persist turn", slog.Int("turn", turn+1), slog.Any("error", err))
+				logging.Error(ctx, "failed to persist turn", slog.Int("turn", turn+1), slog.Any("error", err))
 			}
 
 			// Keepalive heartbeat between turns (item #7) — prevents idle-timeout deletion
@@ -720,7 +727,7 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 		// No tool calls — accumulate final text and return full output
 		fullOutput.WriteString(responseText)
 		task.Output = []byte(fullOutput.String())
-		l.logf("setting task.Output to: %q", string(task.Output))
+		l.logf(ctx, "setting task.Output to: %q", string(task.Output))
 		task.Status = protocol.TaskStatusCompleted
 
 		// Populate RichOutput metadata from accumulated output.
@@ -734,11 +741,11 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 			"content": string(task.Output),
 		}
 		if err := l.store.PersistTurn(task.ID, turnMap); err != nil {
-			logging.Error("failed to persist final turn for task", slog.String("task_id", task.ID), slog.Any("error", err))
+			logging.Error(ctx, "failed to persist final turn for task", slog.String("task_id", task.ID), slog.Any("error", err))
 		}
 
 		// Granular event: turn.completed (stored + pushed via scope=events WebSocket clients)
-		l.emitStoredWithRichOutput(task.ID, protocol.WebSocketEvent{
+		l.emitStoredWithRichOutput(ctx, task.ID, protocol.WebSocketEvent{
 			Event:     protocol.TurnCompleted,
 			TaskId:    &task.ID,
 			SessionId: &task.SessionId,
@@ -772,7 +779,7 @@ func (l *Loop) emitStored(taskID string, evt protocol.WebSocketEvent) {
 }
 
 // emitStoredWithRichOutput records a granular event in the task's event log
-func (l *Loop) emitStoredWithRichOutput(taskID string, evt protocol.WebSocketEvent, richOut *protocol.RichOutput) {
+func (l *Loop) emitStoredWithRichOutput(ctx context.Context, taskID string, evt protocol.WebSocketEvent, richOut *protocol.RichOutput) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if task, ok := l.tasks[taskID]; ok {
@@ -794,7 +801,7 @@ func (l *Loop) emitStoredWithRichOutput(taskID string, evt protocol.WebSocketEve
 		if richOut.RenderHint != nil {
 			renderHint = string(*richOut.RenderHint)
 		}
-		logging.Info("emitStoredWithRichOutput", slog.String("task_id", taskID), slog.String("content_type", contentType), slog.String("render_hint", renderHint), slog.Any("structured_data", richOut.StructuredData))
+		logging.Info(ctx, "emitStoredWithRichOutput", slog.String("task_id", taskID), slog.String("content_type", contentType), slog.String("render_hint", renderHint), slog.Any("structured_data", richOut.StructuredData))
 	}
 
 	// Broadcast the event with all its fields (including rich_output and session_id) to all clients
@@ -1002,18 +1009,18 @@ func (l *Loop) checkAndCompress(ctx context.Context, taskID string) {
 		return
 	}
 
-	logging.Info("budget threshold triggered", slog.String("state", state.String()), slog.String("task_id", taskID), slog.Float64("used_percent", l.budget.UsedFraction()*100))
+	logging.Info(ctx, "budget threshold triggered", slog.String("state", state.String()), slog.String("task_id", taskID), slog.Float64("used_percent", l.budget.UsedFraction()*100))
 
 	// Idempotency: skip compression if already compressed; still log and notify.
 	if l.budget.Compressed {
-		logging.Info("session already compressed for task, skipping re-compression", slog.String("task_id", taskID[:8]))
-		l.pushThresholdNotification(taskID, state)
+		logging.Info(ctx, "session already compressed for task, skipping re-compression", slog.String("task_id", taskID[:8]))
+		l.pushThresholdNotification(ctx, taskID, state)
 		return
 	}
 
 	// Archive full transcript before compression
 	if err := l.store.ArchiveSession(taskID, turnsToInterface(l.budget.Turns)); err != nil {
-		logging.Error("failed to archive session", slog.String("task_id", taskID), slog.Any("error", err))
+		logging.Error(ctx, "failed to archive session", slog.String("task_id", taskID), slog.Any("error", err))
 	}
 
 	// Broadcast WebSocket notification (session-aware)
@@ -1033,20 +1040,20 @@ func (l *Loop) checkAndCompress(ctx context.Context, taskID string) {
 	})
 
 	// Push notification via notifier path (threshold event logging)
-	l.pushThresholdNotification(taskID, state)
+	l.pushThresholdNotification(ctx, taskID, state)
 
 	// Run compression (aggressive if critical threshold hit)
 	aggressive := state == budget.BudgetCritical
 	compressor := budget.NewCompressor(nil, l.budget.Budget) // nil client = no-op in tests
 	result, err := compressor.Summarize(l.budget, aggressive)
 	if err != nil {
-		logging.Error("compression failed for task", slog.String("task_id", taskID), slog.Any("error", err))
+		logging.Error(ctx, "compression failed for task", slog.String("task_id", taskID), slog.Any("error", err))
 	} else {
-		logging.Info("compressed turns", slog.Int("compressed_count", result.CompressedCount), slog.Int("kept_count", result.KeptCount), slog.Int("tokens_saved", result.TokensSaved))
+		logging.Info(ctx, "compressed turns", slog.Int("compressed_count", result.CompressedCount), slog.Int("kept_count", result.KeptCount), slog.Int("tokens_saved", result.TokensSaved))
 	}
 }
 
-func (l *Loop) pushThresholdNotification(taskID string, state budget.BudgetState) {
+func (l *Loop) pushThresholdNotification(ctx context.Context, taskID string, state budget.BudgetState) {
 	if l.notifier == nil {
 		return
 	}
@@ -1071,7 +1078,7 @@ func (l *Loop) pushThresholdNotification(taskID string, state budget.BudgetState
 	}
 
 	if err := l.notifier.Notify(n); err != nil {
-		logging.Error("notifier failed for threshold event", slog.String("task_id", taskID[:8]), slog.Any("error", err))
+		logging.Error(ctx, "notifier failed for threshold event", slog.String("task_id", taskID[:8]), slog.Any("error", err))
 	}
 }
 
@@ -1089,7 +1096,7 @@ func turnsToInterface(turns []budget.Turn) []interface{} {
 	return result
 }
 
-func (l *Loop) pushCompletion(task *Task) {
+func (l *Loop) pushCompletion(ctx context.Context, task *Task) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -1103,7 +1110,7 @@ func (l *Loop) pushCompletion(task *Task) {
 		if task.RichOutput.RenderHint != nil {
 			renderHint = string(*task.RichOutput.RenderHint)
 		}
-		logging.Info("pushCompletion", slog.String("task_id", task.ID), slog.String("content_type", contentType), slog.String("render_hint", renderHint), slog.Any("structured_data", task.RichOutput.StructuredData))
+		logging.Info(ctx, "pushCompletion", slog.String("task_id", task.ID), slog.String("content_type", contentType), slog.String("render_hint", renderHint), slog.Any("structured_data", task.RichOutput.StructuredData))
 	}
 
 	completionEvent := protocol.WebSocketEvent{
@@ -1149,7 +1156,7 @@ func (l *Loop) pushCompletion(task *Task) {
 		}
 
 		if err := l.notifier.Notify(n); err != nil {
-			logging.Error("notifier failed for task", slog.String("task_id", task.ID), slog.Any("error", err))
+			logging.Error(ctx, "notifier failed for task", slog.String("task_id", task.ID), slog.Any("error", err))
 		}
 	}
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -34,7 +35,7 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 	workspaceRoot := "/sandbox"
 	files, err := s.workspaceManager.ListFiles(c.Request().Context(), workspaceID, workspaceRoot)
 	if err != nil {
-		logging.Error(fmt.Sprintf("[server] list files from workspace failed: %v", err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] list files from workspace failed: %v", err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("list files from workspace failed: %v", err),
 		})
@@ -49,7 +50,7 @@ func (s *server) ListWorkspaceFiles(c echo.Context, name string) error {
 		// Get file metadata
 		size, _, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, filePath)
 		if err != nil {
-			logging.Error(fmt.Sprintf("[server] get file stats from workspace failed for %s: %v", filePath, err))
+			logging.Error(context.Background(), fmt.Sprintf("[server] get file stats from workspace failed for %s: %v", filePath, err))
 			// Continue with size 0 if metadata retrieval fails
 			size = 0
 		}
@@ -98,7 +99,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string, params protoco
 
 	// Upload the file to the workspace store via the WorkspaceManager's PutFile method.
 	if err := s.workspaceManager.PutFile(c.Request().Context(), workspaceID, params.WorkspacePath, content); err != nil {
-		logging.Error(fmt.Sprintf("[server] file upload to workspace failed for %s: %v", name, err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] file upload to workspace failed for %s: %v", name, err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("upload to workspace failed: %v", err),
 		})
@@ -113,7 +114,7 @@ func (s *server) UploadWorkspaceFile(c echo.Context, name string, params protoco
 	// Get file stats from the workspace.
 	size, updatedAt, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
-		logging.Error(fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("get file stats from workspace failed: %v", err),
 		})
@@ -161,7 +162,7 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	// Check if the file exists before streaming.
 	_, _, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
-		logging.Error(fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
 		return c.JSON(http.StatusNotFound, map[string]string{
 			"error": fmt.Sprintf("file not found: %v", err),
 		})
@@ -170,7 +171,7 @@ func (s *server) DownloadWorkspaceFile(c echo.Context, name string, path string)
 	// Read the file from the workspace and stream it to the client via io.ReadCloser.
 	reader, err := s.workspaceManager.GetFile(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
-		logging.Error(fmt.Sprintf("[server] read file from workspace failed: %v", err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] read file from workspace failed: %v", err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("read from workspace failed: %v", err),
 		})
@@ -207,7 +208,7 @@ func (s *server) GetWorkspaceFileMetadata(c echo.Context, name string, path stri
 	// Get file stats from the workspace.
 	size, updatedAt, err := s.workspaceManager.GetFileStats(c.Request().Context(), workspaceID, workspacePath)
 	if err != nil {
-		logging.Error(fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
+		logging.Error(context.Background(), fmt.Sprintf("[server] get file stats from workspace failed: %v", err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("get file stats from workspace failed: %v", err),
 		})

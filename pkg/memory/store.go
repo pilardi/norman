@@ -4,6 +4,7 @@ package memory
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -113,7 +114,7 @@ func (s *Store) ArchiveSession(taskID string, turns []interface{}) error {
 	// Remove the session's .jsonl turns file.
 	turnsPath := filepath.Join(s.base, "turns", taskID+".jsonl")
 	if err := os.Remove(turnsPath); err != nil && !os.IsNotExist(err) {
-		logging.Warn("warn: failed to remove turns file for session %s: %v", taskID, err)
+		logging.Warn(context.Background(), "warn: failed to remove turns file for session %s: %v", taskID, err)
 	}
 
 	// Delete all task files associated with this session (inline to avoid deadlock).
@@ -135,7 +136,7 @@ func (s *Store) ArchiveSession(taskID string, turns []interface{}) error {
 			taskIDInner, _ := task["id"].(string)
 			if sid == taskID && taskIDInner != "" {
 				if delErr := os.Remove(filepath.Join(tasksDir, entry.Name())); delErr != nil {
-					logging.Warn("warn: failed to delete task %s for session %s: %v", taskIDInner, taskID, delErr)
+					logging.Warn(context.Background(), "warn: failed to delete task %s for session %s: %v", taskIDInner, taskID, delErr)
 				}
 			}
 		}
@@ -286,7 +287,7 @@ func (s *Store) DeleteOldestTaskBySession(sessionID string) error {
 	}
 
 	path := filepath.Join(dir, oldestID+".json")
-	logging.Info("[store] evicting task %s (oldest at %v)", oldestID, oldestTime)
+	logging.Info(context.Background(), "[store] evicting task %s (oldest at %v)", oldestID, oldestTime)
 	if err := os.Remove(path); err != nil {
 		if os.IsNotExist(err) {
 			return nil // already gone
@@ -429,7 +430,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 	// Remove the session's .jsonl turns file.
 	turnsPath := filepath.Join(s.base, "turns", sessionID+".jsonl")
 	if err := os.Remove(turnsPath); err != nil && !os.IsNotExist(err) {
-		logging.Warn("warn: failed to remove turns file for session %s: %v", sessionID, err)
+		logging.Warn(context.Background(), "warn: failed to remove turns file for session %s: %v", sessionID, err)
 	}
 
 	// Delete all task files associated with this session (inline to avoid deadlock).
@@ -451,7 +452,7 @@ func (s *Store) DeleteSession(sessionID string) error {
 			taskIDInner, _ := task["id"].(string)
 			if sid == sessionID && taskIDInner != "" {
 				if delErr := os.Remove(filepath.Join(tasksDir, entry.Name())); delErr != nil {
-					logging.Warn("warn: failed to delete task %s for session %s: %v", taskIDInner, sessionID, delErr)
+					logging.Warn(context.Background(), "warn: failed to delete task %s for session %s: %v", taskIDInner, sessionID, delErr)
 				}
 			}
 		}
@@ -479,13 +480,13 @@ func (s *Store) ListSessions() []map[string]interface{} {
 
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
-			logging.Error("memory: failed to read session file %s: %v", entry.Name(), err)
+			logging.Error(context.Background(), "memory: failed to read session file %s: %v", entry.Name(), err)
 			continue
 		}
 
 		var session map[string]interface{}
 		if err := json.Unmarshal(data, &session); err != nil {
-			logging.Error("memory: failed to parse session file %s: %v", entry.Name(), err)
+			logging.Error(context.Background(), "memory: failed to parse session file %s: %v", entry.Name(), err)
 			continue
 		}
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -154,7 +155,7 @@ func (m *WorkspaceManager) CreateWorkspace(ctx context.Context, workspace string
 		return "", fmt.Errorf("wait ready workspace %s: %w", workspace, err)
 	}
 
-	logging.Info("[env] Created workspace", "workspace", workspace, "sandbox_name", sb.Name, "passed_sandbox_name", sandboxName)
+	logging.Info(context.Background(), "[env] Created workspace", "workspace", workspace, "sandbox_name", sb.Name, "passed_sandbox_name", sandboxName)
 
 	return sb.Name, nil
 }
@@ -193,7 +194,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		return nil, fmt.Errorf("workspace '%s' does not exist (sandbox '%s') - cannot recover", workspace, sandboxName)
 	}
 
-	logging.Debug("[env] Found existing sandbox", "sandbox_name", sandboxName, "workspace", workspace, "session_id", sessionId[:8])
+	logging.Debug(ctx, "[env] Found existing sandbox", slog.String("sandbox_name", sandboxName), slog.String("workspace", workspace), slog.String("session_id", sessionId[:8]))
 	session = NewSession(m.client, defaultProvider, sb.Name, workspace, sessionId)
 
 	// Attempt recovery with retries
@@ -203,7 +204,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		cancel()
 
 		if err == nil {
-			logging.Info("[env] Sandbox is ready", "sandbox_name", sandboxName, "attempt", attempt+1)
+			logging.Info(ctx, "[env] Sandbox is ready", slog.String("sandbox_name", sandboxName), slog.Int("attempt", attempt+1))
 			return session, nil
 		}
 
@@ -211,7 +212,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 		if backoff > maxBackoff {
 			backoff = maxBackoff
 		}
-		logging.Error("[env] WaitReady failed", "sandbox_name", sandboxName, "attempt", attempt+1, "max_retries", maxRetries, "backoff", backoff, "error", err)
+		logging.Error(ctx, "[env] WaitReady failed", slog.String("sandbox_name", sandboxName), slog.Int("attempt", attempt+1), slog.Int("max_retries", maxRetries), slog.String("backoff", backoff.String()), slog.Any("error", err))
 
 		time.Sleep(backoff)
 	}
@@ -224,7 +225,7 @@ func (m *WorkspaceManager) refreshWorkspace(ctx context.Context, workspace strin
 func (m *WorkspaceManager) CloseAll(ctx context.Context) {
 	for name, session := range m.sessions {
 		if err := session.delete(ctx); err != nil {
-			logging.Error("[env] Error deleting session", "session_name", name, "error", err)
+			logging.Error(context.Background(), "[env] Error deleting session", "session_name", name, "error", err)
 		}
 	}
 	m.sessions = make(map[string]*Session)
@@ -237,7 +238,7 @@ func (m *WorkspaceManager) StopWorkspace(ctx context.Context, workspace string) 
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	logging.Info("[env] StopWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
+	logging.Info(context.Background(), "[env] StopWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
 	return m.client.StopSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -247,7 +248,7 @@ func (m *WorkspaceManager) StartWorkspace(ctx context.Context, workspace string)
 	if err != nil {
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
-	logging.Info("[env] StartWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
+	logging.Info(context.Background(), "[env] StartWorkspace", "workspace", workspace, "sandbox_name", sandboxName)
 	return m.client.StartSandbox(ctx, defaultProvider, sandboxName)
 }
 
@@ -331,7 +332,7 @@ func (m *WorkspaceManager) StartIdleCleanupLoop(timeout time.Duration, stopCh ch
 						// Mark as idle first, then stopped when auto-stopping
 						session.MarkIdle()
 						session.MarkStopped()
-						logging.Error("[env] Auto-stopping idle workspace", "workspace_name", name, "threshold", timeout)
+						logging.Error(context.Background(), "[env] Auto-stopping idle workspace", "workspace_name", name, "threshold", timeout)
 						delete(m.sessions, name)
 					}
 				}
@@ -429,7 +430,7 @@ func (m *WorkspaceManager) DeleteSessionsByWorkspace(workspaceName string) error
 
 	for _, id := range sessionIDs {
 		if err := m.DeleteSession(context.Background(), id); err != nil {
-			logging.Error("[env] Error deleting session", "session_id", id, "error", err)
+			logging.Error(context.Background(), "[env] Error deleting session", "session_id", id, "error", err)
 		}
 	}
 
@@ -508,7 +509,7 @@ func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-	logging.Info("[env] Streaming upload to workspace store via CLI",
+	logging.Info(context.Background(), "[env] Streaming upload to workspace store via CLI",
 		"workspace", workspace, "sandbox", sandboxName, "workspace_path", workspacePath)
 
 	return m.cliUploadFromReader(ctx, sandboxName, workspacePath, content)
@@ -529,16 +530,16 @@ func (m *WorkspaceManager) cliUploadFromReader(ctx context.Context, sandboxName,
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Start(); err != nil {
-		logging.Error("[env] CLI file upload from reader failed to start", "error", err)
+		logging.Error(context.Background(), "[env] CLI file upload from reader failed to start", "error", err)
 		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
 
 	if err := cmd.Wait(); err != nil {
-		logging.Error("[env] CLI file upload from reader failed", "error", err)
+		logging.Error(context.Background(), "[env] CLI file upload from reader failed", "error", err)
 		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
 
-	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "workspace_path", workspacePath)
+	logging.Info(context.Background(), "[env] CLI file upload from reader completed", "sandbox", sandboxName, "workspace_path", workspacePath)
 	return nil
 }
 
@@ -563,12 +564,12 @@ func (m *WorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath
 	// Get the command's stdout pipe
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		logging.Error("[env] CLI file download stdout pipe failed", "error", err)
+		logging.Error(context.Background(), "[env] CLI file download stdout pipe failed", "error", err)
 		return nil, fmt.Errorf("CLI download stdout pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
-		logging.Error("[env] CLI file download start failed", "error", err)
+		logging.Error(context.Background(), "[env] CLI file download start failed", "error", err)
 		stdout.Close()
 		return nil, fmt.Errorf("CLI download start: %w", err)
 	}

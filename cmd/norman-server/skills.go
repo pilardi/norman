@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -319,7 +320,7 @@ func (s *server) InstallSkillToWorkspace(c echo.Context) error {
 	// Deploy skill to workspace via activator (handles git clone or file upload inside sandbox)
 	entry, err := s.activator.DeploySkillToWorkspaceFromSource(req.Name, session, req.Repo, req.Version, skillFiles)
 	if err != nil {
-		logging.Error("[server] DeploySkillToWorkspaceFromSource for '%s' in workspace '%s': %v", req.Name, wsName, err)
+		logging.Error(context.Background(), "[server] DeploySkillToWorkspaceFromSource for '%s' in workspace '%s': %v", req.Name, wsName, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("deploy skill to workspace: %v", err),
 		})

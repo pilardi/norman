@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -162,7 +163,7 @@ func (p *Provider) Complete(ctx context.Context, req api.CompletionRequest) (*ap
 		return nil, wrapError(api.ErrProviderDown, fmt.Errorf("read response body: %w", err))
 	}
 
-	p.Logf("Complete raw response body: %s", string(bodyBytes))
+	p.Logf(ctx, "Complete raw response body: %s", string(bodyBytes))
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, mapHTTPError(resp.StatusCode, string(bodyBytes))
@@ -240,7 +241,7 @@ func (p *Provider) Stream(ctx context.Context, req api.CompletionRequest) (api.S
 		return nil, wrapError(api.ErrProviderDown, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, string(body)))
 	}
 
-	return newLlamaCPPStreamReader(resp, p.providerName), nil
+	return newLlamaCPPStreamReader(ctx, resp, p.providerName), nil
 }
 
 // EmbedText returns a float32 vector for the given text.
@@ -326,9 +327,9 @@ func (p *Provider) ProviderInfo() api.ProviderMetadata {
 }
 
 // Logf logs with a [llm][{provider}] prefix.
-func (p *Provider) Logf(format string, args ...any) {
+func (p *Provider) Logf(ctx context.Context, format string, args ...any) {
 	msg := fmt.Sprintf("[llm][%s] "+format, append([]any{p.providerName}, args...)...)
-	logging.Debug(msg)
+	logging.Debug(ctx, msg)
 }
 
 // --- Helpers ---
@@ -423,15 +424,17 @@ type llamacppStreamReader struct {
 	reasoningBuilder strings.Builder
 	inReasoning      bool
 	reasoningStarted bool
+	ctx              context.Context
 }
 
 // newLlamaCPPStreamReader creates a new llama.cpp SSE stream reader.
-func newLlamaCPPStreamReader(resp *http.Response, providerName string) api.StreamReader {
+func newLlamaCPPStreamReader(ctx context.Context, resp *http.Response, providerName string) api.StreamReader {
 	return &llamacppStreamReader{
 		resp:         resp,
 		done:         make(chan struct{}),
 		providerName: providerName,
 		scanner:      bufio.NewScanner(resp.Body),
+		ctx:          ctx,
 	}
 }
 
@@ -449,12 +452,12 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 		rawData := strings.TrimPrefix(line, "data: ")
 
 		// Debug: expose raw SSE data for troubleshooting.
-		logging.Debug("[llm] SSE raw data", "provider", s.providerName, "raw_data", rawData)
+		logging.Debug(s.ctx, "[llm] SSE raw data", slog.String("provider", s.providerName), slog.String("raw_data", rawData))
 
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
-			logging.Error("[llm] SSE parse error", "provider", s.providerName, "error", err, "raw_data", rawData)
+			logging.Error(s.ctx, "[llm] SSE parse error", slog.String("provider", s.providerName), slog.Any("error", err), slog.String("raw_data", rawData))
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
@@ -463,7 +466,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 		for k := range delta {
 			keys = append(keys, k)
 		}
-		logging.Debug("[llm] SSE delta keys", "provider", s.providerName, "keys", keys)
+		logging.Debug(s.ctx, "[llm] SSE delta keys", slog.String("provider", s.providerName), slog.Any("keys", keys))
 
 		chunk := api.Chunk{}
 
@@ -488,7 +491,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			} `json:"timings,omitempty"`
 		}
 		if err := json.Unmarshal([]byte(rawData), &nativeResp); err != nil {
-			logging.Error("[llm] SSE native parse error", "provider", s.providerName, "error", err, "raw_data", rawData)
+			logging.Error(s.ctx, "[llm] SSE native parse error", slog.String("provider", s.providerName), slog.Any("error", err), slog.String("raw_data", rawData))
 			return api.Chunk{}, fmt.Errorf("SSE native parse error: %w", err)
 		}
 
@@ -583,7 +586,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			}
 		} else if nativeResp.Stop || nativeResp.StopType != "" {
 			// Final chunk with token usage
-			logging.Debug("[llm] SSE parsed (native final)", "provider", s.providerName, "stop_type", nativeResp.StopType, "tokens_evaluated", nativeResp.TokensEvaluated, "tokens_cached", nativeResp.TokensCached, "tokens_predicted", nativeResp.TokensPredicted)
+			logging.Debug(s.ctx, "[llm] SSE parsed (native final)", slog.String("provider", s.providerName), slog.String("stop_type", nativeResp.StopType), slog.Int("tokens_evaluated", nativeResp.TokensEvaluated), slog.Int("tokens_cached", nativeResp.TokensCached), slog.Int("tokens_predicted", nativeResp.TokensPredicted))
 
 			s.usage = &api.Usage{}
 			promptTokens := nativeResp.TokensEvaluated
@@ -620,7 +623,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 					s.usage.PredictPerSecond = nativeResp.Timings.PredictPerSecond
 				}
 
-				logging.Debug("[llm] SSE parsed (native final) usage", "provider", s.providerName, "prompt", promptTokens, "completion", completionTokens, "total", totalTokens, "cached", nativeResp.TokensCached)
+				logging.Debug(s.ctx, "[llm] SSE parsed (native final) usage", slog.String("provider", s.providerName), slog.Int("prompt", promptTokens), slog.Int("completion", completionTokens), slog.Int("total", totalTokens), slog.Int("cached", nativeResp.TokensCached))
 			}
 		}
 
@@ -634,7 +637,7 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 			chunk.ReasoningContent = s.reasoningBuilder.String()
 		}
 
-		logging.Debug("[llm] SSE parsed (llamacpp)", "provider", s.providerName, "delta", chunk.Delta, "finish_reason", chunk.FinishReason, "reasoning_content_len", len(chunk.ReasoningContent))
+		logging.Debug(s.ctx, "[llm] SSE parsed (llamacpp)", slog.String("provider", s.providerName), slog.String("delta", chunk.Delta), slog.String("finish_reason", chunk.FinishReason), slog.Int("reasoning_content_len", len(chunk.ReasoningContent)))
 
 		return chunk, nil
 	}
