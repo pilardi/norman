@@ -302,7 +302,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		"role":    "user",
 		"content": message,
 	}
-	if err := l.store.PersistSessionTurn(sessionID, userTurn); err != nil {
+	if err := l.store.PersistSessionTurn(ctx, sessionID, userTurn, ""); err != nil {
 		logging.Warn(ctx, "failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
 	}
 
@@ -658,7 +658,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				}
 				assistantTurn["tool_calls"] = toolCallsJSON
 			}
-			if err := l.store.PersistSessionTurn(sessionID, assistantTurn); err != nil {
+			if err := l.store.PersistSessionTurn(ctx, sessionID, assistantTurn, providerNameStr); err != nil {
 				logging.Warn(ctx, "failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 			}
 
@@ -746,7 +746,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				if tc.ID != "" {
 					turn["id"] = tc.ID
 				}
-				if err := l.store.PersistSessionTurn(sessionID, turn); err != nil {
+				if err := l.store.PersistSessionTurn(ctx, sessionID, turn, providerNameStr); err != nil {
 					logging.Warn(ctx, "failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 				}
 			}

@@ -953,7 +953,7 @@ func (s *Store) DeleteTurns(taskID string) error {
 
 // PersistSessionTurn appends a single conversation turn to a session's turns file.
 // This enables incremental persistence so a crashed process can resume from the last turn.
-func (s *Store) PersistSessionTurn(sessionID string, turn map[string]interface{}) error {
+func (s *Store) PersistSessionTurn(ctx context.Context, sessionID string, turn map[string]interface{}, providerName string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -971,6 +971,19 @@ func (s *Store) PersistSessionTurn(sessionID string, turn map[string]interface{}
 		entry[k] = v
 	}
 	entry["timestamp"] = time.Now().Format(time.RFC3339)
+
+	// Add trace context and provider info
+	if tc := logging.TraceContextFrom(ctx); tc != nil {
+		if tc.RequestID != "" {
+			entry["request_id"] = tc.RequestID
+		}
+		if tc.TaskID != "" {
+			entry["task_id"] = tc.TaskID
+		}
+	}
+	if providerName != "" {
+		entry["provider"] = providerName
+	}
 
 	line, err := json.Marshal(entry)
 	if err != nil {

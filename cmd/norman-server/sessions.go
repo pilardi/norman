@@ -260,7 +260,7 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 		if !t.CreatedAt.IsZero() {
 			turn["created_at"] = t.CreatedAt.Format(time.RFC3339)
 		}
-		if err := s.store.PersistSessionTurn(resolvedID, turn); err != nil {
+		if err := s.store.PersistSessionTurn(c.Request().Context(), resolvedID, turn, ""); err != nil {
 			logging.Warn(c.Request().Context(), "warn: failed to persist compressed turn for session", slog.String("session_id", resolvedID), slog.Any("error", err))
 		}
 	}
@@ -349,7 +349,7 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 				"cached_tokens":     resp.TokenUsage.CachedTokens,
 			}
 		}
-		if err := s.store.PersistSessionTurn(id, turn); err != nil {
+		if err := s.store.PersistSessionTurn(ctx, id, turn, ""); err != nil {
 			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
 		}
 	}
