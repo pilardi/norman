@@ -501,11 +501,7 @@ func (m *WorkspaceManager) GetSessionWorkspace(sessionId string) (string, error)
 	return session.workspace, nil
 }
 
-// PutFile uploads content to the workspace's storage.
-<<<<<<< HEAD
 // PutFile streams content to the workspace's storage.
-=======
->>>>>>> master
 // The server streams the io.Reader directly to the sandbox storage.
 func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath string, content io.Reader) error {
 	sandboxName, err := m.SandboxName(workspace)
@@ -513,13 +509,8 @@ func (m *WorkspaceManager) PutFile(ctx context.Context, workspace, workspacePath
 		return fmt.Errorf("resolve sandbox name for workspace %s: %w", workspace, err)
 	}
 
-<<<<<<< HEAD
 	logging.Info(ctx, "[env] Streaming upload to workspace store via CLI",
 		slog.String("workspace", workspace), slog.String("sandbox", sandboxName), slog.String("workspace_path", workspacePath))
-=======
-	logging.Info("[env] Streaming upload to workspace store via CLI",
-		"workspace", workspace, "sandbox", sandboxName, "workspace_path", workspacePath)
->>>>>>> master
 
 	return m.cliUploadFromReader(ctx, sandboxName, workspacePath, content)
 }
@@ -539,28 +530,16 @@ func (m *WorkspaceManager) cliUploadFromReader(ctx context.Context, sandboxName,
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Start(); err != nil {
-<<<<<<< HEAD
 		logging.Error(ctx, "[env] CLI file upload from reader failed to start", slog.Any("error", err))
-=======
-		logging.Error("[env] CLI file upload from reader failed to start", "error", err)
->>>>>>> master
 		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
 
 	if err := cmd.Wait(); err != nil {
-<<<<<<< HEAD
 		logging.Error(ctx, "[env] CLI file upload from reader failed", slog.Any("error", err))
 		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
 	}
 
 	logging.Info(ctx, "[env] CLI file upload from reader completed", slog.String("sandbox", sandboxName), slog.String("workspace_path", workspacePath))
-=======
-		logging.Error("[env] CLI file upload from reader failed", "error", err)
-		return fmt.Errorf("CLI upload from reader to %s: %w", workspacePath, err)
-	}
-
-	logging.Info("[env] CLI file upload from reader completed", "sandbox", sandboxName, "workspace_path", workspacePath)
->>>>>>> master
 	return nil
 }
 
@@ -585,20 +564,12 @@ func (m *WorkspaceManager) GetFile(ctx context.Context, workspace, workspacePath
 	// Get the command's stdout pipe
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-<<<<<<< HEAD
 		logging.Error(ctx, "[env] CLI file download stdout pipe failed", slog.Any("error", err))
-=======
-		logging.Error("[env] CLI file download stdout pipe failed", "error", err)
->>>>>>> master
 		return nil, fmt.Errorf("CLI download stdout pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
-<<<<<<< HEAD
 		logging.Error(ctx, "[env] CLI file download start failed", slog.Any("error", err))
-=======
-		logging.Error("[env] CLI file download start failed", "error", err)
->>>>>>> master
 		stdout.Close()
 		return nil, fmt.Errorf("CLI download start: %w", err)
 	}
