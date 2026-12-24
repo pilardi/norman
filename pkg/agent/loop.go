@@ -73,6 +73,14 @@ func (l *Loop) MaxTokens(workspaceID string) int {
 	return ws.MaxTokens
 }
 
+// ProviderInfo returns the provider metadata from the LLM client, or empty metadata if no LLM client is set.
+func (l *Loop) ProviderInfo() llm.ProviderMetadata {
+	if l.llmClient != nil {
+		return l.llmClient.ProviderInfo()
+	}
+	return llm.ProviderMetadata{}
+}
+
 // SetWorkspaceDefinition assigns the workspace identity to the loop's system prompt context.
 func (l *Loop) SetWorkspaceDefinition(def *env.WorkspaceDefinition) {
 	l.workspaceDef = def

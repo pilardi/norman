@@ -349,6 +349,13 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 				"cached_tokens":     resp.TokenUsage.CachedTokens,
 			}
 		}
+		// Add provider from LLM client's ProviderMetadata
+		if s.loop != nil {
+			providerInfo := s.loop.ProviderInfo()
+			if providerInfo.Name != "" {
+				turn["provider"] = providerInfo.Name
+			}
+		}
 		if err := s.store.PersistSessionTurn(ctx, id, turn); err != nil {
 			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
 		}
