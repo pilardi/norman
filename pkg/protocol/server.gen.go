@@ -1137,7 +1137,10 @@ type SessionTurn struct {
 	Content    *string          `json:"content,omitempty"`
 	Id         *string          `json:"id,omitempty"`
 	Name       *string          `json:"name,omitempty"`
+	Provider   *string          `json:"provider,omitempty"`
+	RequestId  *string          `json:"request_id,omitempty"`
 	Role       *SessionTurnRole `json:"role,omitempty"`
+	TaskId     *string          `json:"task_id,omitempty"`
 	Timestamp  *time.Time       `json:"timestamp,omitempty"`
 	TokenUsage *struct {
 		CachedTokens     *int `json:"cached_tokens,omitempty"`
