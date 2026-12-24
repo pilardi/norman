@@ -297,18 +297,19 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 // processChatMessage processes a chat message using the LLM without creating a task.
 // It loads session history, builds messages, calls the LLM, and returns the response.
 func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
-	// Resolve provider name early for session history tagging
-	providerNameStr := ""
-	if providerName != nil {
-		providerNameStr = *providerName
-	}
-
 	// Persist user message to session history
 	userTurn := map[string]interface{}{
 		"role":    "user",
 		"content": message,
 	}
-	if err := l.store.PersistSessionTurn(ctx, sessionID, userTurn, providerNameStr); err != nil {
+	// Add provider from LLM client's ProviderMetadata
+	if l.llmClient != nil {
+		providerInfo := l.llmClient.ProviderInfo()
+		if providerInfo.Name != "" {
+			userTurn["provider"] = providerInfo.Name
+		}
+	}
+	if err := l.store.PersistSessionTurn(ctx, sessionID, userTurn); err != nil {
 		logging.Warn(ctx, "failed to persist user turn", slog.String("session_id", sessionID), slog.Any("error", err))
 	}
 
@@ -321,6 +322,10 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	maxTokens := l.MaxTokens(workspaceID)
 
 	// Validate provider early — if explicitly requested but doesn't exist, fail hard.
+	providerNameStr := ""
+	if providerName != nil {
+		providerNameStr = *providerName
+	}
 	if providerNameStr != "" {
 		pc, err := l.config.System.ResolveProvider(providerNameStr)
 		if err != nil {
@@ -660,7 +665,14 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				}
 				assistantTurn["tool_calls"] = toolCallsJSON
 			}
-			if err := l.store.PersistSessionTurn(ctx, sessionID, assistantTurn, providerNameStr); err != nil {
+			// Add provider from LLM client's ProviderMetadata
+			if l.llmClient != nil {
+				providerInfo := l.llmClient.ProviderInfo()
+				if providerInfo.Name != "" {
+					assistantTurn["provider"] = providerInfo.Name
+				}
+			}
+			if err := l.store.PersistSessionTurn(ctx, sessionID, assistantTurn); err != nil {
 				logging.Warn(ctx, "failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 			}
 
@@ -748,7 +760,14 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				if tc.ID != "" {
 					turn["id"] = tc.ID
 				}
-				if err := l.store.PersistSessionTurn(ctx, sessionID, turn, providerNameStr); err != nil {
+				// Add provider from LLM client's ProviderMetadata
+				if l.llmClient != nil {
+					providerInfo := l.llmClient.ProviderInfo()
+					if providerInfo.Name != "" {
+						turn["provider"] = providerInfo.Name
+					}
+				}
+				if err := l.store.PersistSessionTurn(ctx, sessionID, turn); err != nil {
 					logging.Warn(ctx, "failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
 				}
 			}

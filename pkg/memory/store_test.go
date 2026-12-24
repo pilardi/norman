@@ -335,7 +335,7 @@ func TestStorePersistSessionTurn(t *testing.T) {
 	err = store.PersistSessionTurn(context.Background(), "sess-001", map[string]interface{}{
 		"role":    "user",
 		"content": "Hello, how are you?",
-	}, "")
+	})
 	if err != nil {
 		t.Fatalf("persist session turn: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestStorePersistSessionTurn(t *testing.T) {
 	err = store.PersistSessionTurn(context.Background(), "sess-001", map[string]interface{}{
 		"role":    "assistant",
 		"content": "I'm doing well, thanks!",
-	}, "")
+	})
 	if err != nil {
 		t.Fatalf("persist session turn: %v", err)
 	}
@@ -392,7 +392,7 @@ func TestStoreLoadSessionTurns(t *testing.T) {
 		{"role": "user", "content": "Follow-up"},
 	}
 	for _, turn := range turns {
-		if err := store.PersistSessionTurn(context.Background(), "sess-002", turn, ""); err != nil {
+		if err := store.PersistSessionTurn(context.Background(), "sess-002", turn); err != nil {
 			t.Fatalf("persist turn: %v", err)
 		}
 	}
@@ -437,11 +437,11 @@ func TestStorePersistSessionTurnMultipleSessions(t *testing.T) {
 	}
 
 	// Persist turns for two different sessions independently
-	err = store.PersistSessionTurn(context.Background(), "sess-a", map[string]interface{}{"role": "user", "content": "A msg"}, "")
+	err = store.PersistSessionTurn(context.Background(), "sess-a", map[string]interface{}{"role": "user", "content": "A msg"})
 	if err != nil {
 		t.Fatalf("persist sess-a turn: %v", err)
 	}
-	err = store.PersistSessionTurn(context.Background(), "sess-b", map[string]interface{}{"role": "assistant", "content": "B reply"}, "")
+	err = store.PersistSessionTurn(context.Background(), "sess-b", map[string]interface{}{"role": "assistant", "content": "B reply"})
 	if err != nil {
 		t.Fatalf("persist sess-b turn: %v", err)
 	}
@@ -470,7 +470,7 @@ func TestStorePersistSessionTurnWithID(t *testing.T) {
 		"id":      "turn-abc123",
 		"role":    "user",
 		"content": "Message with ID",
-	}, "")
+	})
 	if err != nil {
 		t.Fatalf("persist session turn: %v", err)
 	}
@@ -497,7 +497,7 @@ func TestStorePersistSessionTurnTimestamp(t *testing.T) {
 	err = store.PersistSessionTurn(context.Background(), "sess-ts", map[string]interface{}{
 		"role":    "user",
 		"content": "Timestamp test",
-	}, "")
+	})
 	if err != nil {
 		t.Fatalf("persist session turn: %v", err)
 	}
