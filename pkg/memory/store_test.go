@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ func TestStoreArchiveSession(t *testing.T) {
 		map[string]interface{}{"role": "assistant", "content": "Hi there!"},
 	}
 
-	err = store.ArchiveSession("task-001", turns)
+	err = store.ArchiveSession(context.Background(), "task-001", turns)
 	if err != nil {
 		t.Fatalf("archive session: %v", err)
 	}
@@ -51,11 +52,11 @@ func TestStoreArchiveSessionMultiple(t *testing.T) {
 
 	// First archival
 	turns1 := []interface{}{map[string]interface{}{"role": "user", "content": "First"}}
-	_ = store.ArchiveSession("task-002", turns1)
+	_ = store.ArchiveSession(context.Background(), "task-002", turns1)
 
 	// Second archival (should overwrite previous)
 	turns2 := []interface{}{map[string]interface{}{"role": "assistant", "content": "Second"}}
-	_ = store.ArchiveSession("task-002", turns2)
+	_ = store.ArchiveSession(context.Background(), "task-002", turns2)
 
 	// Verify archive file was created (.archive.json extension)
 	path := filepath.Join(base, "sessions", "task-002.archive.json")
@@ -84,7 +85,7 @@ func TestStoreArchiveSessionEmpty(t *testing.T) {
 		t.Fatalf("create store: %v", err)
 	}
 
-	err = store.ArchiveSession("task-empty", nil)
+	err = store.ArchiveSession(context.Background(), "task-empty", nil)
 	if err != nil {
 		t.Fatalf("archive empty: %v", err)
 	}
@@ -331,7 +332,7 @@ func TestStorePersistSessionTurn(t *testing.T) {
 	}
 
 	// Persist a user turn
-	err = store.PersistSessionTurn("sess-001", map[string]interface{}{
+	err = store.PersistSessionTurn(context.Background(), "sess-001", map[string]interface{}{
 		"role":    "user",
 		"content": "Hello, how are you?",
 	})
@@ -340,7 +341,7 @@ func TestStorePersistSessionTurn(t *testing.T) {
 	}
 
 	// Persist an assistant turn
-	err = store.PersistSessionTurn("sess-001", map[string]interface{}{
+	err = store.PersistSessionTurn(context.Background(), "sess-001", map[string]interface{}{
 		"role":    "assistant",
 		"content": "I'm doing well, thanks!",
 	})
@@ -391,7 +392,7 @@ func TestStoreLoadSessionTurns(t *testing.T) {
 		{"role": "user", "content": "Follow-up"},
 	}
 	for _, turn := range turns {
-		if err := store.PersistSessionTurn("sess-002", turn); err != nil {
+		if err := store.PersistSessionTurn(context.Background(), "sess-002", turn); err != nil {
 			t.Fatalf("persist turn: %v", err)
 		}
 	}
@@ -436,11 +437,11 @@ func TestStorePersistSessionTurnMultipleSessions(t *testing.T) {
 	}
 
 	// Persist turns for two different sessions independently
-	err = store.PersistSessionTurn("sess-a", map[string]interface{}{"role": "user", "content": "A msg"})
+	err = store.PersistSessionTurn(context.Background(), "sess-a", map[string]interface{}{"role": "user", "content": "A msg"})
 	if err != nil {
 		t.Fatalf("persist sess-a turn: %v", err)
 	}
-	err = store.PersistSessionTurn("sess-b", map[string]interface{}{"role": "assistant", "content": "B reply"})
+	err = store.PersistSessionTurn(context.Background(), "sess-b", map[string]interface{}{"role": "assistant", "content": "B reply"})
 	if err != nil {
 		t.Fatalf("persist sess-b turn: %v", err)
 	}
@@ -465,7 +466,7 @@ func TestStorePersistSessionTurnWithID(t *testing.T) {
 	}
 
 	// Persist a turn with an explicit ID field
-	err = store.PersistSessionTurn("sess-003", map[string]interface{}{
+	err = store.PersistSessionTurn(context.Background(), "sess-003", map[string]interface{}{
 		"id":      "turn-abc123",
 		"role":    "user",
 		"content": "Message with ID",
@@ -493,7 +494,7 @@ func TestStorePersistSessionTurnTimestamp(t *testing.T) {
 		t.Fatalf("create store: %v", err)
 	}
 
-	err = store.PersistSessionTurn("sess-ts", map[string]interface{}{
+	err = store.PersistSessionTurn(context.Background(), "sess-ts", map[string]interface{}{
 		"role":    "user",
 		"content": "Timestamp test",
 	})
@@ -527,7 +528,7 @@ func TestStoreArchiveSessionHasArchiveStatus(t *testing.T) {
 		map[string]interface{}{"role": "assistant", "content": "Hi there!"},
 	}
 
-	err = store.ArchiveSession("task-archived", turns)
+	err = store.ArchiveSession(context.Background(), "task-archived", turns)
 	if err != nil {
 		t.Fatalf("archive session: %v", err)
 	}

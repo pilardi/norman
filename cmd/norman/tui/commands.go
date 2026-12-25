@@ -50,7 +50,7 @@ func createNewSession(m *Model) tea.Cmd {
 	m.statusBar.SetConnection("● Creating session...")
 	m.state = StateCreatingSession
 	return func() tea.Msg {
-		newID, err := client.CreateNewSession(m.workspaceName)
+		newID, err := client.CreateNewSession(context.Background(), m.workspaceName)
 		if err != nil {
 			m.statusBar.SetConnection("✗ Failed to create session")
 			return WSMessageEvent{Event: "session_create_error", Message: fmt.Sprintf("Create session failed: %v", err)}

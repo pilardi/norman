@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -53,7 +54,7 @@ func (h *WSHub) Broadcast(msg []byte) {
 	select {
 	case h.broadcast <- msg:
 	default:
-		logging.Error("ws broadcast buffer full, dropping message")
+		logging.Error(context.Background(), "ws broadcast buffer full, dropping message")
 	}
 }
 
@@ -61,7 +62,7 @@ func (h *WSHub) Broadcast(msg []byte) {
 func (h *WSHub) BroadcastEvent(event protocol.WebSocketEvent) {
 	data, err := json.Marshal(event)
 	if err != nil {
-		logging.Error("ws marshal error: %v", err)
+		logging.Error(context.Background(), "ws marshal error: %v", err)
 		return
 	}
 	h.Broadcast(data)
@@ -71,7 +72,7 @@ func (h *WSHub) BroadcastEvent(event protocol.WebSocketEvent) {
 func (h *WSHub) BroadcastSession(sessionID string, event protocol.WebSocketEvent) {
 	data, err := json.Marshal(event)
 	if err != nil {
-		logging.Error("ws marshal error: %v", err)
+		logging.Error(context.Background(), "ws marshal error: %v", err)
 		return
 	}
 	h.mu.RLock()
@@ -81,7 +82,7 @@ func (h *WSHub) BroadcastSession(sessionID string, event protocol.WebSocketEvent
 		mu := wmu.(*sync.Mutex)
 		mu.Lock()
 		if err := c.WriteMessage(websocket.TextMessage, data); err != nil {
-			logging.Error("ws session write error for %s: %v", sessionID[:8], err)
+			logging.Error(context.Background(), "ws session write error for %s: %v", sessionID[:8], err)
 		}
 		mu.Unlock()
 	}
@@ -127,7 +128,7 @@ func (h *WSHub) BroadcastGranular(event protocol.WebSocketEventEvent, taskID, se
 		Message:   strPtr(message),
 	})
 	if err != nil {
-		logging.Error("ws granular marshal error: %v", err)
+		logging.Error(context.Background(), "ws granular marshal error: %v", err)
 		return
 	}
 	h.mu.RLock()
@@ -137,7 +138,7 @@ func (h *WSHub) BroadcastGranular(event protocol.WebSocketEventEvent, taskID, se
 		mu := wmu.(*sync.Mutex)
 		mu.Lock()
 		if err := c.WriteMessage(websocket.TextMessage, data); err != nil {
-			logging.Error("ws granular write error: %v", err)
+			logging.Error(context.Background(), "ws granular write error: %v", err)
 		}
 		mu.Unlock()
 	}
@@ -235,7 +236,7 @@ func (h *WSHub) writeLoop() {
 			mu := wmu.(*sync.Mutex)
 			mu.Lock()
 			if err := c.WriteMessage(websocket.TextMessage, msg); err != nil {
-				logging.Error("ws write error: %v", err)
+				logging.Error(context.Background(), "ws write error: %v", err)
 			}
 			mu.Unlock()
 		}

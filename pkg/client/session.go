@@ -14,14 +14,14 @@ import (
 
 // CreateNewSession creates a new session for the given workspace and returns its ID.
 // Returns the session ID and an optional error message on failure.
-func CreateNewSession(workspaceName string) (string, error) {
+func CreateNewSession(ctx context.Context, workspaceName string) (string, error) {
 	c, err := GetProtocolClient()
 	if err != nil {
 		return "", fmt.Errorf("error creating API client: %v", err)
 	}
 
 	// Resolve workspace name to ID.
-	wsRsp, err := c.ListWorkspaces(context.Background(), nil)
+	wsRsp, err := c.ListWorkspaces(ctx, nil)
 	if err != nil {
 		return "", fmt.Errorf("error fetching workspaces: %v", err)
 	}
@@ -48,7 +48,7 @@ func CreateNewSession(workspaceName string) (string, error) {
 		ClientType:  &ct,
 	}
 
-	sessRsp, err := c.CreateSession(context.Background(), body)
+	sessRsp, err := c.CreateSession(ctx, body)
 	if err != nil {
 		return "", fmt.Errorf("failed to create session: %w", err)
 	}
@@ -86,7 +86,7 @@ func strVal(s *string) string {
 }
 
 // GetSession fetches session detail by ID. Returns (*protocol.SessionDetail, error).
-func GetSession(sessionID string) (*protocol.SessionDetail, error) {
+func GetSession(ctx context.Context, sessionID string) (*protocol.SessionDetail, error) {
 	c, err := protocol.NewClientWithResponses(ServerURL())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create client: %w", err)
@@ -94,7 +94,7 @@ func GetSession(sessionID string) (*protocol.SessionDetail, error) {
 
 	// Escape the session ID for use in URL path.
 	escapedID := url.PathEscape(sessionID)
-	rsp, err := c.GetSessionWithResponse(context.Background(), escapedID)
+	rsp, err := c.GetSessionWithResponse(ctx, escapedID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch session: %w", err)
 	}
@@ -112,13 +112,13 @@ func GetSession(sessionID string) (*protocol.SessionDetail, error) {
 }
 
 // GetVersion returns the server version info. Returns (*protocol.ServerVersion, error).
-func GetVersion() (*protocol.ServerVersion, error) {
+func GetVersion(ctx context.Context) (*protocol.ServerVersion, error) {
 	c, err := protocol.NewClientWithResponses(ServerURL())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create client: %w", err)
 	}
 
-	rsp, err := c.GetVersionWithResponse(context.Background())
+	rsp, err := c.GetVersionWithResponse(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch version: %w", err)
 	}

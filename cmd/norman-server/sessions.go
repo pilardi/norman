@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,9 +22,9 @@ import (
 
 // resolveSessionID resolves a session name or short UUID prefix to its full ID.
 // Matches by full name match or first-8-char UUID prefix; also checks archived sessions.
-func (s *server) resolveSessionID(input string) (string, error) {
+func (s *server) resolveSessionID(ctx context.Context, input string) (string, error) {
 	// Check active sessions
-	sessions := s.store.ListSessions()
+	sessions := s.store.ListSessions(ctx)
 	for _, sess := range sessions {
 		name, _ := sess["name"].(string)
 		idStr, _ := sess["id"].(string)
@@ -63,7 +65,8 @@ func (s *server) resolveSessionID(input string) (string, error) {
 
 // ListSessions returns all sessions.
 func (s *server) ListSessions(c echo.Context) error {
-	sessions := s.store.ListSessions()
+	ctx := c.Request().Context()
+	sessions := s.store.ListSessions(ctx)
 	if len(sessions) == 0 {
 		return c.JSON(http.StatusOK, []map[string]interface{}{})
 	}
@@ -90,8 +93,9 @@ func (s *server) CreateSession(c echo.Context) error {
 	// Enforce max_active_sessions limit per workspace.
 	maxActive := s.cfg.System.MaxActiveSessions
 	if maxActive > 0 {
+		ctx := c.Request().Context()
 		activeCount := 0
-		for _, sessMap := range s.store.ListSessions() {
+		for _, sessMap := range s.store.ListSessions(ctx) {
 			if status, ok := sessMap["status"].(string); ok && status == string(protocol.SessionStatusActive) {
 				activeCount++
 			}
@@ -117,7 +121,7 @@ func (s *server) CreateSession(c echo.Context) error {
 
 	// Mark the session as active.
 	s.workspaceManager.UpdateActivity(c.Request().Context(), sid)
-	s.loop.MarkActive(req.WorkspaceId)
+	s.loop.MarkActive(c.Request().Context(), req.WorkspaceId)
 
 	s.wsHub.BroadcastSession(session.Id.String(), protocol.WebSocketEvent{
 		Event:   protocol.SessionEvent,
@@ -140,7 +144,8 @@ func (s *server) ArchiveTask(c echo.Context) error {
 	}
 
 	sessions := []interface{}{taskData}
-	if err := s.store.ArchiveSession(req.TaskId, sessions); err != nil {
+	ctx := c.Request().Context()
+	if err := s.store.ArchiveSession(ctx, req.TaskId, sessions); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
@@ -161,7 +166,8 @@ func (s *server) ArchiveSessionByID(c echo.Context, id string) error {
 	}
 
 	sessions := []interface{}{sessionData}
-	if err := s.store.ArchiveSession(id, sessions); err != nil {
+	ctx := c.Request().Context()
+	if err := s.store.ArchiveSession(ctx, id, sessions); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
@@ -177,7 +183,7 @@ func (s *server) ArchiveSessionByID(c echo.Context, id string) error {
 // CompressSession compresses a session's conversation history.
 func (s *server) CompressSession(c echo.Context, id string, params protocol.CompressSessionParams) error {
 	// Resolve session ID (short UUID prefix or full name) to actual session ID
-	resolvedID, err := s.resolveSessionID(id)
+	resolvedID, err := s.resolveSessionID(c.Request().Context(), id)
 	if err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "session not found: " + id})
 	}
@@ -237,7 +243,8 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 
 	// Perform compression
 	aggressive := params.Aggressive != nil && *params.Aggressive
-	result, err := compressor.Summarize(sessionState, aggressive)
+	ctx := c.Request().Context()
+	result, err := compressor.Summarize(ctx, sessionState, aggressive)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "compression failed: " + err.Error()})
 	}
@@ -253,8 +260,8 @@ func (s *server) CompressSession(c echo.Context, id string, params protocol.Comp
 		if !t.CreatedAt.IsZero() {
 			turn["created_at"] = t.CreatedAt.Format(time.RFC3339)
 		}
-		if err := s.store.PersistSessionTurn(resolvedID, turn); err != nil {
-			logging.Warn("warn: failed to persist compressed turn for session %s: %v", resolvedID, err)
+		if err := s.store.PersistSessionTurn(c.Request().Context(), resolvedID, turn); err != nil {
+			logging.Warn(c.Request().Context(), "warn: failed to persist compressed turn for session", slog.String("session_id", resolvedID), slog.Any("error", err))
 		}
 	}
 
@@ -301,6 +308,13 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 
 	ctx := c.Request().Context()
 
+	// Debug: verify trace context is present
+	if tc := logging.TraceContextFrom(ctx); tc == nil {
+		logging.Warn(ctx, "warn: trace context is missing from request context")
+	} else {
+		logging.Debug(ctx, "debug: trace context present")
+	}
+
 	// Use SendMessage to pass the provider override and new control parameters into the task.
 	toolChoiceStr := ""
 	if req.ToolChoice != nil {
@@ -320,8 +334,6 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": errMsg})
 	}
 
-	logging.Info("server: sendMessage response for session %s - response_len=%d, token_usage=%+v", id, len(resp.Response), resp.TokenUsage)
-
 	// Persist the final assistant turn to disk (the loop already persists the user turn
 	// chronologically at the start of processChatMessage, so no duplicate user persistence here).
 	if resp.Response != "" {
@@ -337,8 +349,15 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 				"cached_tokens":     resp.TokenUsage.CachedTokens,
 			}
 		}
-		if err := s.store.PersistSessionTurn(id, turn); err != nil {
-			logging.Warn("warn: failed to persist assistant turn for session %s: %v", id, err)
+		// Add provider from LLM client's ProviderMetadata
+		if s.loop != nil {
+			providerInfo := s.loop.ProviderInfo()
+			if providerInfo.Name != "" {
+				turn["provider"] = providerInfo.Name
+			}
+		}
+		if err := s.store.PersistSessionTurn(ctx, id, turn); err != nil {
+			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
 		}
 	}
 
@@ -367,13 +386,14 @@ func (s *server) HealthCheck(c echo.Context) error {
 // DeleteSession removes a session file from disk.
 func (s *server) DeleteSession(c echo.Context, id string) error {
 	// Resolve session ID (short UUID prefix or full name) to actual session ID
-	resolvedID, err := s.resolveSessionID(id)
+	resolvedID, err := s.resolveSessionID(c.Request().Context(), id)
 	if err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
 	}
 
 	// Delegate session deletion to the store
-	if err := s.store.DeleteSession(resolvedID); err != nil {
+	ctx := c.Request().Context()
+	if err := s.store.DeleteSession(ctx, resolvedID); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
@@ -383,13 +403,13 @@ func (s *server) DeleteSession(c echo.Context, id string) error {
 	})
 
 	// Check if this was the last session for its workspace and mark idle
-	s.checkWorkspaceIdle(resolvedID)
+	s.checkWorkspaceIdle(c.Request().Context(), resolvedID)
 
 	return c.NoContent(http.StatusOK)
 }
 
 // checkWorkspaceIdle determines if a deleted session was the last one for its workspace.
-func (s *server) checkWorkspaceIdle(sessionID string) {
+func (s *server) checkWorkspaceIdle(ctx context.Context, sessionID string) {
 	// Look up the session's workspace
 	var workspaceID string
 	for _, ws := range s.workspaces {
@@ -431,7 +451,7 @@ func (s *server) checkWorkspaceIdle(sessionID string) {
 	s.mu.Unlock()
 
 	if !hasOther {
-		s.loop.MarkIdle(workspaceID)
+		s.loop.MarkIdle(ctx, workspaceID)
 	}
 }
 
@@ -442,7 +462,7 @@ func (s *server) SessionHistory(c echo.Context, id string, params protocol.Sessi
 	}
 
 	// Resolve alias (short UUID prefix or full name) to actual session ID
-	resolvedID, err := s.resolveSessionID(id)
+	resolvedID, err := s.resolveSessionID(c.Request().Context(), id)
 	if err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
 	}
@@ -499,8 +519,9 @@ func (s *server) idleCleanupLoop(timeout time.Duration) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
+	ctx := context.Background()
 	for range ticker.C {
-		sessions := s.store.ListSessions()
+		sessions := s.store.ListSessions(ctx)
 
 		now := time.Now()
 		for _, sessMap := range sessions {
@@ -510,15 +531,15 @@ func (s *server) idleCleanupLoop(timeout time.Duration) {
 			}
 			updatedAt, err := time.Parse(time.RFC3339, updatedAtStr)
 			if err != nil {
-				logging.Error("idle cleanup: bad updated_at in session file: %v", err)
+				logging.Error(ctx, "idle cleanup: bad updated_at in session file", slog.Any("error", err))
 				continue
 			}
 
 			if now.Sub(updatedAt) > timeout {
 				sessionID, _ := sessMap["id"].(string)
-				logging.Info("idle cleanup: deleting session %s (inactive for %v)", sessionID[:8], now.Sub(updatedAt).Round(time.Minute))
-				if err := s.store.DeleteSession(sessionID); err != nil {
-					logging.Error("idle cleanup: failed to delete session %s: %v", sessionID, err)
+				logging.Info(ctx, "idle cleanup: deleting session", slog.String("session_id", sessionID[:8]), slog.Duration("inactive_for", now.Sub(updatedAt).Round(time.Minute)))
+				if err := s.store.DeleteSession(ctx, sessionID); err != nil {
+					logging.Error(ctx, "idle cleanup: failed to delete session", slog.String("session_id", sessionID), slog.Any("error", err))
 				} else {
 					s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 						Event:   protocol.SessionEvent,

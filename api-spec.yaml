@@ -1967,6 +1967,15 @@ components:
                   arguments:
                     type: string
                     nullable: true
+        request_id:
+          type: string
+          nullable: true
+        task_id:
+          type: string
+          nullable: true
+        provider:
+          type: string
+          nullable: true
 
     HealthStatus:
       type: object

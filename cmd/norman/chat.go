@@ -31,8 +31,8 @@ const (
 
 // CreateNewSession creates a new session for the given workspace and returns its ID.
 // Used by both REPL and TUI.
-func CreateNewSession(workspaceName string) (string, error) {
-	return client.CreateNewSession(workspaceName)
+func CreateNewSession(ctx context.Context, workspaceName string) (string, error) {
+	return client.CreateNewSession(ctx, workspaceName)
 }
 
 // displayResponseTyped formats and prints the agent's typed response.
@@ -48,7 +48,7 @@ func displayResponseTyped(result *protocol.AgentResponse) {
 
 // handleChat implements the interactive REPL chat mode.
 // Usage: norman sessions open <workspace_name> [<session_id>]
-func handleChat(args []string) {
+func handleChat(ctx context.Context, args []string) {
 	workspaceName := ""
 	sessionID := ""
 
@@ -98,7 +98,7 @@ func handleChat(args []string) {
 	// Fetch existing session data if a session ID was provided.
 	var sess *protocol.Session
 	if sessionID != "" {
-		detail, err := client.GetSession(client.UrlPathEscape(sessionID))
+		detail, err := client.GetSession(ctx, client.UrlPathEscape(sessionID))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error fetching session '%s': %v\n", sessionID, err)
 			os.Exit(1)
@@ -210,9 +210,8 @@ func handleChat(args []string) {
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
 	// Create a cancellable context for the chat session
-	var ctx context.Context
 	var cancel context.CancelFunc
-	ctx, cancel = context.WithCancel(context.Background())
+	ctx, cancel = context.WithCancel(ctx)
 
 	// Current client state
 	state := new(atomic.Int32)
@@ -292,7 +291,7 @@ func handleChat(args []string) {
 		cmd, cmdArgs, isSlash := parseSlashCommand(line)
 
 		if isSlash {
-			newSessionID, handled := dispatchSlashCommand(cmd, cmdArgs, sessionID, workspaceName)
+			newSessionID, handled := dispatchSlashCommand(ctx, cmd, cmdArgs, sessionID, workspaceName)
 			if !handled {
 				// Fall through to normal message handling.
 			} else {

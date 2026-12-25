@@ -134,7 +134,7 @@ func (s *server) CreateWorkspace(c echo.Context) error {
 		wsMap["tags"] = *req.Tags
 	}
 	if err := s.store.SaveWorkspace(id.String(), wsMap); err != nil {
-		logging.Error("server: failed to persist workspace %s: %v", id.String(), err)
+		logging.Error(context.Background(), "server: failed to persist workspace %s: %v", id.String(), err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -193,7 +193,7 @@ func (s *server) UpdateWorkspace(c echo.Context, name string) error {
 	}
 
 	if err := s.store.SaveWorkspace(name, wsMap); err != nil {
-		logging.Error("server: failed to persist workspace %s update: %v", name, err)
+		logging.Error(context.Background(), "server: failed to persist workspace %s update: %v", name, err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -216,7 +216,7 @@ func (s *server) DeleteWorkspace(c echo.Context, name string) error {
 	delete(s.workspaces, name)
 
 	if err := s.store.DeleteWorkspace(name); err != nil {
-		logging.Error("server: failed to delete workspace %s from disk: %v", name, err)
+		logging.Error(context.Background(), "server: failed to delete workspace %s from disk: %v", name, err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -261,7 +261,7 @@ func (s *server) StopWorkspace(c echo.Context, name string) error {
 	// Write a snapshot of wiki entries and sessions for this workspace.
 	snapshotDir := filepath.Join(s.store.Base(), "archived_snapshots", name)
 	if err := os.MkdirAll(snapshotDir, 0755); err != nil {
-		logging.Error("[server] Error creating snapshot dir for %s: %v", name, err)
+		logging.Error(context.Background(), "[server] Error creating snapshot dir for %s: %v", name, err)
 	} else {
 		wikiPath := filepath.Join(snapshotDir, "wiki.jsonl")
 		if f, err := os.Create(wikiPath); err == nil {
@@ -274,7 +274,7 @@ func (s *server) StopWorkspace(c echo.Context, name string) error {
 	}
 
 	// Close all sessions for this workspace (free agent loop resources).
-	s.closeWorkspaceSessions(name)
+	s.closeWorkspaceSessions(c.Request().Context(), name)
 	if err := s.workspaceManager.StopWorkspace(context.Background(), name); err != nil {
 		msg := fmt.Sprintf("failed to stop sandbox for workspace %s: %v", name, err)
 		if strings.Contains(err.Error(), "NotFound") || strings.Contains(err.Error(), "not found") {
@@ -321,12 +321,12 @@ func (s *server) RestoreWorkspace(c echo.Context, name string) error {
 	// Read snapshot back into the workspace if it exists.
 	snapshotDir := filepath.Join(s.store.Base(), "archived_snapshots", name)
 	if _, err := os.Stat(snapshotDir); err == nil {
-		logging.Info("[server] Restoring snapshot for workspace %s from %s", name, snapshotDir)
+		logging.Info(context.Background(), "[server] Restoring snapshot for workspace %s from %s", name, snapshotDir)
 	}
 
 	// Start workspace environment (always needed when restoring from stopped).
 	if err := s.workspaceManager.StartWorkspace(context.Background(), name); err != nil {
-		logging.Error("[server] Error starting sandbox for restored workspace %s: %v", name, err)
+		logging.Error(context.Background(), "[server] Error starting sandbox for restored workspace %s: %v", name, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to start sandbox"})
 	}
 
@@ -350,19 +350,19 @@ func (s *server) PurgeWorkspace(c echo.Context, name string) error {
 	// Delete snapshot directory if it exists.
 	snapshotDir := filepath.Join(s.store.Base(), "archived_snapshots", name)
 	if err := os.RemoveAll(snapshotDir); err != nil {
-		logging.Error("[server] Error removing snapshot dir for %s: %v", name, err)
+		logging.Error(context.Background(), "[server] Error removing snapshot dir for %s: %v", name, err)
 	}
 
 	// Close sessions and delete the workspace resources to free resources.
-	s.closeWorkspaceSessions(name)
+	s.closeWorkspaceSessions(c.Request().Context(), name)
 	if err := s.workspaceManager.DeleteWorkspaceResources(context.Background(), name); err != nil {
-		logging.Error("[server] Error deleting sandbox for workspace %s: %v", name, err)
+		logging.Error(context.Background(), "[server] Error deleting sandbox for workspace %s: %v", name, err)
 	}
 
 	delete(s.workspaces, name)
 
 	if err := s.store.DeleteWorkspace(name); err != nil {
-		logging.Error("server: failed to delete workspace %s from disk: %v", name, err)
+		logging.Error(context.Background(), "server: failed to delete workspace %s from disk: %v", name, err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -387,8 +387,8 @@ func isValidWorkspaceName(name string) bool {
 }
 
 // closeWorkspaceSessions finds and deletes all sessions associated with a workspace.
-func (s *server) closeWorkspaceSessions(workspaceName string) {
-	if err := s.workspaceManager.DeleteSessionsByWorkspace(workspaceName); err != nil {
-		logging.Error("[server] Error deleting sessions for workspace %s: %v", workspaceName, err)
+func (s *server) closeWorkspaceSessions(ctx context.Context, workspaceName string) {
+	if err := s.workspaceManager.DeleteSessionsByWorkspace(ctx, workspaceName); err != nil {
+		logging.Error(ctx, "[server] Error deleting sessions for workspace %s: %v", workspaceName, err)
 	}
 }

@@ -43,7 +43,7 @@ type Workspace interface {
 	UpdateActivity(ctx context.Context, sessionId string)
 
 	// DeleteSessionsByWorkspace deletes all sessions associated with a given workspace name.
-	DeleteSessionsByWorkspace(workspaceName string) error
+	DeleteSessionsByWorkspace(ctx context.Context, workspaceName string) error
 
 	// Workspace environment lifecycle
 	// CreateWorkspace creates a persistent OpenShell environment for the given workspace name.

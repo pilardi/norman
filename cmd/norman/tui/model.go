@@ -133,7 +133,7 @@ func (m *Model) Init() tea.Cmd {
 // createSessionCmd creates a new session and sets the sessionID on the model.
 func createSessionCmd(model *Model) tea.Cmd {
 	return func() tea.Msg {
-		sessID, err := client.CreateNewSession(model.initialWorkspace)
+		sessID, err := client.CreateNewSession(context.Background(), model.initialWorkspace)
 		if err != nil {
 			return WSMessageEvent{Event: "error", Message: err.Error()}
 		}

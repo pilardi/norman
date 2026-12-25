@@ -961,7 +961,7 @@ func (f *FakeOpenShellClient) DeleteSession(ctx context.Context, sessionId strin
 	return nil
 }
 
-func (f *FakeOpenShellClient) DeleteSessionsByWorkspace(workspaceName string) error {
+func (f *FakeOpenShellClient) DeleteSessionsByWorkspace(ctx context.Context, workspaceName string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// no-op in fake client

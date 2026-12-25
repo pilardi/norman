@@ -48,7 +48,7 @@ func (s *server) CreateNotification(c echo.Context) error {
 		n.TaskID = *req.TaskId
 	}
 
-	if err := s.notifier.Notify(n); err != nil {
+	if err := s.notifier.Notify(c.Request().Context(), n); err != nil {
 		return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
 	}
 

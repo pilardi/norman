@@ -71,7 +71,7 @@ func Discover(paths []string) (*DiscoverResult, error) {
 			skillPath := filepath.Join("pkg", "skills", "builtin", skillName)
 			metadata, err := readSkillMetadata(skillPath)
 			if err != nil {
-				logging.Error("[skills] builtin skill '%s': %v (skipping)", skillName, err)
+				logging.Error(context.Background(), "[skills] builtin skill '%s': %v (skipping)", skillName, err)
 				result.Scanned++
 				continue
 			}
@@ -214,7 +214,7 @@ func InstallDependencies(entry SkillEntry, session *env.Session) error {
 		if err != nil {
 			return fmt.Errorf("pip install in sandbox '%s': %w (output: %s)", session.SessionID(), err, output)
 		}
-		logging.Info("[skills] installed dependencies for '%s' in sandbox '%s'", entry.Name, session.SessionID())
+		logging.Info(context.Background(), "[skills] installed dependencies for '%s' in sandbox '%s'", entry.Name, session.SessionID())
 		return nil
 	}
 
@@ -234,7 +234,7 @@ func InstallDependencies(entry SkillEntry, session *env.Session) error {
 		return fmt.Errorf("pip install failed for %s: %w (output: %s)", entry.Name, err, string(out))
 	}
 
-	logging.Info("[skills] installed dependencies for '%s' in %s/.venv", entry.Name, skillDir)
+	logging.Info(context.Background(), "[skills] installed dependencies for '%s' in %s/.venv", entry.Name, skillDir)
 	return nil
 }
 

@@ -158,7 +158,7 @@ func (s *server) CreateProvider(c echo.Context) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		logging.Warn("failed to persist provider config: %v", err)
+		logging.Warn(context.Background(), "failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -241,7 +241,7 @@ func (s *server) UpdateProvider(c echo.Context, name string) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		logging.Warn("failed to persist provider config: %v", err)
+		logging.Warn(context.Background(), "failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
@@ -282,7 +282,7 @@ func (s *server) DeleteProvider(c echo.Context, name string) error {
 	// Persist to disk.
 	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
 	if err := s.cfg.Save(configPath); err != nil {
-		logging.Warn("failed to persist provider config: %v", err)
+		logging.Warn(context.Background(), "failed to persist provider config: %v", err)
 	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{

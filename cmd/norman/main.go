@@ -342,7 +342,7 @@ Pass a workspace name (e.g., 'norman sessions ls test-ws') to show only sessions
 								fmt.Fprintf(os.Stderr, "Error: usage: norman sessions show <session_id>\n")
 								return fmt.Errorf("usage: norman sessions show <session_id>")
 							}
-							err := handleSessionShow(cmd.Args().First())
+							err := handleSessionShow(ctx, cmd.Args().First())
 							if err != nil {
 								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 								return fmt.Errorf("show failed: %v", err)
@@ -449,13 +449,13 @@ Examples:
 									width, height, err := term.GetSize(int(os.Stdout.Fd()))
 									if err != nil || width < 80 || height < 24 {
 										fmt.Fprintf(os.Stderr, "Warning: Terminal size %dx%d is too small for TUI. Fallback to REPL mode.\n", width, height)
-										handleChat(args)
+										handleChat(context.Background(), args)
 										return nil
 									}
 									tui.Main(workspaceName, sessionID, selectedProvider)
 									return nil
 								}
-								handleChat(args)
+								handleChat(context.Background(), args)
 								return nil
 							}
 
@@ -471,7 +471,7 @@ Examples:
 								tui.Main(workspaceName, sessionID, selectedProvider)
 								return nil
 							case "repl":
-								handleChat(args)
+								handleChat(context.Background(), args)
 								return nil
 							default:
 								fmt.Fprintf(os.Stderr, "Error: invalid mode '%s'. Allowed: auto, tui, repl\n", mode)

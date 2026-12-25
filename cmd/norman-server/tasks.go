@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -58,7 +58,7 @@ func (s *server) CreateTask(c echo.Context) error {
 	}
 	workspaceID := req.WorkspaceId
 
-	task, err := s.loop.Submit(context.Background(), prompt, workspaceID, sessionID)
+	task, err := s.loop.Submit(c.Request().Context(), prompt, workspaceID, sessionID)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
@@ -90,7 +90,7 @@ func (s *server) ListScheduledTasks(c echo.Context) error {
 		}
 		id, err := uuid.Parse(entry.ID)
 		if err != nil {
-			logging.Error("list scheduled tasks: bad UUID %q: %v", entry.ID, err)
+			logging.Error(c.Request().Context(), "list scheduled tasks: bad UUID %q", slog.String("uuid", entry.ID), slog.Any("error", err))
 			continue
 		}
 		result = append(result, protocol.ScheduledTask{
@@ -193,7 +193,7 @@ func (s *server) TailTaskLog(c echo.Context, id string, params protocol.TailTask
 
 	logs, err := s.loop.Ws.GetLogs(c.Request().Context(), task.SessionId)
 	if err != nil {
-		logging.Error("tail task log: failed to get logs for session %s: %v", task.SessionId, err)
+		logging.Error(c.Request().Context(), "tail task log: failed to get logs for session", slog.String("session_id", task.SessionId), slog.Any("error", err))
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"lines": lines,
 			"data":  []string{"no logs available"},

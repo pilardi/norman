@@ -40,7 +40,7 @@ type CompressionResult struct {
 // Summarize performs a compression cycle on the given session state.
 // It selects oldest non-pinned turns for summarization and replaces them
 // with a single compressed summary turn.
-func (c *Compressor) Summarize(state *SessionState, aggressive bool) (*CompressionResult, error) {
+func (c *Compressor) Summarize(ctx context.Context, state *SessionState, aggressive bool) (*CompressionResult, error) {
 	if len(state.Turns) == 0 {
 		return &CompressionResult{
 			CompressedCount: 0,
@@ -75,7 +75,6 @@ func (c *Compressor) Summarize(state *SessionState, aggressive bool) (*Compressi
 	prompt := c.buildCompressionPrompt(state, compressIndices, aggressive)
 
 	// Call LLM to generate summary
-	ctx := context.Background()
 	summary, err := c.client.Complete(ctx, prompt)
 	if err != nil {
 		return nil, fmt.Errorf("LLM compression failed: %w", err)
