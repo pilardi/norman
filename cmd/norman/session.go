@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -122,6 +123,28 @@ func handleSessionList(args []string) error {
 		}
 		return nil
 	}
+
+	// Sort sessions by updated_at (or created_at if updated_at is not available) in descending order (newest to oldest).
+	sort.Slice(matchedSessions, func(i, j int) bool {
+		var timeI, timeJ time.Time
+		hasTimeI := matchedSessions[i].UpdatedAt != nil && !matchedSessions[i].UpdatedAt.IsZero()
+		hasTimeJ := matchedSessions[j].UpdatedAt != nil && !matchedSessions[j].UpdatedAt.IsZero()
+
+		if hasTimeI {
+			timeI = *matchedSessions[i].UpdatedAt
+		} else if matchedSessions[i].CreatedAt != nil && !matchedSessions[i].CreatedAt.IsZero() {
+			timeI = *matchedSessions[i].CreatedAt
+		}
+
+		if hasTimeJ {
+			timeJ = *matchedSessions[j].UpdatedAt
+		} else if matchedSessions[j].CreatedAt != nil && !matchedSessions[j].CreatedAt.IsZero() {
+			timeJ = *matchedSessions[j].CreatedAt
+		}
+
+		// Sort descending: newer times come first
+		return timeI.After(timeJ)
+	})
 
 	// Print header with optional workspace context.
 	if workspaceFilter != "" {

@@ -1087,6 +1087,7 @@ type Session struct {
 	// Name Human-readable session name
 	Name          *string        `json:"name,omitempty"`
 	SessionStatus *SessionStatus `json:"status,omitempty"`
+	UpdatedAt     *time.Time     `json:"updated_at,omitempty"`
 	WorkspaceId   *string        `json:"workspace_id,omitempty"`
 }
 
