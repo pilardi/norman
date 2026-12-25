@@ -334,33 +334,6 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": errMsg})
 	}
 
-	// Persist the final assistant turn to disk (the loop already persists the user turn
-	// chronologically at the start of processChatMessage, so no duplicate user persistence here).
-	if resp.Response != "" {
-		turn := map[string]interface{}{
-			"role":    "assistant",
-			"content": resp.Response,
-		}
-		if resp.TokenUsage != nil {
-			turn["token_usage"] = map[string]interface{}{
-				"prompt_tokens":     resp.TokenUsage.PromptTokens,
-				"completion_tokens": resp.TokenUsage.CompletionTokens,
-				"total_tokens":      resp.TokenUsage.TotalTokens,
-				"cached_tokens":     resp.TokenUsage.CachedTokens,
-			}
-		}
-		// Add provider from LLM client's ProviderMetadata
-		if s.loop != nil {
-			providerInfo := s.loop.ProviderInfo()
-			if providerInfo.Name != "" {
-				turn["provider"] = providerInfo.Name
-			}
-		}
-		if err := s.store.PersistSessionTurn(ctx, id, turn); err != nil {
-			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
-		}
-	}
-
 	// Update last activity timestamp for the session
 	s.workspaceManager.UpdateActivity(ctx, id)
 

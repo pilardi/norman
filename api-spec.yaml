@@ -1967,6 +1967,30 @@ components:
                   arguments:
                     type: string
                     nullable: true
+        tool_responses:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+                nullable: true
+              content:
+                type: string
+                nullable: true
+              name:
+                type: string
+                nullable: true
+              id:
+                type: string
+                nullable: true
+              arguments:
+                type: string
+                nullable: true
+              provider:
+                type: string
+                nullable: true
         request_id:
           type: string
           nullable: true

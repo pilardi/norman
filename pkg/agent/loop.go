@@ -380,6 +380,8 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	var thinkingContentBuilder strings.Builder
 	tokenUsage := &llm.Usage{}
 	toolsUsed := make([]ToolUsage, 0)
+	// Collect tool rounds for final assistant turn persistence
+	var toolRounds []map[string]interface{}
 
 	maxTurnsLimit := l.config.System.MaxTurns
 	for turn := 0; ; turn++ {
@@ -654,36 +656,6 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				ToolCalls: toolCalls,
 			})
 
-			// Persist assistant message with tool_calls to session history
-			assistantTurn := map[string]interface{}{
-				"role":    "assistant",
-				"content": responseText,
-			}
-			if len(toolCalls) > 0 {
-				toolCallsJSON := make([]map[string]interface{}, len(toolCalls))
-				for j, tc := range toolCalls {
-					toolCallsJSON[j] = map[string]interface{}{
-						"id":   tc.ID,
-						"type": "function",
-						"function": map[string]interface{}{
-							"name":      tc.Name,
-							"arguments": string(tc.Arguments),
-						},
-					}
-				}
-				assistantTurn["tool_calls"] = toolCallsJSON
-			}
-			// Add provider from LLM client's ProviderMetadata
-			if l.llmClient != nil {
-				providerInfo := l.llmClient.ProviderInfo()
-				if providerInfo.Name != "" {
-					assistantTurn["provider"] = providerInfo.Name
-				}
-			}
-			if err := l.store.PersistSessionTurn(ctx, sessionID, assistantTurn); err != nil {
-				logging.Warn(ctx, "failed to persist assistant tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
-			}
-
 			// Execute tool calls in the workspace
 			// Track tools used, but only add to toolsUsed if not already present
 			for _, tc := range toolCalls {
@@ -756,28 +728,37 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 					Content: output,
 				})
 
-				// Persist tool turn to session history (include arguments so they're preserved)
-				turn := map[string]interface{}{
+				// Collect tool call and response for final assistant turn
+				toolCall := map[string]interface{}{
+					"id":   tc.ID,
+					"type": "function",
+					"function": map[string]interface{}{
+						"name":      tc.Name,
+						"arguments": string(tc.Arguments),
+					},
+				}
+				toolResponse := map[string]interface{}{
 					"role":      "tool",
 					"content":   output,
 					"arguments": string(tc.Arguments),
 				}
 				if tc.Name != "" {
-					turn["name"] = tc.Name
+					toolResponse["name"] = tc.Name
 				}
 				if tc.ID != "" {
-					turn["id"] = tc.ID
+					toolResponse["id"] = tc.ID
 				}
 				// Add provider from LLM client's ProviderMetadata
 				if l.llmClient != nil {
 					providerInfo := l.llmClient.ProviderInfo()
 					if providerInfo.Name != "" {
-						turn["provider"] = providerInfo.Name
+						toolResponse["provider"] = providerInfo.Name
 					}
 				}
-				if err := l.store.PersistSessionTurn(ctx, sessionID, turn); err != nil {
-					logging.Warn(ctx, "failed to persist tool turn", slog.String("session_id", sessionID), slog.Any("error", err))
-				}
+				toolRounds = append(toolRounds, map[string]interface{}{
+					"call":     toolCall,
+					"response": toolResponse,
+				})
 			}
 
 			// Keepalive heartbeat between turns — prevents idle-timeout deletion
@@ -788,6 +769,52 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 		// No tool calls — accumulate final text and return full output
 		break
+	}
+
+	// Persist final assistant turn with tool rounds and token usage
+	finalAssistantTurn := map[string]interface{}{
+		"role":    "assistant",
+		"content": fullOutput.String(),
+	}
+	if len(toolRounds) > 0 {
+		// Extract tool_calls from toolRounds
+		toolCallsJSON := make([]map[string]interface{}, len(toolRounds))
+		toolResponsesJSON := make([]map[string]interface{}, len(toolRounds))
+		for j, tr := range toolRounds {
+			toolCallsJSON[j] = tr["call"].(map[string]interface{})
+			toolResponsesJSON[j] = tr["response"].(map[string]interface{})
+		}
+		finalAssistantTurn["tool_calls"] = toolCallsJSON
+		finalAssistantTurn["tool_responses"] = toolResponsesJSON
+	}
+	// Add token_usage if available
+	if tokenUsage.TotalTokens > 0 || tokenUsage.PromptTokens > 0 || tokenUsage.CompletionTokens > 0 || tokenUsage.CachedTokens > 0 {
+		finalAssistantTurn["token_usage"] = map[string]interface{}{
+			"cached_tokens":     tokenUsage.CachedTokens,
+			"completion_tokens": tokenUsage.CompletionTokens,
+			"prompt_tokens":     tokenUsage.PromptTokens,
+			"total_tokens":      tokenUsage.TotalTokens,
+		}
+	}
+	// Add provider from LLM client's ProviderMetadata
+	if l.llmClient != nil {
+		providerInfo := l.llmClient.ProviderInfo()
+		if providerInfo.Name != "" {
+			finalAssistantTurn["provider"] = providerInfo.Name
+		}
+	}
+	// Add trace context
+	if tc := logging.TraceContextFrom(ctx); tc != nil {
+		if tc.RequestID != "" {
+			finalAssistantTurn["request_id"] = tc.RequestID
+		}
+		if tc.TaskID != "" {
+			finalAssistantTurn["task_id"] = tc.TaskID
+		}
+	}
+
+	if err := l.store.PersistSessionTurn(ctx, sessionID, finalAssistantTurn); err != nil {
+		logging.Warn(ctx, "failed to persist final assistant turn", slog.String("session_id", sessionID), slog.Any("error", err))
 	}
 
 	// Build response.

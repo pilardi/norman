@@ -1156,6 +1156,14 @@ type SessionTurn struct {
 		Id   *string `json:"id,omitempty"`
 		Type *string `json:"type,omitempty"`
 	} `json:"tool_calls,omitempty"`
+	ToolResponses *[]struct {
+		Arguments *string `json:"arguments,omitempty"`
+		Content   *string `json:"content,omitempty"`
+		Id        *string `json:"id,omitempty"`
+		Name      *string `json:"name,omitempty"`
+		Provider  *string `json:"provider,omitempty"`
+		Role      *string `json:"role,omitempty"`
+	} `json:"tool_responses,omitempty"`
 }
 
 // SessionTurnRole defines model for SessionTurn.Role.
