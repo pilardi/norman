@@ -362,12 +362,12 @@ Check the server's capabilities during the `Initialize` phase to see if it decla
 - [x] Update the bootstrap or skill activation process to create `mcp.Client` instances for skills with `MCPEndpoint` configurations.
 - [x] Connect the clients and add them to the registry via `loop.MCPRegistry().AddClient(skill.Name, client)`.
 
-### Phase 4: MCP Skills Extension Support & Dynamic MCP Registration ✅ COMPLETED (Config & API)
+### Phase 4: MCP Skills Extension Support & Dynamic MCP Registration ✅ COMPLETED (Config, API & Discovery)
 - [x] Explore MCP Go SDK v1.8.0 for `ListSkills`/`GetSkill` support (confirmed: not natively supported in `ClientSession`).
 - [x] Evaluate skill discovery mechanisms (skills as tools, `skills:list` tool, MCP Server Capabilities).
 - [x] Implement configuration file support for MCP endpoints (`pkg/config/config.go`, `pkg/config/config_defaults.yaml`, `cmd/norman-server/bootstrap.go`).
 - [x] Implement dynamic MCP server registration API (`cmd/norman-server/mcp.go`, `cmd/norman-server/routes.go` with `GET /api/mcp/servers`, `POST /api/mcp/servers`, `DELETE /api/mcp/servers/:name`).
-- [ ] Implement skill discovery mechanism (checking for `skills:list` tool or filtering tools for skill patterns).
+- [x] Implement skill discovery mechanism (checking for `skills:list` tool or filtering tools for skill patterns: `skill:<name>:<action>` or `skill:` prefix).
 - [ ] Integrate remote skills into Norman's skill registry.
 
 ---
