@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -23,7 +22,7 @@ func resolveSessionID(input string) (string, bool, error) {
 		return input, false, fmt.Errorf("failed to create API client: %w", err)
 	}
 
-	rsp, err := c.ListSessions(context.Background())
+	rsp, err := c.ListSessions(context.Background(), nil)
 	if err != nil {
 		return input, false, err
 	}
@@ -56,7 +55,7 @@ func handleSessionList(args []string) error {
 		return fmt.Errorf("failed to create API client: %w", err)
 	}
 
-	resp, err := c.ListSessions(context.Background())
+	resp, err := c.ListSessions(context.Background(), nil)
 	if err != nil {
 		return fmt.Errorf("error fetching sessions: %w", err)
 	}
@@ -123,28 +122,6 @@ func handleSessionList(args []string) error {
 		}
 		return nil
 	}
-
-	// Sort sessions by updated_at (or created_at if updated_at is not available) in descending order (newest to oldest).
-	sort.Slice(matchedSessions, func(i, j int) bool {
-		var timeI, timeJ time.Time
-		hasTimeI := matchedSessions[i].UpdatedAt != nil && !matchedSessions[i].UpdatedAt.IsZero()
-		hasTimeJ := matchedSessions[j].UpdatedAt != nil && !matchedSessions[j].UpdatedAt.IsZero()
-
-		if hasTimeI {
-			timeI = *matchedSessions[i].UpdatedAt
-		} else if matchedSessions[i].CreatedAt != nil && !matchedSessions[i].CreatedAt.IsZero() {
-			timeI = *matchedSessions[i].CreatedAt
-		}
-
-		if hasTimeJ {
-			timeJ = *matchedSessions[j].UpdatedAt
-		} else if matchedSessions[j].CreatedAt != nil && !matchedSessions[j].CreatedAt.IsZero() {
-			timeJ = *matchedSessions[j].CreatedAt
-		}
-
-		// Sort descending: newer times come first
-		return timeI.After(timeJ)
-	})
 
 	// Print header with optional workspace context.
 	if workspaceFilter != "" {

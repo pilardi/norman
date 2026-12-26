@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -462,7 +463,7 @@ func (s *Store) DeleteSession(ctx context.Context, sessionID string) error {
 }
 
 // ListSessions returns all active sessions.
-func (s *Store) ListSessions(ctx context.Context) []map[string]interface{} {
+func (s *Store) ListSessions(ctx context.Context, sortBy string, sortOrder string, limit int, offset int) []map[string]interface{} {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -493,7 +494,88 @@ func (s *Store) ListSessions(ctx context.Context) []map[string]interface{} {
 		sessions = append(sessions, session)
 	}
 
+	// Sort sessions
+	sortSessions(sessions, sortBy, sortOrder)
+
+	// Apply pagination
+	if offset > 0 && offset <= len(sessions) {
+		sessions = sessions[offset:]
+	} else if offset >= len(sessions) {
+		return []map[string]interface{}{}
+	}
+
+	if limit > 0 && len(sessions) > limit {
+		sessions = sessions[:limit]
+	}
+
 	return sessions
+}
+
+// sortSessions sorts a list of session maps by the specified field and order.
+func sortSessions(sessions []map[string]interface{}, sortBy string, sortOrder string) {
+	sort.Slice(sessions, func(i, j int) bool {
+		var timeI, timeJ time.Time
+		hasTimeI := false
+		hasTimeJ := false
+
+		// Extract time based on sortBy field
+		switch sortBy {
+		case "updated_at":
+			if updatedAt, ok := sessions[i]["updated_at"].(string); ok && updatedAt != "" {
+				if t, err := time.Parse(time.RFC3339, updatedAt); err == nil {
+					timeI = t
+					hasTimeI = true
+				}
+			} else if createdAt, ok := sessions[i]["created_at"].(string); ok && createdAt != "" {
+				if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+					timeI = t
+					hasTimeI = true
+				}
+			}
+
+			if updatedAt, ok := sessions[j]["updated_at"].(string); ok && updatedAt != "" {
+				if t, err := time.Parse(time.RFC3339, updatedAt); err == nil {
+					timeJ = t
+					hasTimeJ = true
+				}
+			} else if createdAt, ok := sessions[j]["created_at"].(string); ok && createdAt != "" {
+				if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+					timeJ = t
+					hasTimeJ = true
+				}
+			}
+		case "created_at":
+			if createdAt, ok := sessions[i]["created_at"].(string); ok && createdAt != "" {
+				if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+					timeI = t
+					hasTimeI = true
+				}
+			}
+
+			if createdAt, ok := sessions[j]["created_at"].(string); ok && createdAt != "" {
+				if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+					timeJ = t
+					hasTimeJ = true
+				}
+			}
+		}
+
+		// Default to no time if neither has time
+		if !hasTimeI && !hasTimeJ {
+			return false
+		} else if !hasTimeI {
+			return sortOrder == "asc" // Items without time come first in asc, last in desc
+		} else if !hasTimeJ {
+			return sortOrder == "desc" // Items without time come last in desc, first in asc
+		}
+
+		// Sort by time
+		if sortOrder == "desc" {
+			return timeI.After(timeJ) // newer times come first
+		} else {
+			return timeI.Before(timeJ) // older times come first
+		}
+	})
 }
 
 // IsSessionArchived checks whether a session map has archive_status set to "archived".

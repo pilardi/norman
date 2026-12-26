@@ -341,6 +341,35 @@ paths:
       tags: [session]
       summary: List active sessions
       operationId: listSessions
+      parameters:
+        - name: sort_by
+          in: query
+          description: Sort field (created_at or updated_at)
+          schema:
+            type: string
+            enum: [created_at, updated_at]
+            default: updated_at
+        - name: sort_order
+          in: query
+          description: Sort order (asc or desc)
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: limit
+          in: query
+          description: Maximum number of sessions to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          description: Offset for pagination
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         "200":
           description: List of sessions
