@@ -99,3 +99,59 @@ func (s *server) RemoveMCPServer(c echo.Context) error {
 
 	return c.NoContent(http.StatusOK)
 }
+
+// SyncMCPSkillsToRegistry syncs skills from all MCP clients to the skills registry.
+func (s *server) SyncMCPSkillsToRegistry(c echo.Context) error {
+	ctx := c.Request().Context()
+
+	// List skills from all MCP clients
+	registry := s.loop.MCPRegistry()
+	skillsByClient, err := registry.ListAllSkills(ctx)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("list all MCP skills: %v", err),
+		})
+	}
+
+	if len(skillsByClient) == 0 {
+		return c.JSON(http.StatusOK, map[string]string{
+			"message": "no MCP skills found",
+		})
+	}
+
+	// Register skills in the skills registry
+	syncedCount := 0
+	for mcpServerKey, skills := range skillsByClient {
+		for _, skill := range skills {
+			// Extract tool names from skill.Tools
+			toolNames := make([]string, len(skill.Tools))
+			copy(toolNames, skill.Tools)
+
+			// Register the MCP skill in the skills registry
+			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames)
+			if err != nil {
+				logging.Warn(ctx, "warning: failed to register MCP skill %s: %v", skill.Name, err)
+				continue
+			}
+			syncedCount++
+		}
+	}
+
+	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
+		Event:   protocol.TaskProgress,
+		Message: strPtr(fmt.Sprintf("Synced %d MCP skill(s) to the skills registry", syncedCount)),
+		Step:    intPtr(0),
+	})
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"success":      true,
+		"synced_count": syncedCount,
+		"skills_by_server": func() map[string]int {
+			counts := make(map[string]int)
+			for serverKey, skills := range skillsByClient {
+				counts[serverKey] = len(skills)
+			}
+			return counts
+		}(),
+	})
+}

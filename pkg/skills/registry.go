@@ -16,6 +16,12 @@ type RegistryEntry struct {
 	Version               string   `json:"version"`
 	Description           string   `json:"description"`
 	InstalledInWorkspaces []string `json:"installed_in_workspaces"`
+
+	// MCPServerKey holds the key in the MCP registry for this skill (if it's an MCP skill).
+	MCPServerKey string `json:"mcp_server_key,omitempty"`
+
+	// Tools holds the list of tool names available in this skill.
+	Tools []string `json:"tools,omitempty"`
 }
 
 // Registry is a thread-safe global registry of skills.
@@ -184,7 +190,7 @@ func (r *Registry) AddWorkspace(name string, ws string) error {
 // RemoveWorkspaceFromSkill removes a workspace from a specific skill's list.
 func (r *Registry) RemoveWorkspaceFromSkill(name string, ws string) error {
 	r.mu.Lock()
-	defer r.mu.RUnlock()
+	defer r.mu.Unlock()
 
 	entry, ok := r.entries[name]
 	if !ok {
@@ -206,4 +212,41 @@ func (r *Registry) RemoveWorkspaceFromSkill(name string, ws string) error {
 	}
 
 	return r.Save()
+}
+
+// RegisterMCPSkill registers a remote skill discovered from an MCP server.
+func (r *Registry) RegisterMCPSkill(name string, mcpServerKey string, description string, tools []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry := RegistryEntry{
+		SourceURL:             fmt.Sprintf("mcp:%s", mcpServerKey),
+		Version:               "remote",
+		Description:           description,
+		InstalledInWorkspaces: []string{},
+		MCPServerKey:          mcpServerKey,
+		Tools:                 tools,
+	}
+
+	// Merge with existing entry if present
+	if existing, ok := r.entries[name]; ok {
+		entry.InstalledInWorkspaces = existing.InstalledInWorkspaces
+	}
+
+	r.entries[name] = entry
+	return r.Save()
+}
+
+// GetMCPSkills returns all skills that are registered as MCP skills.
+func (r *Registry) GetMCPSkills() map[string]RegistryEntry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	result := make(map[string]RegistryEntry)
+	for name, entry := range r.entries {
+		if entry.MCPServerKey != "" {
+			result[name] = entry
+		}
+	}
+	return result
 }
