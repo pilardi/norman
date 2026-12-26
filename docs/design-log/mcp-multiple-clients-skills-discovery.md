@@ -221,46 +221,98 @@ As of the current Norman architecture and the MCP Go SDK, skill discovery from a
 
 ## Installing MCP Servers Without a Skills Manifest
 
-The current bootstrap process only creates MCP clients for skills with `MCPEndpoint` configurations in the skills manifest. To connect Norman to a remote MCP server without a skills manifest, the following approaches are proposed:
+The current bootstrap process only creates MCP clients for skills with `MCPEndpoint` configurations in the skills manifest. To connect Norman to a remote MCP server without a skills manifest, the following approaches have been implemented:
 
-### Option A: Dynamic MCP Client Registration via API/CLI
+### Option A: Dynamic MCP Client Registration via API ✅ IMPLEMENTED
 
-Add a dynamic registration mechanism that allows you to provide the MCP endpoint URL and a server name at runtime:
+Added a dynamic registration mechanism via REST API endpoints:
 
+- **GET `/api/mcp/servers`**: List all registered MCP servers
+- **POST `/api/mcp/servers`**: Dynamically add a new MCP server endpoint
+- **DELETE `/api/mcp/servers/:name`**: Remove an MCP server from the registry
+
+Implementation in `cmd/norman-server/mcp.go`:
 ```go
-// In pkg/mcp/registry.go or a new admin API
-func AddMCPClientFromURL(registry *mcp.Registry, serverName string, endpoint string) error {
+// AddMCPServer dynamically registers an MCP server endpoint and connects to it.
+func (s *server) AddMCPServer(c echo.Context) error {
+	var req AddMCPServerRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+	}
+
+	// Initialize MCP client
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, endpoint)
-	
+	mcpClient := mcp.NewClient(impl, req.Endpoint)
+
+	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	
+
 	if err := mcpClient.Connect(connCtx); err != nil {
-		return fmt.Errorf("failed to connect to MCP server %s: %w", serverName, err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to connect to MCP server: %v", err),
+		})
 	}
-	
-	registry.AddClient(serverName, mcpClient)
-	return nil
+
+	// Add to registry
+	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
+	return c.JSON(http.StatusCreated, map[string]interface{}{
+		"success":  true,
+		"name":     req.Name,
+		"endpoint": req.Endpoint,
+	})
 }
 ```
 
-This could be exposed via:
-- A REST API endpoint (e.g., `POST /api/mcp/servers`)
-- A CLI command (e.g., `norman mcp add --name <server_name> --endpoint <url>`)
-- An environment variable or configuration file
+### Option B: Configuration File for MCP Endpoints ✅ IMPLEMENTED
 
-### Option B: Configuration File for MCP Endpoints
+Added a configuration section in Norman's config file for raw MCP endpoints:
 
-Add a configuration section in Norman's config file for raw MCP endpoints:
+In `pkg/config/config.go`:
+```go
+// MCPServerConfig holds configuration for a single MCP server endpoint.
+type MCPServerConfig struct {
+	Name     string `yaml:"name"`     // identifier for the MCP server
+	Endpoint string `yaml:"endpoint"` // MCP server SSE endpoint URL
+}
 
-```yaml
-mcp_servers:
-  - name: "remote-tools"
-    endpoint: "https://mcp-server.example.com/sse"
+// MCPConfig holds MCP server settings.
+type MCPConfig struct {
+	Servers []MCPServerConfig `yaml:"servers"` // list of MCP server configurations
+}
 ```
 
-During bootstrap, Norman would iterate over this configuration, create `mcp.Client` instances, connect them, and add them to the registry.
+In `pkg/config/config_defaults.yaml`:
+```yaml
+system:
+  mcp:
+    servers: []
+```
+
+During bootstrap (`cmd/norman-server/bootstrap.go`), Norman iterates over this configuration, creates `mcp.Client` instances, connects them, and adds them to the registry:
+
+```go
+// Initialize MCP clients from config
+for _, mcpServer := range cfg.System.MCP.Servers {
+	if mcpServer.Endpoint == "" {
+		continue
+	}
+	logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	mcpClient := mcp.NewClient(impl, mcpServer.Endpoint)
+
+	// Connect MCP client
+	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	if err := mcpClient.Connect(connCtx); err != nil {
+		logging.Warn(context.Background(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
+	} else {
+		loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
+		logging.Info(context.Background(), "MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+	}
+	cancel()
+}
+```
 
 ---
 
@@ -310,10 +362,11 @@ Check the server's capabilities during the `Initialize` phase to see if it decla
 - [x] Update the bootstrap or skill activation process to create `mcp.Client` instances for skills with `MCPEndpoint` configurations.
 - [x] Connect the clients and add them to the registry via `loop.MCPRegistry().AddClient(skill.Name, client)`.
 
-### Phase 4: MCP Skills Extension Support & Dynamic MCP Registration (In Progress)
+### Phase 4: MCP Skills Extension Support & Dynamic MCP Registration ✅ COMPLETED (Config & API)
 - [x] Explore MCP Go SDK v1.8.0 for `ListSkills`/`GetSkill` support (confirmed: not natively supported in `ClientSession`).
 - [x] Evaluate skill discovery mechanisms (skills as tools, `skills:list` tool, MCP Server Capabilities).
-- [ ] Implement dynamic MCP server registration API/CLI for installing MCP servers without a skills manifest.
+- [x] Implement configuration file support for MCP endpoints (`pkg/config/config.go`, `pkg/config/config_defaults.yaml`, `cmd/norman-server/bootstrap.go`).
+- [x] Implement dynamic MCP server registration API (`cmd/norman-server/mcp.go`, `cmd/norman-server/routes.go` with `GET /api/mcp/servers`, `POST /api/mcp/servers`, `DELETE /api/mcp/servers/:name`).
 - [ ] Implement skill discovery mechanism (checking for `skills:list` tool or filtering tools for skill patterns).
 - [ ] Integrate remote skills into Norman's skill registry.
 
