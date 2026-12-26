@@ -610,6 +610,42 @@ func (e WorkspaceStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListSessionsParamsSortBy.
+const (
+	CreatedAt ListSessionsParamsSortBy = "created_at"
+	UpdatedAt ListSessionsParamsSortBy = "updated_at"
+)
+
+// Valid indicates whether the value is a known member of the ListSessionsParamsSortBy enum.
+func (e ListSessionsParamsSortBy) Valid() bool {
+	switch e {
+	case CreatedAt:
+		return true
+	case UpdatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListSessionsParamsSortOrder.
+const (
+	Asc  ListSessionsParamsSortOrder = "asc"
+	Desc ListSessionsParamsSortOrder = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListSessionsParamsSortOrder enum.
+func (e ListSessionsParamsSortOrder) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListTasksParamsStatus.
 const (
 	ListTasksParamsStatusCancelled ListTasksParamsStatus = "cancelled"
@@ -1087,6 +1123,7 @@ type Session struct {
 	// Name Human-readable session name
 	Name          *string        `json:"name,omitempty"`
 	SessionStatus *SessionStatus `json:"status,omitempty"`
+	UpdatedAt     *time.Time     `json:"updated_at,omitempty"`
 	WorkspaceId   *string        `json:"workspace_id,omitempty"`
 }
 
@@ -1156,6 +1193,14 @@ type SessionTurn struct {
 		Id   *string `json:"id,omitempty"`
 		Type *string `json:"type,omitempty"`
 	} `json:"tool_calls,omitempty"`
+	ToolResponses *[]struct {
+		Arguments *string `json:"arguments,omitempty"`
+		Content   *string `json:"content,omitempty"`
+		Id        *string `json:"id,omitempty"`
+		Name      *string `json:"name,omitempty"`
+		Provider  *string `json:"provider,omitempty"`
+		Role      *string `json:"role,omitempty"`
+	} `json:"tool_responses,omitempty"`
 }
 
 // SessionTurnRole defines model for SessionTurn.Role.
@@ -1637,6 +1682,27 @@ type GetConfigParams struct {
 // PutConfigJSONBody defines body for PutConfig for application/json ContentType.
 type PutConfigJSONBody map[string]any
 
+// ListSessionsParams defines parameters for ListSessions.
+type ListSessionsParams struct {
+	// SortBy Sort field (created_at or updated_at)
+	SortBy *ListSessionsParamsSortBy `form:"sort_by,omitempty" json:"sort_by,omitempty"`
+
+	// SortOrder Sort order (asc or desc)
+	SortOrder *ListSessionsParamsSortOrder `form:"sort_order,omitempty" json:"sort_order,omitempty"`
+
+	// Limit Maximum number of sessions to return
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Offset for pagination
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListSessionsParamsSortBy defines parameters for ListSessions.
+type ListSessionsParamsSortBy string
+
+// ListSessionsParamsSortOrder defines parameters for ListSessions.
+type ListSessionsParamsSortOrder string
+
 // CompressSessionParams defines parameters for CompressSession.
 type CompressSessionParams struct {
 	// Aggressive Whether to use aggressive compression mode
@@ -1794,7 +1860,7 @@ type ServerInterface interface {
 	VerifyProvider(ctx echo.Context, name string) error
 	// ListSessions List active sessions
 	// (GET /api/sessions)
-	ListSessions(ctx echo.Context) error
+	ListSessions(ctx echo.Context, params ListSessionsParams) error
 	// CreateSession Create a new session for a workspace
 	// (POST /api/sessions)
 	CreateSession(ctx echo.Context) error
@@ -2094,8 +2160,38 @@ func (w *ServerInterfaceWrapper) VerifyProvider(ctx echo.Context) error {
 func (w *ServerInterfaceWrapper) ListSessions(ctx echo.Context) error {
 	var err error
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSessionsParams
+	// ------------- Optional query parameter "sort_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_by", ctx.QueryParams(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter sort_by: %s", err))
+	}
+
+	// ------------- Optional query parameter "sort_order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort_order", ctx.QueryParams(), &params.SortOrder, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter sort_order: %s", err))
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", ctx.QueryParams(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter offset: %s", err))
+	}
+
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.ListSessions(ctx)
+	err = w.Handler.ListSessions(ctx, params)
 	return err
 }
 

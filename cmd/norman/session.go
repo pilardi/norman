@@ -22,7 +22,7 @@ func resolveSessionID(input string) (string, bool, error) {
 		return input, false, fmt.Errorf("failed to create API client: %w", err)
 	}
 
-	rsp, err := c.ListSessions(context.Background())
+	rsp, err := c.ListSessions(context.Background(), nil)
 	if err != nil {
 		return input, false, err
 	}
@@ -55,7 +55,7 @@ func handleSessionList(args []string) error {
 		return fmt.Errorf("failed to create API client: %w", err)
 	}
 
-	resp, err := c.ListSessions(context.Background())
+	resp, err := c.ListSessions(context.Background(), nil)
 	if err != nil {
 		return fmt.Errorf("error fetching sessions: %w", err)
 	}

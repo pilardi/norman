@@ -24,7 +24,7 @@ import (
 // Matches by full name match or first-8-char UUID prefix; also checks archived sessions.
 func (s *server) resolveSessionID(ctx context.Context, input string) (string, error) {
 	// Check active sessions
-	sessions := s.store.ListSessions(ctx)
+	sessions := s.store.ListSessions(ctx, "updated_at", "desc", 0, 0)
 	for _, sess := range sessions {
 		name, _ := sess["name"].(string)
 		idStr, _ := sess["id"].(string)
@@ -63,10 +63,32 @@ func (s *server) resolveSessionID(ctx context.Context, input string) (string, er
 	return "", fmt.Errorf("session %s not found", input)
 }
 
-// ListSessions returns all sessions.
-func (s *server) ListSessions(c echo.Context) error {
+// ListSessions returns all sessions with optional sorting and pagination.
+func (s *server) ListSessions(c echo.Context, params protocol.ListSessionsParams) error {
 	ctx := c.Request().Context()
-	sessions := s.store.ListSessions(ctx)
+
+	// Extract sorting and pagination parameters
+	sortBy := "updated_at"
+	if params.SortBy != nil {
+		sortBy = string(*params.SortBy)
+	}
+
+	sortOrder := "desc"
+	if params.SortOrder != nil {
+		sortOrder = string(*params.SortOrder)
+	}
+
+	limit := 0
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+
+	offset := 0
+	if params.Offset != nil {
+		offset = *params.Offset
+	}
+
+	sessions := s.store.ListSessions(ctx, sortBy, sortOrder, limit, offset)
 	if len(sessions) == 0 {
 		return c.JSON(http.StatusOK, []map[string]interface{}{})
 	}
@@ -95,7 +117,7 @@ func (s *server) CreateSession(c echo.Context) error {
 	if maxActive > 0 {
 		ctx := c.Request().Context()
 		activeCount := 0
-		for _, sessMap := range s.store.ListSessions(ctx) {
+		for _, sessMap := range s.store.ListSessions(ctx, "updated_at", "desc", 0, 0) {
 			if status, ok := sessMap["status"].(string); ok && status == string(protocol.SessionStatusActive) {
 				activeCount++
 			}
@@ -334,33 +356,6 @@ func (s *server) SendMessage(c echo.Context, id string) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": errMsg})
 	}
 
-	// Persist the final assistant turn to disk (the loop already persists the user turn
-	// chronologically at the start of processChatMessage, so no duplicate user persistence here).
-	if resp.Response != "" {
-		turn := map[string]interface{}{
-			"role":    "assistant",
-			"content": resp.Response,
-		}
-		if resp.TokenUsage != nil {
-			turn["token_usage"] = map[string]interface{}{
-				"prompt_tokens":     resp.TokenUsage.PromptTokens,
-				"completion_tokens": resp.TokenUsage.CompletionTokens,
-				"total_tokens":      resp.TokenUsage.TotalTokens,
-				"cached_tokens":     resp.TokenUsage.CachedTokens,
-			}
-		}
-		// Add provider from LLM client's ProviderMetadata
-		if s.loop != nil {
-			providerInfo := s.loop.ProviderInfo()
-			if providerInfo.Name != "" {
-				turn["provider"] = providerInfo.Name
-			}
-		}
-		if err := s.store.PersistSessionTurn(ctx, id, turn); err != nil {
-			logging.Warn(ctx, "warn: failed to persist assistant turn for session", slog.String("session_id", id), slog.Any("error", err))
-		}
-	}
-
 	// Update last activity timestamp for the session
 	s.workspaceManager.UpdateActivity(ctx, id)
 
@@ -521,7 +516,7 @@ func (s *server) idleCleanupLoop(timeout time.Duration) {
 
 	ctx := context.Background()
 	for range ticker.C {
-		sessions := s.store.ListSessions(ctx)
+		sessions := s.store.ListSessions(ctx, "updated_at", "desc", 0, 0)
 
 		now := time.Now()
 		for _, sessMap := range sessions {

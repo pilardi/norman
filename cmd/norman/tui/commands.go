@@ -150,7 +150,7 @@ func loadSessionsList(m *Model) tea.Cmd {
 			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("failed to create client: %v", err)}
 		}
 
-		resp, err := c.ListSessions(context.Background())
+		resp, err := c.ListSessions(context.Background(), nil)
 		if err != nil {
 			m.statusBar.SetConnection("✗ Failed to list sessions")
 			return WSMessageEvent{Event: "error", Message: fmt.Sprintf("List sessions failed: %v", err)}
