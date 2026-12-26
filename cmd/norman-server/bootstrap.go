@@ -166,6 +166,27 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		}
 	}
 
+	// Initialize MCP clients from config
+	for _, mcpServer := range cfg.System.MCP.Servers {
+		if mcpServer.Endpoint == "" {
+			continue
+		}
+		logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
+		impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint)
+
+		// Connect MCP client
+		connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+		if err := mcpClient.Connect(connCtx); err != nil {
+			logging.Warn(context.Background(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
+		} else {
+			loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
+			logging.Info(context.Background(), "MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+		}
+		cancel()
+	}
+
 	// Initialize logger based on config
 	loggingLevel := logging.LevelInfo
 	if cfg.System.Logging.Level != "" {

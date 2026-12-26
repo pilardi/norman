@@ -27,6 +27,7 @@ type SystemConfig struct {
 	Notify     NotifyConfig    `yaml:"notify"`
 	Logging    LoggingConfig   `yaml:"logging"`
 	OpenShell  OpenShellConfig `yaml:"openshell"` // OpenShell gateway connection config
+	MCP        MCPConfig       `yaml:"mcp"`       // MCP server configurations
 
 	// LLM provider configuration.
 	LlmProviders []ProviderConfig `yaml:"llm_providers"`
@@ -182,6 +183,17 @@ type LoggingConfig struct {
 // OpenShellConfig holds OpenShell gateway connection settings.
 type OpenShellConfig struct {
 	Address string `yaml:"address"` // explicit gateway address (e.g., "127.0.0.1:8090")
+}
+
+// MCPServerConfig holds configuration for a single MCP server endpoint.
+type MCPServerConfig struct {
+	Name     string `yaml:"name"`     // identifier for the MCP server
+	Endpoint string `yaml:"endpoint"` // MCP server SSE endpoint URL
+}
+
+// MCPConfig holds MCP server settings.
+type MCPConfig struct {
+	Servers []MCPServerConfig `yaml:"servers"` // list of MCP server configurations
 }
 
 // DefaultSystemConfig returns a SystemConfig with embedded defaults applied.

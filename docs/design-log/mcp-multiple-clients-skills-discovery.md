@@ -1,7 +1,7 @@
 ---
 title: "Multiple MCP Clients & Skills Discovery from MCP Endpoints"
 type: assessment
-status: proposed
+status: implemented_phases_1-3
 date: 2026-12-26
 author: Pablo (via goose)
 related: [workspaces-skills-memory-system.md, llm-api-tooling-integration.md]
@@ -207,6 +207,8 @@ Conceptually, **yes**—if the MCP endpoint supports the MCP Skills extension. T
 
 1. **Verify MCP SDK Support**: Check if the `github.com/modelcontextprotocol/go-sdk/mcp` SDK supports `ListSkills`/`GetSkill` methods on the `ClientSession`, or if skills are exposed via a namespaced tool (e.g., a tool named `mcp_skills_list`). Currently, `pkg/mcp/client.go` only implements `ListTools`, `CallTool`, `ListResources`, `ReadResource`, `ListPrompts`, and `GetPrompt`. If the SDK doesn't have a native `ListSkills` method, you would need to send a custom MCP request or treat skills as a specific namespace of tools/resources.
 
+**Current SDK Findings (v1.8.0)**: The MCP Go SDK `ClientSession` does **not** have native `ListSkills` or `GetSkill` methods. The available session methods are: `CallTool`, `Close`, `Complete`, `GetPrompt`, `InitializeResult`, `ListPrompts`, `ListResourceTemplates`, `ListResources`, `ListTools`, `NotifyProgress`, `Ping`, `Prompts`, `ReadResource`, `ResourceTemplates`, `Resources`, `SetLoggingLevel`, `Subscribe`, `Tools`, `Unsubscribe`, `Wait`.
+
 2. **Create a Skills Fetcher**: Update the `mcp.Client` or create a `SkillsClient` that calls the MCP server's skills listing API, parses the returned skill metadata (tools, resources, prompts), and maps them to Norman's internal `skills.Entry` structure.
 
 3. **Integrate into the Skill Registry**: Once fetched, the remote skill definitions could be treated as "remote skills" in Norman's skill registry, allowing the agent to discover and invoke their tools/resources just like local skills.
@@ -217,25 +219,102 @@ As of the current Norman architecture and the MCP Go SDK, skill discovery from a
 
 ---
 
+## Installing MCP Servers Without a Skills Manifest
+
+The current bootstrap process only creates MCP clients for skills with `MCPEndpoint` configurations in the skills manifest. To connect Norman to a remote MCP server without a skills manifest, the following approaches are proposed:
+
+### Option A: Dynamic MCP Client Registration via API/CLI
+
+Add a dynamic registration mechanism that allows you to provide the MCP endpoint URL and a server name at runtime:
+
+```go
+// In pkg/mcp/registry.go or a new admin API
+func AddMCPClientFromURL(registry *mcp.Registry, serverName string, endpoint string) error {
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	mcpClient := mcp.NewClient(impl, endpoint)
+	
+	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	
+	if err := mcpClient.Connect(connCtx); err != nil {
+		return fmt.Errorf("failed to connect to MCP server %s: %w", serverName, err)
+	}
+	
+	registry.AddClient(serverName, mcpClient)
+	return nil
+}
+```
+
+This could be exposed via:
+- A REST API endpoint (e.g., `POST /api/mcp/servers`)
+- A CLI command (e.g., `norman mcp add --name <server_name> --endpoint <url>`)
+- An environment variable or configuration file
+
+### Option B: Configuration File for MCP Endpoints
+
+Add a configuration section in Norman's config file for raw MCP endpoints:
+
+```yaml
+mcp_servers:
+  - name: "remote-tools"
+    endpoint: "https://mcp-server.example.com/sse"
+```
+
+During bootstrap, Norman would iterate over this configuration, create `mcp.Client` instances, connect them, and add them to the registry.
+
+---
+
+## Pulling Skills from the MCP Server
+
+According to the MCP Go SDK v1.8.0 and the MCP protocol specification, **skills are not a core part of the MCP protocol's session methods**. The `ClientSession` has methods like `ListTools`, `ListResources`, `ListPrompts`, but no `ListSkills` method.
+
+According to the [MCP Skills Overview](https://modelcontextprotocol.io/extensions/skills/overview), skills are typically exposed in one of these ways:
+
+### Approach 1: Skills as Tools
+
+MCP servers often expose skills as tools with specific naming conventions:
+- Tools named `skill:<skill_name>:<action>`
+- Tools with `skill:` prefix or namespace
+- Tools returned by `tools/list` that have skill-related metadata
+
+You can discover skills by:
+1. Calling `ListTools()` on the MCP client
+2. Filtering tools that match skill naming conventions or have skill-related metadata in their description or parameters
+
+### Approach 2: `skills/list` Tool
+
+Some MCP servers implement a `skills/list` or `skills:list` tool as part of their tool set. You can check for this by:
+1. Calling `ListTools()` 
+2. Looking for a tool named `skills:list`, `skills/list`, or `list_skills`
+3. If found, call that tool to get the list of skills
+
+### Approach 3: MCP Server Capabilities
+
+Check the server's capabilities during the `Initialize` phase to see if it declares skill-related capabilities.
+
+---
+
 ## Implementation Phases
 
-### Phase 1: MCP Client Registry
-- [ ] Create `pkg/mcp/registry.go` with `Registry`, `AddClient`, `RemoveClient`, `GetClient`, `Keys` methods.
-- [ ] Update `Loop` struct in `pkg/agent/loop.go` to replace `mcpClient *mcp.Client` with `mcpRegistry *mcp.Registry`.
-- [ ] Add `MCPRegistry()` method to `Loop` for lazy initialization.
+### Phase 1: MCP Client Registry ✅ COMPLETED
+- [x] Create `pkg/mcp/registry.go` with `Registry`, `AddClient`, `RemoveClient`, `GetClient`, `Keys` methods.
+- [x] Update `Loop` struct in `pkg/agent/loop.go` to replace `mcpClient *mcp.Client` with `mcpRegistry *mcp.Registry`.
+- [x] Add `MCPRegistry()` method to `Loop` for lazy initialization.
 
-### Phase 2: Update MCP Tool Handlers
-- [ ] Update `InputSchema` for `mcp_list_tools` and `mcp_call` to include `server_name` and `endpoint` parameters.
-- [ ] Update `handleMCPListTools` in `pkg/agent/tools.go` to resolve the MCP client key and route to the correct client in the registry.
-- [ ] Update `handleMCPCall` in `pkg/agent/tools.go` with the same key resolution logic.
+### Phase 2: Update MCP Tool Handlers ✅ COMPLETED
+- [x] Update `InputSchema` for `mcp_list_tools` and `mcp_call` to include `server_name` and `endpoint` parameters.
+- [x] Update `handleMCPListTools` in `pkg/agent/tools.go` to resolve the MCP client key and route to the correct client in the registry.
+- [x] Update `handleMCPCall` in `pkg/agent/tools.go` with the same key resolution logic.
 
-### Phase 3: Wire MCP Clients from Skills
-- [ ] Update the bootstrap or skill activation process to create `mcp.Client` instances for skills with `MCPEndpoint` configurations.
-- [ ] Connect the clients and add them to the registry via `loop.MCPRegistry().AddClient(skill.Name, client)`.
+### Phase 3: Wire MCP Clients from Skills ✅ COMPLETED
+- [x] Update the bootstrap or skill activation process to create `mcp.Client` instances for skills with `MCPEndpoint` configurations.
+- [x] Connect the clients and add them to the registry via `loop.MCPRegistry().AddClient(skill.Name, client)`.
 
-### Phase 4: MCP Skills Extension Support (Future)
-- [ ] Verify MCP SDK support for `ListSkills`/`GetSkill` or namespaced skill tools.
-- [ ] Create a `SkillsClient` or update `mcp.Client` to fetch remote skill definitions.
+### Phase 4: MCP Skills Extension Support & Dynamic MCP Registration (In Progress)
+- [x] Explore MCP Go SDK v1.8.0 for `ListSkills`/`GetSkill` support (confirmed: not natively supported in `ClientSession`).
+- [x] Evaluate skill discovery mechanisms (skills as tools, `skills:list` tool, MCP Server Capabilities).
+- [ ] Implement dynamic MCP server registration API/CLI for installing MCP servers without a skills manifest.
+- [ ] Implement skill discovery mechanism (checking for `skills:list` tool or filtering tools for skill patterns).
 - [ ] Integrate remote skills into Norman's skill registry.
 
 ---
