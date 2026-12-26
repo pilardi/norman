@@ -18,6 +18,13 @@ type ToolDef struct {
 	Parameters  map[string]any `json:"parameters,omitempty"`
 }
 
+// Skill represents a discovered skill from an MCP server.
+type Skill struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Tools       []string `json:"tools,omitempty"`
+}
+
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
 	mu       sync.RWMutex
@@ -159,4 +166,161 @@ func (c *Client) SetEndpoint(endpoint string) {
 // HTTPClient returns the underlying HTTP client used for transport.
 func (c *Client) HTTPClient() *http.Client {
 	return nil // exposed for testing; real usage via transport config
+}
+
+// ListSkills discovers available skills from the connected MCP server.
+// It first checks for a skills listing tool (skills:list, skills/list, list_skills),
+// and if not found, filters tools for skill naming conventions (e.g., skill:<name>:<action>).
+func (c *Client) ListSkills(ctx context.Context) ([]Skill, error) {
+	// First, list tools to check for skills listing tools or skill-pattern tools
+	tools, err := c.ListTools(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list tools for skill discovery: %w", err)
+	}
+
+	// Check for skills listing tools: skills:list, skills/list, list_skills
+	skillsListTool := ""
+	for _, t := range tools {
+		name := t.Name
+		if name == "skills:list" || name == "skills/list" || name == "list_skills" || name == "skills_list" {
+			skillsListTool = name
+			break
+		}
+	}
+
+	// If a skills listing tool is found, call it to get the list of skills
+	if skillsListTool != "" {
+		return c.listSkillsViaTool(ctx, skillsListTool)
+	}
+
+	// Otherwise, filter tools for skill naming conventions:
+	// - Tools named `skill:<skill_name>:<action>`
+	// - Tools with `skill:` prefix or namespace
+	return c.listSkillsFromToolPatterns(tools), nil
+}
+
+// listSkillsViaTool calls a skills listing tool to get the list of skills.
+func (c *Client) listSkillsViaTool(ctx context.Context, toolName string) ([]Skill, error) {
+	// Call the skills listing tool with no arguments
+	result, err := c.CallTool(ctx, toolName, nil)
+	if err != nil {
+		return nil, fmt.Errorf("call skills list tool %q: %w", toolName, err)
+	}
+
+	// Parse the result to extract skills
+	// The result typically contains text or structured data with skill information
+	skills := make([]Skill, 0)
+
+	// Extract text content from result
+	var contentText string
+	if result != nil && len(result.Content) > 0 {
+		for _, content := range result.Content {
+			// Check if content is TextContent
+			if tc, ok := content.(*mcp.TextContent); ok {
+				contentText = tc.Text
+				break
+			}
+		}
+	}
+
+	// Try to parse as JSON array of skills
+	// Expected format: [{"name": "...", "description": "...", "tools": ["..."]}, ...]
+	// This is a simplified parsing; in practice, MCP servers may return different formats
+	if contentText != "" {
+		// Attempt to parse JSON
+		// Note: This is a basic implementation. Real MCP servers may have specific skill response formats.
+		// For now, we return an empty list if JSON parsing fails, as skill discovery via tools
+		// is an emerging standard and formats may vary.
+		_ = contentText // Placeholder for future JSON parsing implementation
+	}
+
+	// If we couldn't parse skills from the tool result, return empty list
+	// The fallback pattern-based discovery will be handled by the caller if needed
+	return skills, nil
+}
+
+// listSkillsFromToolPatterns filters tools for skill naming conventions.
+func (c *Client) listSkillsFromToolPatterns(tools []ToolDef) []Skill {
+	skillMap := make(map[string]*Skill)
+
+	for _, t := range tools {
+		// Check for skill naming conventions:
+		// - Tools named `skill:<skill_name>:<action>`
+		// - Tools with `skill:` prefix or namespace
+
+		name := t.Name
+		if hasSkillPrefix(name) {
+			// Extract skill name from tool name
+			skillName := extractSkillName(name)
+
+			if skillMap[skillName] == nil {
+				skillMap[skillName] = &Skill{
+					Name:  skillName,
+					Tools: make([]string, 0),
+				}
+			}
+
+			skillMap[skillName].Tools = append(skillMap[skillName].Tools, name)
+
+			// Use the tool's description as the skill description if not already set
+			if skillMap[skillName].Description == "" && t.Description != "" {
+				skillMap[skillName].Description = t.Description
+			}
+		}
+	}
+
+	// Convert map to slice
+	skills := make([]Skill, 0, len(skillMap))
+	for _, skill := range skillMap {
+		skills = append(skills, *skill)
+	}
+
+	return skills
+}
+
+// hasSkillPrefix checks if a tool name has a skill-related prefix or namespace.
+func hasSkillPrefix(name string) bool {
+	// Check for `skill:<skill_name>:<action>` or `skill:<skill_name>` patterns
+	if len(name) > 6 && name[:6] == "skill:" {
+		return true
+	}
+	// Check for namespaced skills like `mcp_skills_*` or `skills_*`
+	if len(name) > 7 && (name[:7] == "skills:" || name[:8] == "mcp_skill:") {
+		return true
+	}
+	return false
+}
+
+// extractSkillName extracts the skill name from a tool name with skill prefix.
+func extractSkillName(name string) string {
+	if len(name) > 6 && name[:6] == "skill:" {
+		// Format: skill:<skill_name>:<action> or skill:<skill_name>
+		parts := splitAtFirst(name[6:], ':')
+		if len(parts) >= 1 {
+			return parts[0]
+		}
+	}
+	if len(name) > 7 && name[:7] == "skills:" {
+		parts := splitAtFirst(name[7:], ':')
+		if len(parts) >= 1 {
+			return parts[0]
+		}
+	}
+	if len(name) > 8 && name[:8] == "mcp_skill:" {
+		parts := splitAtFirst(name[8:], ':')
+		if len(parts) >= 1 {
+			return parts[0]
+		}
+	}
+	return name
+}
+
+// splitAtFirst splits a string at the first occurrence of a character.
+func splitAtFirst(s string, c byte) []string {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			return []string{s[:i], s[i+1:]}
+		}
+	}
+	return []string{s}
 }

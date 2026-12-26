@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"context"
+	"fmt"
 	"sync"
 )
 
@@ -47,4 +49,34 @@ func (r *Registry) Keys() []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// ListSkills lists skills for a specific MCP client key.
+func (r *Registry) ListSkills(ctx context.Context, key string) ([]Skill, error) {
+	client := r.GetClient(key)
+	if client == nil {
+		return nil, fmt.Errorf("MCP client not found for key %s", key)
+	}
+	return client.ListSkills(ctx)
+}
+
+// ListAllSkills lists skills from all registered MCP clients.
+func (r *Registry) ListAllSkills(ctx context.Context) (map[string][]Skill, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	skillsByClient := make(map[string][]Skill)
+	for key, client := range r.clients {
+		skills, err := client.ListSkills(ctx)
+		if err != nil {
+			// Log warning but continue with other clients
+			// In a real implementation, you'd want to log this
+			continue
+		}
+		if len(skills) > 0 {
+			skillsByClient[key] = skills
+		}
+	}
+
+	return skillsByClient, nil
 }
