@@ -12,11 +12,13 @@ import (
 
 	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 	"github.com/google/uuid"
+	mcp_sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/norman/norman/pkg/agent"
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm"
 	"github.com/norman/norman/pkg/logging"
+	"github.com/norman/norman/pkg/mcp"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -141,6 +143,28 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 
 	// Inject immutable facts (identity, origin, capabilities) as system prompt.
 	loop = loop.WithSystemPrompt(agent.ParseFacts().AsSystemPrompt())
+
+	// Initialize MCP clients for skills with MCP endpoints
+	if skillsResult != nil {
+		for _, skillEntry := range skillsResult.Skills {
+			if skillEntry.MCPEndpoint != "" {
+				logging.Info(context.Background(), "initializing MCP client for skill %s with endpoint: %s", skillEntry.Name, skillEntry.MCPEndpoint)
+				impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+				mcpClient := mcp.NewClient(impl, skillEntry.MCPEndpoint)
+
+				// Connect MCP client
+				connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+				if err := mcpClient.Connect(connCtx); err != nil {
+					logging.Warn(context.Background(), "warning: MCP client connection failed for skill %s: %v (MCP tools for this skill will not be available)", skillEntry.Name, err)
+				} else {
+					loop.MCPRegistry().AddClient(skillEntry.Name, mcpClient)
+					logging.Info(context.Background(), "MCP client connected successfully for skill %s to %s", skillEntry.Name, skillEntry.MCPEndpoint)
+				}
+				cancel()
+			}
+		}
+	}
 
 	// Initialize logger based on config
 	loggingLevel := logging.LevelInfo

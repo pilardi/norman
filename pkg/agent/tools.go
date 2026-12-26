@@ -351,15 +351,34 @@ func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_list_tools args: %w", err).Error()), 1, fmt.Errorf("parse mcp_list_tools args: %w", err)
 	}
 
-	if l.mcpClient == nil {
-		return formatToolResult("error", "", "mcp_list_tools: MCP client not configured"), 1, fmt.Errorf("mcp_list_tools: MCP client not configured")
+	// Determine which MCP server to query
+	var key string
+	if endpoint, ok := args["endpoint"].(string); ok && endpoint != "" {
+		key = endpoint
+	} else if serverName, ok := args["server_name"].(string); ok && serverName != "" {
+		key = serverName
+	} else {
+		// Fallback: if no key provided, and we have exactly one client, use it.
+		if l.mcpRegistry != nil {
+			clients := l.mcpRegistry.Keys()
+			if len(clients) == 1 {
+				key = clients[0]
+			} else if len(clients) > 1 {
+				return formatToolResult("error", "", "mcp_list_tools: Multiple MCP servers configured. Please specify 'server_name' or 'endpoint'."), 1, fmt.Errorf("multiple MCP servers configured")
+			}
+		}
 	}
 
-	// Optional endpoint override (for multi-endpoint scenarios).
-	// Currently unused in the MVP; kept for schema completeness.
-	_ = args["endpoint"] // endpoint override (unused in MVP)
+	if l.mcpRegistry == nil {
+		return formatToolResult("error", "", "mcp_list_tools: No MCP clients configured"), 1, fmt.Errorf("mcp_list_tools: No MCP clients configured")
+	}
 
-	tools, err := l.mcpClient.ListTools(ctx)
+	client := l.mcpRegistry.GetClient(key)
+	if client == nil {
+		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: MCP client not found for key %s", key).Error()), 1, fmt.Errorf("mcp_list_tools: MCP client not found for key %s", key)
+	}
+
+	tools, err := client.ListTools(ctx)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: %w", err).Error()), 1, err
 	}
@@ -376,13 +395,36 @@ func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw stri
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_call args: %w", err).Error()), 1, fmt.Errorf("parse mcp_call args: %w", err)
 	}
 
+	// Determine which MCP server to query
+	var key string
+	if endpoint, ok := args["endpoint"].(string); ok && endpoint != "" {
+		key = endpoint
+	} else if serverName, ok := args["server_name"].(string); ok && serverName != "" {
+		key = serverName
+	} else {
+		// Fallback: if no key provided, and we have exactly one client, use it.
+		if l.mcpRegistry != nil {
+			clients := l.mcpRegistry.Keys()
+			if len(clients) == 1 {
+				key = clients[0]
+			} else if len(clients) > 1 {
+				return formatToolResult("error", "", "mcp_call: Multiple MCP servers configured. Please specify 'server_name' or 'endpoint'."), 1, fmt.Errorf("multiple MCP servers configured")
+			}
+		}
+	}
+
 	name, ok := args["name"].(string)
 	if !ok || name == "" {
 		return formatToolResult("error", "", "mcp_call requires a 'name' field (string)"), 1, fmt.Errorf("mcp_call requires a 'name' field (string)")
 	}
 
-	if l.mcpClient == nil {
-		return formatToolResult("error", "", "mcp_call: MCP client not configured"), 1, fmt.Errorf("mcp_call: MCP client not configured")
+	if l.mcpRegistry == nil {
+		return formatToolResult("error", "", "mcp_call: No MCP clients configured"), 1, fmt.Errorf("mcp_call: No MCP clients configured")
+	}
+
+	client := l.mcpRegistry.GetClient(key)
+	if client == nil {
+		return formatToolResult("error", "", fmt.Errorf("mcp_call: MCP client not found for key %s", key).Error()), 1, fmt.Errorf("mcp_call: MCP client not found for key %s", key)
 	}
 
 	// Extract arguments (optional — some tools take no args).
@@ -394,7 +436,7 @@ func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw stri
 		}
 	}
 
-	result, err := l.mcpClient.CallTool(ctx, name, toolArgs)
+	result, err := client.CallTool(ctx, name, toolArgs)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_call %q: %w", name, err).Error()), 1, err
 	}
