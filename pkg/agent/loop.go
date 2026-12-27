@@ -40,7 +40,7 @@ type Loop struct {
 	resultsCh     chan scheduler.TaskResult // results from scheduler (nil if not wired)
 	budget        *budget.SessionState      // token budget tracker (nil if disabled)
 	workspaceDef  *env.WorkspaceDefinition  // workspace identity for system prompt injection
-	mcpClient     *mcp.Client               // MCP client for remote tool discovery/invocation (optional)
+	mcpRegistry   *mcp.Registry             // MCP client registry for multiple MCP servers (keyed by skill name or endpoint)
 	systemPrompt  string                    // immutable system prompt (e.g. agent identity/facts) injected as first "system" role message
 	debug         bool                      // if true, log detailed message contents before sending to LLM
 	processing    bool                      // whether the loop is currently processing (for graceful shutdown)
@@ -189,11 +189,12 @@ func (l *Loop) WithNotifier(n *notify.Notifier) *Loop {
 	return l
 }
 
-// WithMCPClient injects an MCP client into the loop for remote tool discovery/invocation.
-// The client must be connected to an SSE endpoint before the loop starts processing.
-func (l *Loop) WithMCPClient(c *mcp.Client) *Loop {
-	l.mcpClient = c
-	return l
+// MCPRegistry returns the MCP client registry, initializing it if necessary.
+func (l *Loop) MCPRegistry() *mcp.Registry {
+	if l.mcpRegistry == nil {
+		l.mcpRegistry = mcp.NewRegistry()
+	}
+	return l.mcpRegistry
 }
 
 // WithResultsChannel injects a scheduler results channel into the loop for notification delivery.
@@ -1178,16 +1179,20 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 	}
 
 	// Remote MCP tools (discoverable at runtime).
-	if l.mcpClient != nil {
+	if l.mcpRegistry != nil {
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_list_tools",
 			Description: "List available tools from the connected MCP server.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
+					"server_name": map[string]interface{}{
+						"type":        "string",
+						"description": "Name of the MCP server or skill to query",
+					},
 					"endpoint": map[string]interface{}{
 						"type":        "string",
-						"description": "Optional MCP endpoint URL to query (if nil, uses the default configured endpoint)",
+						"description": "Optional MCP server endpoint URI (fallback if server_name not provided)",
 					},
 				},
 				"additionalProperties": false,
@@ -1200,6 +1205,14 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
+					"server_name": map[string]interface{}{
+						"type":        "string",
+						"description": "Name of the MCP server or skill to invoke the tool on",
+					},
+					"endpoint": map[string]interface{}{
+						"type":        "string",
+						"description": "Optional MCP server endpoint URI (fallback if server_name not provided)",
+					},
 					"name": map[string]interface{}{
 						"type":        "string",
 						"description": "The name of the MCP tool to invoke (e.g., 'search_files')",

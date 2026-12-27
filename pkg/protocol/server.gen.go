@@ -1682,6 +1682,18 @@ type GetConfigParams struct {
 // PutConfigJSONBody defines body for PutConfig for application/json ContentType.
 type PutConfigJSONBody map[string]any
 
+// AddMCPServerJSONBody defines body for AddMCPServer for application/json ContentType.
+type AddMCPServerJSONBody struct {
+	Endpoint string `json:"endpoint"`
+	Name     string `json:"name"`
+}
+
+// VerifyMCPServerJSONBody defines body for VerifyMCPServer for application/json ContentType.
+type VerifyMCPServerJSONBody struct {
+	Endpoint *string `json:"endpoint,omitempty"`
+	Name     *string `json:"name,omitempty"`
+}
+
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
 	// SortBy Sort field (created_at or updated_at)
@@ -1754,6 +1766,12 @@ type ConnectWebSocketParams struct {
 // PutConfigJSONRequestBody defines body for PutConfig for application/json ContentType.
 type PutConfigJSONRequestBody PutConfigJSONBody
 
+// AddMCPServerJSONRequestBody defines body for AddMCPServer for application/json ContentType.
+type AddMCPServerJSONRequestBody AddMCPServerJSONBody
+
+// VerifyMCPServerJSONRequestBody defines body for VerifyMCPServer for application/json ContentType.
+type VerifyMCPServerJSONRequestBody VerifyMCPServerJSONBody
+
 // CreateNotificationJSONRequestBody defines body for CreateNotification for application/json ContentType.
 type CreateNotificationJSONRequestBody = NotificationCreateRequest
 
@@ -1822,6 +1840,21 @@ type ServerInterface interface {
 	// PutConfig Update system configuration (partial update)
 	// (PUT /api/config)
 	PutConfig(ctx echo.Context) error
+	// ListMCPServers List registered MCP servers
+	// (GET /api/mcp/servers)
+	ListMCPServers(ctx echo.Context) error
+	// AddMCPServer Add a new MCP server dynamically
+	// (POST /api/mcp/servers)
+	AddMCPServer(ctx echo.Context) error
+	// VerifyMCPServer Verify an MCP server endpoint
+	// (POST /api/mcp/servers/verify)
+	VerifyMCPServer(ctx echo.Context) error
+	// RemoveMCPServer Remove an MCP server dynamically
+	// (DELETE /api/mcp/servers/{name})
+	RemoveMCPServer(ctx echo.Context, name string) error
+	// SyncMCPSkills Sync MCP skills to the skills registry
+	// (POST /api/mcp/skills/sync)
+	SyncMCPSkills(ctx echo.Context) error
 	// ListNotifications List notification entries
 	// (GET /api/notifications)
 	ListNotifications(ctx echo.Context) error
@@ -2003,6 +2036,58 @@ func (w *ServerInterfaceWrapper) PutConfig(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.PutConfig(ctx)
+	return err
+}
+
+// ListMCPServers converts echo context to params.
+func (w *ServerInterfaceWrapper) ListMCPServers(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListMCPServers(ctx)
+	return err
+}
+
+// AddMCPServer converts echo context to params.
+func (w *ServerInterfaceWrapper) AddMCPServer(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.AddMCPServer(ctx)
+	return err
+}
+
+// VerifyMCPServer converts echo context to params.
+func (w *ServerInterfaceWrapper) VerifyMCPServer(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.VerifyMCPServer(ctx)
+	return err
+}
+
+// RemoveMCPServer converts echo context to params.
+func (w *ServerInterfaceWrapper) RemoveMCPServer(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.RemoveMCPServer(ctx, name)
+	return err
+}
+
+// SyncMCPSkills converts echo context to params.
+func (w *ServerInterfaceWrapper) SyncMCPSkills(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.SyncMCPSkills(ctx)
 	return err
 }
 
@@ -2867,5 +2952,10 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.POST(options.BaseURL+"/api/providers/models/query", wrapper.QueryProviderModels, options.OperationMiddlewares["queryProviderModels"]...)
 	router.POST(options.BaseURL+"/api/providers/verify", wrapper.VerifyProviderConfig, options.OperationMiddlewares["verifyProviderConfig"]...)
 	router.POST(options.BaseURL+"/api/providers/:name/verify", wrapper.VerifyProvider, options.OperationMiddlewares["verifyProvider"]...)
+	router.GET(options.BaseURL+"/api/mcp/servers", wrapper.ListMCPServers, options.OperationMiddlewares["listMCPServers"]...)
+	router.POST(options.BaseURL+"/api/mcp/servers", wrapper.AddMCPServer, options.OperationMiddlewares["addMCPServer"]...)
+	router.DELETE(options.BaseURL+"/api/mcp/servers/:name", wrapper.RemoveMCPServer, options.OperationMiddlewares["removeMCPServer"]...)
+	router.POST(options.BaseURL+"/api/mcp/servers/verify", wrapper.VerifyMCPServer, options.OperationMiddlewares["verifyMCPServer"]...)
+	router.POST(options.BaseURL+"/api/mcp/skills/sync", wrapper.SyncMCPSkills, options.OperationMiddlewares["syncMCPSkills"]...)
 
 }

@@ -1,0 +1,218 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/labstack/echo/v4"
+	mcp_sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/norman/norman/pkg/logging"
+	"github.com/norman/norman/pkg/mcp"
+	"github.com/norman/norman/pkg/protocol"
+)
+
+// AddMCPServerRequest represents the request to add a new MCP server dynamically.
+type AddMCPServerRequest struct {
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+}
+
+// AddMCPServer dynamically registers an MCP server endpoint and connects to it.
+func (s *server) AddMCPServer(c echo.Context) error {
+	var req AddMCPServerRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+	}
+
+	if req.Name == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+	}
+	if req.Endpoint == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
+	}
+
+	// Initialize MCP client
+	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	mcpClient := mcp.NewClient(impl, req.Endpoint)
+
+	// Connect MCP client
+	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+	defer cancel()
+
+	if err := mcpClient.Connect(connCtx); err != nil {
+		logging.Warn(c.Request().Context(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", req.Name, err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to connect to MCP server: %v", err),
+		})
+	}
+
+	// Add to registry
+	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
+	logging.Info(c.Request().Context(), "MCP client connected successfully for server %s to %s", req.Name, req.Endpoint)
+
+	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
+		Event:   protocol.TaskProgress,
+		Message: strPtr(fmt.Sprintf("Connected to MCP server '%s' at %s", req.Name, req.Endpoint)),
+		Step:    intPtr(0),
+	})
+
+	return c.JSON(http.StatusCreated, map[string]interface{}{
+		"success":  true,
+		"name":     req.Name,
+		"endpoint": req.Endpoint,
+	})
+}
+
+// ListMCPServers returns the list of registered MCP servers.
+func (s *server) ListMCPServers(c echo.Context) error {
+	registry := s.loop.MCPRegistry()
+	keys := registry.Keys()
+
+	servers := make([]map[string]string, len(keys))
+	for i, key := range keys {
+		servers[i] = map[string]string{
+			"name": key,
+		}
+	}
+
+	return c.JSON(http.StatusOK, servers)
+}
+
+// RemoveMCPServer removes an MCP server from the registry.
+func (s *server) RemoveMCPServer(c echo.Context, name string) error {
+	if name == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+	}
+
+	registry := s.loop.MCPRegistry()
+	registry.RemoveClient(name)
+
+	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
+		Event:   protocol.TaskProgress,
+		Message: strPtr(fmt.Sprintf("Removed MCP server: %s", name)),
+		Step:    intPtr(0),
+	})
+
+	return c.NoContent(http.StatusOK)
+}
+
+// VerifyMCPServer verifies connectivity to an MCP server endpoint.
+func (s *server) VerifyMCPServer(c echo.Context) error {
+	var req struct {
+		Name     string `json:"name"`
+		Endpoint string `json:"endpoint"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+	}
+
+	if req.Endpoint == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
+	}
+
+	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	mcpClient := mcp.NewClient(impl, req.Endpoint)
+
+	// Connect MCP client
+	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+	defer cancel()
+
+	if err := mcpClient.Connect(connCtx); err != nil {
+		logging.Warn(c.Request().Context(), "warning: MCP client connection verification failed for endpoint %s: %v", req.Endpoint, err)
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{
+			"error":  fmt.Sprintf("failed to connect to MCP server: %v", err),
+			"status": "failed",
+		})
+	}
+
+	// Try to list tools to verify MCP server is responsive
+	tools, err := mcpClient.ListTools(connCtx)
+	if err != nil {
+		logging.Warn(c.Request().Context(), "warning: MCP server connected but failed to list tools for endpoint %s: %v", req.Endpoint, err)
+		// Connection is successful but tool listing failed - still consider it connected
+	}
+
+	_ = mcpClient.Disconnect(connCtx)
+
+	logging.Info(c.Request().Context(), "MCP server verification successful for endpoint: %s", req.Endpoint)
+
+	// Prepare response
+	response := map[string]interface{}{
+		"success":  true,
+		"status":   "connected",
+		"endpoint": req.Endpoint,
+	}
+	if req.Name != "" {
+		response["name"] = req.Name
+	}
+	if tools != nil {
+		toolNames := make([]string, len(tools))
+		for i, t := range tools {
+			toolNames[i] = t.Name
+		}
+		response["tools_count"] = len(tools)
+		response["tools"] = toolNames
+	}
+
+	return c.JSON(http.StatusOK, response)
+}
+
+// SyncMCPSkills syncs skills from all MCP clients to the skills registry.
+func (s *server) SyncMCPSkills(c echo.Context) error {
+	ctx := c.Request().Context()
+
+	// List skills from all MCP clients
+	registry := s.loop.MCPRegistry()
+	skillsByClient, err := registry.ListAllSkills(ctx)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("list all MCP skills: %v", err),
+		})
+	}
+
+	if len(skillsByClient) == 0 {
+		return c.JSON(http.StatusOK, map[string]string{
+			"message": "no MCP skills found",
+		})
+	}
+
+	// Register skills in the skills registry
+	syncedCount := 0
+	for mcpServerKey, skills := range skillsByClient {
+		for _, skill := range skills {
+			// Extract tool names from skill.Tools
+			toolNames := make([]string, len(skill.Tools))
+			copy(toolNames, skill.Tools)
+
+			// Register the MCP skill in the skills registry
+			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames)
+			if err != nil {
+				logging.Warn(ctx, "warning: failed to register MCP skill %s: %v", skill.Name, err)
+				continue
+			}
+			syncedCount++
+		}
+	}
+
+	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
+		Event:   protocol.TaskProgress,
+		Message: strPtr(fmt.Sprintf("Synced %d MCP skill(s) to the skills registry", syncedCount)),
+		Step:    intPtr(0),
+	})
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"success":      true,
+		"synced_count": syncedCount,
+		"skills_by_server": func() map[string]int {
+			counts := make(map[string]int)
+			for serverKey, skills := range skillsByClient {
+				counts[serverKey] = len(skills)
+			}
+			return counts
+		}(),
+	})
+}

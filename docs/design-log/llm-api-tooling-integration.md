@@ -15,6 +15,7 @@ This document consolidates the following design log documents for future referen
 - `codex-structured-output-pattern.md` — Codex Structured Output Pattern for Norman Tasks
 - `llm-integration-plan.md` — LLM Integration Plan
 - `llm-tool-access-assessment.md` — LLM Tool Access Assessment
+- `mcp-multiple-clients-skills-discovery.md` — MCP Multiple Clients Skills Discovery
 - `openshell-interaction.md` — OpenShell Interaction Design
 - `provider-config-design.md` — Provider Config Design
 - `provider-config-drift-assessment.md` — Provider Configuration Drift Assessment
