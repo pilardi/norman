@@ -102,7 +102,7 @@ func (r *Registry) Register(name string, entry RegistryEntry) error {
 			entry.InstalledInWorkspaces = append(entry.InstalledInWorkspaces, ws)
 		}
 	}
-	
+
 	r.entries[name] = entry
 
 	return r.Save()

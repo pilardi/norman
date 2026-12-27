@@ -21,7 +21,7 @@ func setupTestRegistry(t *testing.T) (*Registry, string) {
 }
 
 func teardownTestRegistry(tmpDir string) {
-	os.RemoveAll(tmpDir)
+	_ = os.RemoveAll(tmpDir)
 }
 
 func TestNewRegistry(t *testing.T) {
