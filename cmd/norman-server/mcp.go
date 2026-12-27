@@ -34,16 +34,16 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	}
 
 	// Initialize MCP client
-	logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
+	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
 	mcpClient := mcp.NewClient(impl, req.Endpoint)
 
 	// Connect MCP client
-	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
 	defer cancel()
 
 	if err := mcpClient.Connect(connCtx); err != nil {
-		logging.Warn(context.Background(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", req.Name, err)
+		logging.Warn(c.Request().Context(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", req.Name, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("failed to connect to MCP server: %v", err),
 		})
@@ -51,7 +51,7 @@ func (s *server) AddMCPServer(c echo.Context) error {
 
 	// Add to registry
 	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
-	logging.Info(context.Background(), "MCP client connected successfully for server %s to %s", req.Name, req.Endpoint)
+	logging.Info(c.Request().Context(), "MCP client connected successfully for server %s to %s", req.Name, req.Endpoint)
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 		Event:   protocol.TaskProgress,
@@ -113,16 +113,16 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 	}
 
-	logging.Info(context.Background(), "verifying MCP server at endpoint: %s", req.Endpoint)
+	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
 	mcpClient := mcp.NewClient(impl, req.Endpoint)
 
 	// Connect MCP client
-	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
 	defer cancel()
 
 	if err := mcpClient.Connect(connCtx); err != nil {
-		logging.Warn(context.Background(), "warning: MCP client connection verification failed for endpoint %s: %v", req.Endpoint, err)
+		logging.Warn(c.Request().Context(), "warning: MCP client connection verification failed for endpoint %s: %v", req.Endpoint, err)
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{
 			"error":  fmt.Sprintf("failed to connect to MCP server: %v", err),
 			"status": "failed",
@@ -132,13 +132,13 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 	// Try to list tools to verify MCP server is responsive
 	tools, err := mcpClient.ListTools(connCtx)
 	if err != nil {
-		logging.Warn(context.Background(), "warning: MCP server connected but failed to list tools for endpoint %s: %v", req.Endpoint, err)
+		logging.Warn(c.Request().Context(), "warning: MCP server connected but failed to list tools for endpoint %s: %v", req.Endpoint, err)
 		// Connection is successful but tool listing failed - still consider it connected
 	}
 
 	_ = mcpClient.Disconnect(connCtx)
 
-	logging.Info(context.Background(), "MCP server verification successful for endpoint: %s", req.Endpoint)
+	logging.Info(c.Request().Context(), "MCP server verification successful for endpoint: %s", req.Endpoint)
 
 	// Prepare response
 	response := map[string]interface{}{
