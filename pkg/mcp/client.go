@@ -20,9 +20,9 @@ type ToolDef struct {
 
 // Skill represents a discovered skill from an MCP server.
 type Skill struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Tools       []string `json:"tools,omitempty"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Tools       []ToolDef `json:"tools,omitempty"`
 }
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
@@ -256,11 +256,11 @@ func (c *Client) listSkillsFromToolPatterns(tools []ToolDef) []Skill {
 			if skillMap[skillName] == nil {
 				skillMap[skillName] = &Skill{
 					Name:  skillName,
-					Tools: make([]string, 0),
+					Tools: make([]ToolDef, 0),
 				}
 			}
 
-			skillMap[skillName].Tools = append(skillMap[skillName].Tools, name)
+			skillMap[skillName].Tools = append(skillMap[skillName].Tools, t)
 
 			// Use the tool's description as the skill description if not already set
 			if skillMap[skillName].Description == "" && t.Description != "" {

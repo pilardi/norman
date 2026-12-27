@@ -1201,7 +1201,7 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_call",
-			Description: "Invoke a tool on the connected MCP server by name with typed arguments.",
+			Description: "Invoke a tool on the connected MCP server by name with typed arguments. IMPORTANT: Before calling this tool, you MUST first call 'mcp_list_tools' with the same server_name/endpoint to discover the available tools and their parameter schemas. Then use the discovered schema to construct the 'arguments' object for this tool.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -1215,11 +1215,11 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 					},
 					"name": map[string]interface{}{
 						"type":        "string",
-						"description": "The name of the MCP tool to invoke (e.g., 'search_files')",
+						"description": "The name of the MCP tool to invoke (e.g., 'search_files'). MUST be discovered first via 'mcp_list_tools'.",
 					},
 					"arguments": map[string]interface{}{
 						"type":        "object",
-						"description": "Typed arguments to pass to the tool (schema depends on the target tool)",
+						"description": "Typed arguments to pass to the tool. The schema for these arguments MUST be discovered first by calling 'mcp_list_tools' with the same server_name/endpoint. Do not guess the parameters.",
 					},
 				},
 				"required":             []string{"name"},

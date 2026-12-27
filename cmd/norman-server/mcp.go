@@ -184,12 +184,21 @@ func (s *server) SyncMCPSkills(c echo.Context) error {
 	syncedCount := 0
 	for mcpServerKey, skills := range skillsByClient {
 		for _, skill := range skills {
-			// Extract tool names from skill.Tools
-			toolNames := make([]string, len(skill.Tools))
-			copy(toolNames, skill.Tools)
+			// Extract tool names and tool schemas from skill.Tools
+			toolNames := make([]string, 0, len(skill.Tools))
+			toolSchemas := make(map[string]map[string]any)
+
+			for _, toolDef := range skill.Tools {
+				toolNames = append(toolNames, toolDef.Name)
+
+				// Store tool schema if parameters are available
+				if toolDef.Parameters != nil {
+					toolSchemas[toolDef.Name] = toolDef.Parameters
+				}
+			}
 
 			// Register the MCP skill in the skills registry
-			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames)
+			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames, toolSchemas)
 			if err != nil {
 				logging.Warn(ctx, "warning: failed to register MCP skill %s: %v", skill.Name, err)
 				continue

@@ -22,6 +22,9 @@ type RegistryEntry struct {
 
 	// Tools holds the list of tool names available in this skill.
 	Tools []string `json:"tools,omitempty"`
+
+	// ToolSchemas holds the tool definitions with parameters for MCP skills.
+	ToolSchemas map[string]map[string]any `json:"tool_schemas,omitempty"`
 }
 
 // Registry is a thread-safe global registry of skills.
@@ -215,7 +218,7 @@ func (r *Registry) RemoveWorkspaceFromSkill(name string, ws string) error {
 }
 
 // RegisterMCPSkill registers a remote skill discovered from an MCP server.
-func (r *Registry) RegisterMCPSkill(name string, mcpServerKey string, description string, tools []string) error {
+func (r *Registry) RegisterMCPSkill(name string, mcpServerKey string, description string, tools []string, toolSchemas map[string]map[string]any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -226,6 +229,7 @@ func (r *Registry) RegisterMCPSkill(name string, mcpServerKey string, descriptio
 		InstalledInWorkspaces: []string{},
 		MCPServerKey:          mcpServerKey,
 		Tools:                 tools,
+		ToolSchemas:           toolSchemas,
 	}
 
 	// Merge with existing entry if present
