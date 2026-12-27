@@ -107,6 +107,49 @@ type ClientInterface interface {
 	// Corresponds with PUT /api/config (the `PutConfig` operationId).
 	PutConfig(ctx context.Context, body PutConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMCPServers List registered MCP servers
+	//
+	// Corresponds with GET /api/mcp/servers (the `ListMCPServers` operationId).
+	ListMCPServers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddMCPServerWithBody Add a new MCP server dynamically
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+	AddMCPServerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddMCPServer Add a new MCP server dynamically
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+	AddMCPServer(ctx context.Context, body AddMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// VerifyMCPServerWithBody Verify an MCP server endpoint
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+	VerifyMCPServerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// VerifyMCPServer Verify an MCP server endpoint
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+	VerifyMCPServer(ctx context.Context, body VerifyMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveMCPServer Remove an MCP server dynamically
+	//
+	// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
+	RemoveMCPServer(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SyncMCPSkills Sync MCP skills to the skills registry
+	//
+	// Corresponds with POST /api/mcp/skills/sync (the `SyncMCPSkills` operationId).
+	SyncMCPSkills(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListNotifications List notification entries
 	//
 	// Corresponds with GET /api/notifications (the `ListNotifications` operationId).
@@ -579,6 +622,119 @@ func (c *Client) PutConfigWithBody(ctx context.Context, contentType string, body
 // Corresponds with PUT /api/config (the `PutConfig` operationId).
 func (c *Client) PutConfig(ctx context.Context, body PutConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPutConfigRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMCPServers List registered MCP servers
+//
+// Corresponds with GET /api/mcp/servers (the `ListMCPServers` operationId).
+func (c *Client) ListMCPServers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMCPServersRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddMCPServerWithBody Add a new MCP server dynamically
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+func (c *Client) AddMCPServerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddMCPServerRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddMCPServer Add a new MCP server dynamically
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+func (c *Client) AddMCPServer(ctx context.Context, body AddMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddMCPServerRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// VerifyMCPServerWithBody Verify an MCP server endpoint
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+func (c *Client) VerifyMCPServerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewVerifyMCPServerRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// VerifyMCPServer Verify an MCP server endpoint
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+func (c *Client) VerifyMCPServer(ctx context.Context, body VerifyMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewVerifyMCPServerRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveMCPServer Remove an MCP server dynamically
+//
+// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
+func (c *Client) RemoveMCPServer(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveMCPServerRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SyncMCPSkills Sync MCP skills to the skills registry
+//
+// Corresponds with POST /api/mcp/skills/sync (the `SyncMCPSkills` operationId).
+func (c *Client) SyncMCPSkills(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSyncMCPSkillsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -1811,6 +1967,174 @@ func NewPutConfigRequestWithBody(server string, contentType string, body io.Read
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListMCPServersRequest constructs an http.Request for the ListMCPServers method
+func NewListMCPServersRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/servers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAddMCPServerRequest calls the generic AddMCPServer builder with application/json body
+func NewAddMCPServerRequest(server string, body AddMCPServerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddMCPServerRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAddMCPServerRequestWithBody constructs an http.Request for the AddMCPServer method, with any body, and a specified content type
+func NewAddMCPServerRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/servers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewVerifyMCPServerRequest calls the generic VerifyMCPServer builder with application/json body
+func NewVerifyMCPServerRequest(server string, body VerifyMCPServerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewVerifyMCPServerRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewVerifyMCPServerRequestWithBody constructs an http.Request for the VerifyMCPServer method, with any body, and a specified content type
+func NewVerifyMCPServerRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/servers/verify"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveMCPServerRequest constructs an http.Request for the RemoveMCPServer method
+func NewRemoveMCPServerRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/servers/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSyncMCPSkillsRequest constructs an http.Request for the SyncMCPSkills method
+func NewSyncMCPSkillsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/skills/sync"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -3958,6 +4282,55 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /api/config (the `PutConfig` operationId).
 	PutConfigWithResponse(ctx context.Context, body PutConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*PutConfigResponse, error)
 
+	// ListMCPServersWithResponse List registered MCP servers
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/mcp/servers (the `ListMCPServers` operationId).
+	ListMCPServersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMCPServersResponse, error)
+
+	// AddMCPServerWithBodyWithResponse Add a new MCP server dynamically
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+	AddMCPServerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddMCPServerResponse, error)
+
+	// AddMCPServerWithResponse Add a new MCP server dynamically
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+	AddMCPServerWithResponse(ctx context.Context, body AddMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*AddMCPServerResponse, error)
+
+	// VerifyMCPServerWithBodyWithResponse Verify an MCP server endpoint
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+	VerifyMCPServerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*VerifyMCPServerResponse, error)
+
+	// VerifyMCPServerWithResponse Verify an MCP server endpoint
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+	VerifyMCPServerWithResponse(ctx context.Context, body VerifyMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*VerifyMCPServerResponse, error)
+
+	// RemoveMCPServerWithResponse Remove an MCP server dynamically
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
+	RemoveMCPServerWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*RemoveMCPServerResponse, error)
+
+	// SyncMCPSkillsWithResponse Sync MCP skills to the skills registry
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/mcp/skills/sync (the `SyncMCPSkills` operationId).
+	SyncMCPSkillsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*SyncMCPSkillsResponse, error)
+
 	// ListNotificationsWithResponse List notification entries
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -4518,6 +4891,240 @@ func (r PutConfigResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PutConfigResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListMCPServersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]struct {
+		Name *string `json:"name,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMCPServersResponse) GetJSON200() *[]struct {
+	Name *string `json:"name,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMCPServersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMCPServersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMCPServersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMCPServersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AddMCPServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *struct {
+		Endpoint *string `json:"endpoint,omitempty"`
+		Name     *string `json:"name,omitempty"`
+		Success  *bool   `json:"success,omitempty"`
+	}
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r AddMCPServerResponse) GetJSON201() *struct {
+	Endpoint *string `json:"endpoint,omitempty"`
+	Name     *string `json:"name,omitempty"`
+	Success  *bool   `json:"success,omitempty"`
+} {
+	return r.JSON201
+}
+
+// GetBody returns the raw response body bytes
+func (r AddMCPServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AddMCPServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddMCPServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AddMCPServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type VerifyMCPServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Endpoint   *string   `json:"endpoint,omitempty"`
+		Name       *string   `json:"name,omitempty"`
+		Status     *string   `json:"status,omitempty"`
+		Success    *bool     `json:"success,omitempty"`
+		Tools      *[]string `json:"tools,omitempty"`
+		ToolsCount *int      `json:"tools_count,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r VerifyMCPServerResponse) GetJSON200() *struct {
+	Endpoint   *string   `json:"endpoint,omitempty"`
+	Name       *string   `json:"name,omitempty"`
+	Status     *string   `json:"status,omitempty"`
+	Success    *bool     `json:"success,omitempty"`
+	Tools      *[]string `json:"tools,omitempty"`
+	ToolsCount *int      `json:"tools_count,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r VerifyMCPServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r VerifyMCPServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r VerifyMCPServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r VerifyMCPServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RemoveMCPServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveMCPServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveMCPServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveMCPServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveMCPServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SyncMCPSkillsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Message        *string         `json:"message,omitempty"`
+		SkillsByServer *map[string]int `json:"skills_by_server,omitempty"`
+		Success        *bool           `json:"success,omitempty"`
+		SyncedCount    *int            `json:"synced_count,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SyncMCPSkillsResponse) GetJSON200() *struct {
+	Message        *string         `json:"message,omitempty"`
+	SkillsByServer *map[string]int `json:"skills_by_server,omitempty"`
+	Success        *bool           `json:"success,omitempty"`
+	SyncedCount    *int            `json:"synced_count,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r SyncMCPSkillsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SyncMCPSkillsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SyncMCPSkillsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SyncMCPSkillsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6597,6 +7204,97 @@ func (c *ClientWithResponses) PutConfigWithResponse(ctx context.Context, body Pu
 	return ParsePutConfigResponse(rsp)
 }
 
+// ListMCPServersWithResponse List registered MCP servers
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/mcp/servers (the `ListMCPServers` operationId).
+func (c *ClientWithResponses) ListMCPServersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMCPServersResponse, error) {
+	rsp, err := c.ListMCPServers(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMCPServersResponse(rsp)
+}
+
+// AddMCPServerWithBodyWithResponse Add a new MCP server dynamically
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+func (c *ClientWithResponses) AddMCPServerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddMCPServerResponse, error) {
+	rsp, err := c.AddMCPServerWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddMCPServerResponse(rsp)
+}
+
+// AddMCPServerWithResponse Add a new MCP server dynamically
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/mcp/servers (the `AddMCPServer` operationId).
+func (c *ClientWithResponses) AddMCPServerWithResponse(ctx context.Context, body AddMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*AddMCPServerResponse, error) {
+	rsp, err := c.AddMCPServer(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddMCPServerResponse(rsp)
+}
+
+// VerifyMCPServerWithBodyWithResponse Verify an MCP server endpoint
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+func (c *ClientWithResponses) VerifyMCPServerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*VerifyMCPServerResponse, error) {
+	rsp, err := c.VerifyMCPServerWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseVerifyMCPServerResponse(rsp)
+}
+
+// VerifyMCPServerWithResponse Verify an MCP server endpoint
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/mcp/servers/verify (the `VerifyMCPServer` operationId).
+func (c *ClientWithResponses) VerifyMCPServerWithResponse(ctx context.Context, body VerifyMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*VerifyMCPServerResponse, error) {
+	rsp, err := c.VerifyMCPServer(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseVerifyMCPServerResponse(rsp)
+}
+
+// RemoveMCPServerWithResponse Remove an MCP server dynamically
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
+func (c *ClientWithResponses) RemoveMCPServerWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*RemoveMCPServerResponse, error) {
+	rsp, err := c.RemoveMCPServer(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveMCPServerResponse(rsp)
+}
+
+// SyncMCPSkillsWithResponse Sync MCP skills to the skills registry
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/mcp/skills/sync (the `SyncMCPSkills` operationId).
+func (c *ClientWithResponses) SyncMCPSkillsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*SyncMCPSkillsResponse, error) {
+	rsp, err := c.SyncMCPSkills(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSyncMCPSkillsResponse(rsp)
+}
+
 // ListNotificationsWithResponse List notification entries
 //
 // Returns a wrapper object for the known response body format(s).
@@ -7544,6 +8242,150 @@ func ParsePutConfigResponse(rsp *http.Response) (*PutConfigResponse, error) {
 	response := &PutConfigResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseListMCPServersResponse parses an HTTP response from a ListMCPServersWithResponse call
+func ParseListMCPServersResponse(rsp *http.Response) (*ListMCPServersResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMCPServersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Name *string `json:"name,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddMCPServerResponse parses an HTTP response from a AddMCPServerWithResponse call
+func ParseAddMCPServerResponse(rsp *http.Response) (*AddMCPServerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddMCPServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Endpoint *string `json:"endpoint,omitempty"`
+			Name     *string `json:"name,omitempty"`
+			Success  *bool   `json:"success,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseVerifyMCPServerResponse parses an HTTP response from a VerifyMCPServerWithResponse call
+func ParseVerifyMCPServerResponse(rsp *http.Response) (*VerifyMCPServerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &VerifyMCPServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Endpoint   *string   `json:"endpoint,omitempty"`
+			Name       *string   `json:"name,omitempty"`
+			Status     *string   `json:"status,omitempty"`
+			Success    *bool     `json:"success,omitempty"`
+			Tools      *[]string `json:"tools,omitempty"`
+			ToolsCount *int      `json:"tools_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveMCPServerResponse parses an HTTP response from a RemoveMCPServerWithResponse call
+func ParseRemoveMCPServerResponse(rsp *http.Response) (*RemoveMCPServerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveMCPServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseSyncMCPSkillsResponse parses an HTTP response from a SyncMCPSkillsWithResponse call
+func ParseSyncMCPSkillsResponse(rsp *http.Response) (*SyncMCPSkillsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SyncMCPSkillsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Message        *string         `json:"message,omitempty"`
+			SkillsByServer *map[string]int `json:"skills_by_server,omitempty"`
+			Success        *bool           `json:"success,omitempty"`
+			SyncedCount    *int            `json:"synced_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	}
 
 	return response, nil

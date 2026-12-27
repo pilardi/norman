@@ -111,7 +111,27 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 ./dist/norman skills install ./path/to/skill-folder
 ```
 
-**7. API reference docs:**
+**7. Manage MCP servers and skills:**
+```bash
+# List registered MCP servers
+./dist/norman mcp list
+
+# Add a new MCP server
+./dist/norman mcp add <name> --endpoint <url>
+
+# Remove an MCP server
+./dist/norman mcp remove <name>
+
+# Sync MCP skills to the skills registry
+./dist/norman mcp sync
+
+# Verify MCP server connectivity (by name or endpoint)
+./dist/norman mcp verify <name_or_endpoint>
+# or using the test alias:
+./dist/norman mcp test <name_or_endpoint>
+```
+
+**8. API reference docs:**
 The server exposes a live Scalar-powered API reference at `http://localhost:8080/docs`. You can also generate a static HTML file with `make generate-docs`.
 
 **CLI flags (global):**

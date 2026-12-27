@@ -118,20 +118,6 @@ func registerRoutes(e *echo.Echo, srv *server) {
 	// Workspace-level skill install (POST /api/workspaces/:ws/skills/install)
 	e.POST("/api/workspaces/:ws/skills/install", srv.InstallSkillToWorkspace)
 
-	// --- MCP Server Management Routes ---
-
-	// List registered MCP servers (GET /api/mcp/servers)
-	e.GET("/api/mcp/servers", srv.ListMCPServers)
-
-	// Add a new MCP server dynamically (POST /api/mcp/servers)
-	e.POST("/api/mcp/servers", srv.AddMCPServer)
-
-	// Remove an MCP server dynamically (DELETE /api/mcp/servers/:name)
-	e.DELETE("/api/mcp/servers/:name", srv.RemoveMCPServer)
-
-	// Sync MCP skills to the skills registry (POST /api/mcp/skills/sync)
-	e.POST("/api/mcp/skills/sync", srv.SyncMCPSkillsToRegistry)
-
 	// --- Register all auto-generated API handlers (echo-based), including /ws. ---
 	protocol.RegisterHandlers(e, srv)
 

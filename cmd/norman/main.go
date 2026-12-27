@@ -601,6 +601,110 @@ Examples:
 					},
 				},
 			},
+			// --- mcp subcommand ---
+			{
+				Name:  "mcp",
+				Usage: "Manage MCP servers and skills",
+				Description: `mcp — Manage MCP servers and skills
+
+Usage: norman mcp <subcommand> [args...]
+
+Commands:
+  list    List registered MCP servers
+  add     Add a new MCP server
+  remove  Remove an MCP server
+  sync    Sync MCP skills to the skills registry
+  verify  Verify MCP server connectivity`,
+				Commands: []*cli.Command{
+					{
+						Name:    "list",
+						Aliases: []string{"ls"},
+						Usage:   "List registered MCP servers",
+						Action:  listMCPServers,
+					},
+					{
+						Name:  "add",
+						Usage: "Add a new MCP server",
+						Description: `Add a new MCP server dynamically.
+
+Usage: norman mcp add <name> --endpoint <url>
+
+Examples:
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse`,
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:     "endpoint",
+								Usage:    "MCP server endpoint URL",
+								Required: true,
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := addMCPServer(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
+						Name:  "remove",
+						Usage: "Remove an MCP server",
+						Description: `Remove an MCP server from the registry.
+
+Usage: norman mcp remove <name>
+
+Examples:
+  norman mcp remove my-mcp`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := removeMCPServer(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
+						Name:  "sync",
+						Usage: "Sync MCP skills to the skills registry",
+						Description: `Sync skills from all registered MCP servers to the skills registry.
+
+Usage: norman mcp sync
+
+Examples:
+  norman mcp sync`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := syncMCPSkills(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
+						Name:    "verify",
+						Aliases: []string{"test"},
+						Usage:   "Verify MCP server connectivity",
+						Description: `Verify connectivity to an MCP server by name or endpoint.
+
+Usage: norman mcp verify <name_or_endpoint>
+
+Examples:
+  norman mcp verify my-mcp
+  norman mcp verify http://localhost:8080/sse`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := verifyMCPServer(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+				},
+			},
 			// --- workspaces subcommand ---
 			{
 				Name:  "workspaces",

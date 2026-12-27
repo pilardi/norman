@@ -4,7 +4,7 @@ type: assessment
 status: implemented
 date: 2026-12-07
 author: Pablo (via goose)
-related: [config-embedding-proposal.md, graphify-skill-install-assessment.md, memory-proposal.md, workspace-definition-assessment.md, workspace-interaction-principles.md, workspace-lifecycle-proposal.md, workspace-skill-install-plan.md]
+related: [config-embedding-proposal.md, graphify-skill-install-assessment.md, memory-proposal.md, mcp-multiple-clients-skills-discovery.md, workspace-definition-assessment.md, workspace-interaction-principles.md, workspace-lifecycle-proposal.md, workspace-skill-install-plan.md]
 ---
 
 # Workspaces, Skills & Memory System

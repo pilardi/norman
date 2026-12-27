@@ -1185,6 +1185,136 @@ paths:
         "404":
           description: Provider not found
 
+  /api/mcp/servers:
+    get:
+      tags: [mcp]
+      summary: List registered MCP servers
+      operationId: listMCPServers
+      responses:
+        "200":
+          description: List of registered MCP servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+    post:
+      tags: [mcp]
+      summary: Add a new MCP server dynamically
+      operationId: addMCPServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, endpoint]
+              properties:
+                name:
+                  type: string
+                endpoint:
+                  type: string
+      responses:
+        "201":
+          description: MCP server added successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  name:
+                    type: string
+                  endpoint:
+                    type: string
+
+  /api/mcp/servers/{name}:
+    delete:
+      tags: [mcp]
+      summary: Remove an MCP server dynamically
+      operationId: removeMCPServer
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: MCP server removed successfully
+
+  /api/mcp/servers/verify:
+    post:
+      tags: [mcp]
+      summary: Verify an MCP server endpoint
+      operationId: verifyMCPServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                endpoint:
+                  type: string
+      responses:
+        "200":
+          description: MCP server verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  status:
+                    type: string
+                  endpoint:
+                    type: string
+                  name:
+                    type: string
+                  tools_count:
+                    type: integer
+                  tools:
+                    type: array
+                    items:
+                      type: string
+        "400":
+          description: Invalid request (e.g., missing endpoint)
+        "503":
+          description: Failed to connect to MCP server
+
+  /api/mcp/skills/sync:
+    post:
+      tags: [mcp]
+      summary: Sync MCP skills to the skills registry
+      operationId: syncMCPSkills
+      responses:
+        "200":
+          description: MCP skills sync result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  synced_count:
+                    type: integer
+                  skills_by_server:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  message:
+                    type: string
+
 components:
   schemas:
     WorkspaceCreateRequest:

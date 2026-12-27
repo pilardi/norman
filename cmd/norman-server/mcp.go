@@ -82,8 +82,7 @@ func (s *server) ListMCPServers(c echo.Context) error {
 }
 
 // RemoveMCPServer removes an MCP server from the registry.
-func (s *server) RemoveMCPServer(c echo.Context) error {
-	name := c.Param("name")
+func (s *server) RemoveMCPServer(c echo.Context, name string) error {
 	if name == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
 	}
@@ -100,8 +99,70 @@ func (s *server) RemoveMCPServer(c echo.Context) error {
 	return c.NoContent(http.StatusOK)
 }
 
-// SyncMCPSkillsToRegistry syncs skills from all MCP clients to the skills registry.
-func (s *server) SyncMCPSkillsToRegistry(c echo.Context) error {
+// VerifyMCPServer verifies connectivity to an MCP server endpoint.
+func (s *server) VerifyMCPServer(c echo.Context) error {
+	var req struct {
+		Name     string `json:"name"`
+		Endpoint string `json:"endpoint"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+	}
+
+	if req.Endpoint == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
+	}
+
+	logging.Info(context.Background(), "verifying MCP server at endpoint: %s", req.Endpoint)
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	mcpClient := mcp.NewClient(impl, req.Endpoint)
+
+	// Connect MCP client
+	connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := mcpClient.Connect(connCtx); err != nil {
+		logging.Warn(context.Background(), "warning: MCP client connection verification failed for endpoint %s: %v", req.Endpoint, err)
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{
+			"error":  fmt.Sprintf("failed to connect to MCP server: %v", err),
+			"status": "failed",
+		})
+	}
+
+	// Try to list tools to verify MCP server is responsive
+	tools, err := mcpClient.ListTools(connCtx)
+	if err != nil {
+		logging.Warn(context.Background(), "warning: MCP server connected but failed to list tools for endpoint %s: %v", req.Endpoint, err)
+		// Connection is successful but tool listing failed - still consider it connected
+	}
+
+	_ = mcpClient.Disconnect(connCtx)
+
+	logging.Info(context.Background(), "MCP server verification successful for endpoint: %s", req.Endpoint)
+
+	// Prepare response
+	response := map[string]interface{}{
+		"success":  true,
+		"status":   "connected",
+		"endpoint": req.Endpoint,
+	}
+	if req.Name != "" {
+		response["name"] = req.Name
+	}
+	if tools != nil {
+		toolNames := make([]string, len(tools))
+		for i, t := range tools {
+			toolNames[i] = t.Name
+		}
+		response["tools_count"] = len(tools)
+		response["tools"] = toolNames
+	}
+
+	return c.JSON(http.StatusOK, response)
+}
+
+// SyncMCPSkills syncs skills from all MCP clients to the skills registry.
+func (s *server) SyncMCPSkills(c echo.Context) error {
 	ctx := c.Request().Context()
 
 	// List skills from all MCP clients
