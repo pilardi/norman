@@ -101,9 +101,9 @@ func (r *Registry) Register(name string, entry RegistryEntry) error {
 		for ws := range workspaceSet {
 			entry.InstalledInWorkspaces = append(entry.InstalledInWorkspaces, ws)
 		}
-	} else {
-		r.entries[name] = entry
 	}
+	
+	r.entries[name] = entry
 
 	return r.Save()
 }
