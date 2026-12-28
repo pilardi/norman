@@ -265,7 +265,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 		Step:    intPtr(1),
 	})
 
-	skillsToActivate := l.resolveSkills(task.Prompt, nil, nil)
+	skillsToActivate := l.resolveSkills(ctx, task.Prompt, nil, nil)
 	if l.activator != nil {
 		for _, name := range skillsToActivate {
 			_, err := l.activator.Activate(ctx, name, nil) // nil = local venv fallback
@@ -1194,7 +1194,7 @@ func (l *Loop) pushCompletion(ctx context.Context, task *Task) {
 }
 
 // resolveSkills determines which skills should be activated for a given prompt.
-func (l *Loop) resolveSkills(prompt string, explicitSkills *[]string, excludeSkills *[]string) []string {
+func (l *Loop) resolveSkills(ctx context.Context, prompt string, explicitSkills *[]string, excludeSkills *[]string) []string {
 	var result []string
 
 	if l.activator == nil {
@@ -1226,11 +1226,49 @@ func (l *Loop) resolveSkills(prompt string, explicitSkills *[]string, excludeSki
 		return result
 	}
 
+	// Dynamic MCP skill discovery: query the MCPRegistry for available skills/tools
+	// This ensures MCP skills are available for keyword matching even if not pre-synced
+	mcpSkills := make(map[string]skills.SkillEntry)
+	if l.mcpRegistry != nil {
+		skillsByClient, err := l.mcpRegistry.ListAllSkills(ctx)
+		if err == nil && len(skillsByClient) > 0 {
+			for _, mcpSkillsList := range skillsByClient {
+				for _, mcpSkill := range mcpSkillsList {
+					// Create a temporary skill entry for the MCP skill
+					entry := skills.SkillEntry{
+						Name:        mcpSkill.Name,
+						Description: mcpSkill.Description,
+						Activation:  "on_demand",
+						Tools:       make([]skills.ToolDef, 0),
+					}
+					for _, toolDef := range mcpSkill.Tools {
+						entry.Tools = append(entry.Tools, skills.ToolDef{
+							Name:        toolDef.Name,
+							Description: toolDef.Description,
+						})
+					}
+					mcpSkills[mcpSkill.Name] = entry
+				}
+			}
+		}
+	}
+
 	// Match on keywords from the prompt against skill names/descriptions
 	keywords := extractKeywords(prompt)
 
 	// For MVP: iterate over the full registry and match skills by keyword overlap
 	for _, entry := range l.activator.Registry() {
+		// Check exclude_skills first
+		if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
+			continue
+		}
+		if skills.MatchSkill(entry, keywords) {
+			result = append(result, entry.Name)
+		}
+	}
+
+	// Also match against dynamically discovered MCP skills
+	for _, entry := range mcpSkills {
 		// Check exclude_skills first
 		if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
 			continue
@@ -1250,6 +1288,16 @@ func (l *Loop) resolveSkills(prompt string, explicitSkills *[]string, excludeSki
 			Tags:    l.workspaceDef.Tags,
 		}
 		for _, entry := range l.activator.Registry() {
+			// Check exclude_skills first
+			if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
+				continue
+			}
+			if !contains(result, entry.Name) && skills.MatchSkillWithWorkspace(entry, keywords, wsCtx) {
+				result = append(result, entry.Name)
+			}
+		}
+		// Also match MCP skills against workspace context
+		for _, entry := range mcpSkills {
 			// Check exclude_skills first
 			if excludeSkillsSet != nil && excludeSkillsSet[entry.Name] {
 				continue
