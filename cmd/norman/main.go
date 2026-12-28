@@ -611,6 +611,7 @@ Usage: norman mcp <subcommand> [args...]
 
 Commands:
   list    List registered MCP servers
+  get     Get details of a specific MCP server
   add     Add a new MCP server
   remove  Remove an MCP server
   sync    Sync MCP skills to the skills registry
@@ -621,6 +622,25 @@ Commands:
 						Aliases: []string{"ls"},
 						Usage:   "List registered MCP servers",
 						Action:  listMCPServers,
+					},
+					{
+						Name:    "get",
+						Aliases: []string{"show"},
+						Usage:   "Get details of a specific MCP server",
+						Description: `Get details of a specific MCP server including tools and schemas.
+
+Usage: norman mcp get <name>
+
+Examples:
+  norman mcp get my-mcp`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := getMCPServerDetails(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
 					},
 					{
 						Name:  "add",

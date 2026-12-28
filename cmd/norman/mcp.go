@@ -265,3 +265,60 @@ func verifyMCPServer(ctx context.Context, cmd *cli.Command) error {
 
 	return nil
 }
+
+// getMCPServerDetails gets the details of a specific MCP server.
+func getMCPServerDetails(ctx context.Context, cmd *cli.Command) error {
+	name := cmd.Args().First()
+	if name == "" {
+		return fmt.Errorf("usage: norman mcp get <name>")
+	}
+
+	c, err := client.GetProtocolClient()
+	if err != nil {
+		return fmt.Errorf("failed to create API client: %w", err)
+	}
+
+	resp, err := c.GetMCPServerDetails(ctx, name)
+	if err != nil {
+		return fmt.Errorf("failed to get MCP server details: %w", err)
+	}
+
+	parsed, err := protocol.ParseGetMCPServerDetailsResponse(resp)
+	if err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if parsed.GetJSON200() == nil {
+		body := string(parsed.GetBody())
+		return fmt.Errorf("failed to get MCP server details: status %d, body: %s", resp.StatusCode, body)
+	}
+
+	details := parsed.GetJSON200()
+
+	fmt.Printf("MCP Server Details: %s\n", *details.Name)
+	fmt.Printf("  Endpoint: %s\n", *details.Endpoint)
+	fmt.Printf("  Status: %s\n", *details.Status)
+	fmt.Printf("  Tools available: %d\n", *details.ToolsCount)
+
+	if details.Tools != nil && len(*details.Tools) > 0 {
+		fmt.Println("  Tools:")
+		for _, tool := range *details.Tools {
+			toolName := "unknown"
+			if tool.Name != nil {
+				toolName = *tool.Name
+			}
+
+			fmt.Printf("    - %s", toolName)
+			if tool.Description != nil && *tool.Description != "" {
+				fmt.Printf(": %s", *tool.Description)
+			}
+			fmt.Println()
+
+			if tool.Parameters != nil && len(*tool.Parameters) > 0 {
+				fmt.Printf("      Parameters: %v\n", *tool.Parameters)
+			}
+		}
+	}
+
+	return nil
+}
