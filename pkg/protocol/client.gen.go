@@ -145,6 +145,11 @@ type ClientInterface interface {
 	// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
 	RemoveMCPServer(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetMCPServerDetails Get details of a specific MCP server
+	//
+	// Corresponds with GET /api/mcp/servers/{name} (the `GetMCPServerDetails` operationId).
+	GetMCPServerDetails(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SyncMCPSkills Sync MCP skills to the skills registry
 	//
 	// Corresponds with POST /api/mcp/skills/sync (the `SyncMCPSkills` operationId).
@@ -720,6 +725,21 @@ func (c *Client) VerifyMCPServer(ctx context.Context, body VerifyMCPServerJSONRe
 // Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
 func (c *Client) RemoveMCPServer(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMCPServerRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMCPServerDetails Get details of a specific MCP server
+//
+// Corresponds with GET /api/mcp/servers/{name} (the `GetMCPServerDetails` operationId).
+func (c *Client) GetMCPServerDetails(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPServerDetailsRequest(c.Server, name)
 	if err != nil {
 		return nil, err
 	}
@@ -2105,6 +2125,40 @@ func NewRemoveMCPServerRequest(server string, name string) (*http.Request, error
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPServerDetailsRequest constructs an http.Request for the GetMCPServerDetails method
+func NewGetMCPServerDetailsRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/mcp/servers/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -4324,6 +4378,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /api/mcp/servers/{name} (the `RemoveMCPServer` operationId).
 	RemoveMCPServerWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*RemoveMCPServerResponse, error)
 
+	// GetMCPServerDetailsWithResponse Get details of a specific MCP server
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/mcp/servers/{name} (the `GetMCPServerDetails` operationId).
+	GetMCPServerDetailsWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetMCPServerDetailsResponse, error)
+
 	// SyncMCPSkillsWithResponse Sync MCP skills to the skills registry
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5074,6 +5135,67 @@ func (r RemoveMCPServerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RemoveMCPServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetMCPServerDetailsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Endpoint *string                                       `json:"endpoint,omitempty"`
+		Name     *string                                       `json:"name,omitempty"`
+		Status   *GetMCPServerDetails200JSONResponseBodyStatus `json:"status,omitempty"`
+		Tools    *[]struct {
+			Description *string         `json:"description,omitempty"`
+			Name        *string         `json:"name,omitempty"`
+			Parameters  *map[string]any `json:"parameters,omitempty"`
+		} `json:"tools,omitempty"`
+		ToolsCount *int `json:"tools_count,omitempty"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMCPServerDetailsResponse) GetJSON200() *struct {
+	Endpoint *string                                       `json:"endpoint,omitempty"`
+	Name     *string                                       `json:"name,omitempty"`
+	Status   *GetMCPServerDetails200JSONResponseBodyStatus `json:"status,omitempty"`
+	Tools    *[]struct {
+		Description *string         `json:"description,omitempty"`
+		Name        *string         `json:"name,omitempty"`
+		Parameters  *map[string]any `json:"parameters,omitempty"`
+	} `json:"tools,omitempty"`
+	ToolsCount *int `json:"tools_count,omitempty"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMCPServerDetailsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPServerDetailsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPServerDetailsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMCPServerDetailsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7282,6 +7404,19 @@ func (c *ClientWithResponses) RemoveMCPServerWithResponse(ctx context.Context, n
 	return ParseRemoveMCPServerResponse(rsp)
 }
 
+// GetMCPServerDetailsWithResponse Get details of a specific MCP server
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/mcp/servers/{name} (the `GetMCPServerDetails` operationId).
+func (c *ClientWithResponses) GetMCPServerDetailsWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetMCPServerDetailsResponse, error) {
+	rsp, err := c.GetMCPServerDetails(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPServerDetailsResponse(rsp)
+}
+
 // SyncMCPSkillsWithResponse Sync MCP skills to the skills registry
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8355,6 +8490,45 @@ func ParseRemoveMCPServerResponse(rsp *http.Response) (*RemoveMCPServerResponse,
 	response := &RemoveMCPServerResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPServerDetailsResponse parses an HTTP response from a GetMCPServerDetailsWithResponse call
+func ParseGetMCPServerDetailsResponse(rsp *http.Response) (*GetMCPServerDetailsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPServerDetailsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Endpoint *string                                       `json:"endpoint,omitempty"`
+			Name     *string                                       `json:"name,omitempty"`
+			Status   *GetMCPServerDetails200JSONResponseBodyStatus `json:"status,omitempty"`
+			Tools    *[]struct {
+				Description *string         `json:"description,omitempty"`
+				Name        *string         `json:"name,omitempty"`
+				Parameters  *map[string]any `json:"parameters,omitempty"`
+			} `json:"tools,omitempty"`
+			ToolsCount *int `json:"tools_count,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
 	}
 
 	return response, nil

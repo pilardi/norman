@@ -611,6 +611,7 @@ Usage: norman mcp <subcommand> [args...]
 
 Commands:
   list    List registered MCP servers
+  get     Get details of a specific MCP server
   add     Add a new MCP server
   remove  Remove an MCP server
   sync    Sync MCP skills to the skills registry
@@ -623,6 +624,25 @@ Commands:
 						Action:  listMCPServers,
 					},
 					{
+						Name:    "get",
+						Aliases: []string{"show"},
+						Usage:   "Get details of a specific MCP server",
+						Description: `Get details of a specific MCP server including tools and schemas.
+
+Usage: norman mcp get <name>
+
+Examples:
+  norman mcp get my-mcp`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := getMCPServerDetails(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
 						Name:  "add",
 						Usage: "Add a new MCP server",
 						Description: `Add a new MCP server dynamically.
@@ -630,12 +650,46 @@ Commands:
 Usage: norman mcp add <name> --endpoint <url>
 
 Examples:
-  norman mcp add my-mcp --endpoint http://localhost:8080/sse`,
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type bearer --bearer-token <token>
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type api_key --api-key-header X-API-Key --api-key-value <key>
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type tls_client_cert --tls-cert <cert_pem> --tls-key <key_pem>`,
 						Flags: []cli.Flag{
 							&cli.StringFlag{
 								Name:     "endpoint",
 								Usage:    "MCP server endpoint URL",
 								Required: true,
+							},
+							&cli.StringFlag{
+								Name:    "auth-type",
+								Usage:   "Authentication type: none, bearer, api_key, tls_client_cert",
+								Value:   "none",
+								Aliases: []string{"auth"},
+							},
+							&cli.StringFlag{
+								Name:    "api-key-header",
+								Usage:   "Header name for API key (default: X-API-Key)",
+								Aliases: []string{"api-key-h"},
+							},
+							&cli.StringFlag{
+								Name:    "api-key-value",
+								Usage:   "API key value",
+								Aliases: []string{"api-key"},
+							},
+							&cli.StringFlag{
+								Name:    "bearer-token",
+								Usage:   "Bearer token for authentication",
+								Aliases: []string{"token"},
+							},
+							&cli.StringFlag{
+								Name:    "tls-cert",
+								Usage:   "TLS client certificate content (PEM format)",
+								Aliases: []string{"cert"},
+							},
+							&cli.StringFlag{
+								Name:    "tls-key",
+								Usage:   "TLS client private key content (PEM format)",
+								Aliases: []string{"key"},
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {

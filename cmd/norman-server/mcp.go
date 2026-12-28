@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"time"
@@ -15,8 +16,33 @@ import (
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
 type AddMCPServerRequest struct {
-	Name     string `json:"name"`
-	Endpoint string `json:"endpoint"`
+	Name         string `json:"name"`
+	Endpoint     string `json:"endpoint"`
+	AuthType     string `json:"auth_type,omitempty"`
+	APIKeyHeader string `json:"api_key_header,omitempty"`
+	APIKeyValue  string `json:"api_key_value,omitempty"`
+	BearerToken  string `json:"bearer_token,omitempty"`
+	TLSCert      string `json:"tls_cert,omitempty"`
+	TLSKey       string `json:"tls_key,omitempty"`
+}
+
+// authTransport is a custom HTTP transport that adds authentication headers to requests.
+type authTransport struct {
+	base       http.RoundTripper
+	authType   string // "Bearer" or "header"
+	authHeader string // if authType is "header"
+	authValue  string
+}
+
+func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Clone the request to avoid modifying the original
+	reqClone := req.Clone(req.Context())
+	if t.authType == "Bearer" {
+		reqClone.Header.Set("Authorization", "Bearer "+t.authValue)
+	} else if t.authType == "header" && t.authHeader != "" {
+		reqClone.Header.Set(t.authHeader, t.authValue)
+	}
+	return t.base.RoundTrip(reqClone)
 }
 
 // AddMCPServer dynamically registers an MCP server endpoint and connects to it.
@@ -33,10 +59,59 @@ func (s *server) AddMCPServer(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 	}
 
+	// Create base HTTP client with custom transport if authentication is provided
+	var httpClient *http.Client
+	baseTransport := &http.Transport{
+		TLSClientConfig: &tls.Config{},
+	}
+
+	if req.AuthType == "bearer" && req.BearerToken != "" {
+		customTransport := &authTransport{
+			base:      baseTransport,
+			authType:  "Bearer",
+			authValue: req.BearerToken,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if req.AuthType == "api_key" && req.APIKeyValue != "" {
+		headerName := req.APIKeyHeader
+		if headerName == "" {
+			headerName = "X-API-Key"
+		}
+		customTransport := &authTransport{
+			base:       baseTransport,
+			authType:   "header",
+			authHeader: headerName,
+			authValue:  req.APIKeyValue,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if req.AuthType == "tls_client_cert" && req.TLSCert != "" && req.TLSKey != "" {
+		// Parse TLS cert and key
+		cert, err := tls.X509KeyPair([]byte(req.TLSCert), []byte(req.TLSKey))
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid TLS cert/key: %v", err)})
+		}
+		baseTransport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				Certificates:       []tls.Certificate{cert},
+				InsecureSkipVerify: false,
+			},
+		}
+		httpClient = &http.Client{
+			Transport: baseTransport,
+		}
+	} else {
+		// No auth, use nil to let SSEClientTransport use http.DefaultClient
+		httpClient = nil
+	}
+
 	// Initialize MCP client
 	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint)
+	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
@@ -81,6 +156,69 @@ func (s *server) ListMCPServers(c echo.Context) error {
 	return c.JSON(http.StatusOK, servers)
 }
 
+// GetMCPServerDetails returns the details of a specific MCP server.
+func (s *server) GetMCPServerDetails(c echo.Context, name string) error {
+	if name == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+	}
+
+	registry := s.loop.MCPRegistry()
+	client := registry.GetClient(name)
+	if client == nil {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "MCP server not found"})
+	}
+
+	// Get server details
+	endpoint := client.Endpoint()
+
+	// Check client status
+	isActive := client.Active()
+
+	// List tools to get details
+	tools, err := client.ListTools(c.Request().Context())
+	toolsCount := 0
+	toolsDetails := make([]map[string]any, 0)
+
+	if err == nil && tools != nil {
+		toolsCount = len(tools)
+		toolsDetails = make([]map[string]any, len(tools))
+		for i, t := range tools {
+			toolDetail := map[string]any{
+				"name": t.Name,
+			}
+			if t.Description != "" {
+				toolDetail["description"] = t.Description
+			}
+			if t.Parameters != nil {
+				toolDetail["parameters"] = t.Parameters
+			}
+			toolsDetails[i] = toolDetail
+		}
+	}
+
+	status := "disconnected"
+	if isActive {
+		if err == nil && tools != nil {
+			status = "connected"
+		} else {
+			status = "error"
+		}
+	}
+
+	response := map[string]any{
+		"name":        name,
+		"endpoint":    endpoint,
+		"status":      status,
+		"tools_count": toolsCount,
+	}
+
+	if toolsCount > 0 {
+		response["tools"] = toolsDetails
+	}
+
+	return c.JSON(http.StatusOK, response)
+}
+
 // RemoveMCPServer removes an MCP server from the registry.
 func (s *server) RemoveMCPServer(c echo.Context, name string) error {
 	if name == "" {
@@ -115,7 +253,7 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 
 	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint)
+	mcpClient := mcp.NewClient(impl, req.Endpoint, nil)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
@@ -184,12 +322,21 @@ func (s *server) SyncMCPSkills(c echo.Context) error {
 	syncedCount := 0
 	for mcpServerKey, skills := range skillsByClient {
 		for _, skill := range skills {
-			// Extract tool names from skill.Tools
-			toolNames := make([]string, len(skill.Tools))
-			copy(toolNames, skill.Tools)
+			// Extract tool names and tool schemas from skill.Tools
+			toolNames := make([]string, 0, len(skill.Tools))
+			toolSchemas := make(map[string]map[string]any)
+
+			for _, toolDef := range skill.Tools {
+				toolNames = append(toolNames, toolDef.Name)
+
+				// Store tool schema if parameters are available
+				if toolDef.Parameters != nil {
+					toolSchemas[toolDef.Name] = toolDef.Parameters
+				}
+			}
 
 			// Register the MCP skill in the skills registry
-			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames)
+			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames, toolSchemas)
 			if err != nil {
 				logging.Warn(ctx, "warning: failed to register MCP skill %s: %v", skill.Name, err)
 				continue

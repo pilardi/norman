@@ -1201,7 +1201,7 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_call",
-			Description: "Invoke a tool on the connected MCP server by name with typed arguments.",
+			Description: "Invoke a tool on the connected MCP server by name with typed arguments. IMPORTANT: Before calling this tool, you MUST first call 'mcp_list_tools' with the same server_name/endpoint to discover the available tools and their parameter schemas. Then use the discovered schema to construct the 'arguments' object for this tool.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -1215,17 +1215,49 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 					},
 					"name": map[string]interface{}{
 						"type":        "string",
-						"description": "The name of the MCP tool to invoke (e.g., 'search_files')",
+						"description": "The name of the MCP tool to invoke (e.g., 'search_files'). MUST be discovered first via 'mcp_list_tools'.",
 					},
 					"arguments": map[string]interface{}{
 						"type":        "object",
-						"description": "Typed arguments to pass to the tool (schema depends on the target tool)",
+						"description": "Typed arguments to pass to the tool. The schema for these arguments MUST be discovered first by calling 'mcp_list_tools' with the same server_name/endpoint. Do not guess the parameters.",
 					},
 				},
 				"required":             []string{"name"},
 				"additionalProperties": false,
 			}),
 		})
+
+		// Dynamically inject discovered MCP tools into the LLM's tool definitions.
+		// After mcp_list_tools is called, the tools are cached in the MCP clients.
+		// We retrieve the cached tools and add them as llm.Tool definitions for the next turn.
+		if l.mcpRegistry != nil {
+			discoveredToolsByClient := l.mcpRegistry.ListAllTools()
+			for _, toolsList := range discoveredToolsByClient {
+				for _, toolDef := range toolsList {
+					var params *api.Schema
+					if toolDef.Parameters != nil {
+						// Convert map[string]any to *api.Schema
+						params = mapToAPISchema(toolDef.Parameters)
+					} else {
+						params = makeSchema(map[string]interface{}{
+							"type": "object",
+							"properties": map[string]interface{}{
+								"args": map[string]interface{}{
+									"type":        "string",
+									"description": "Tool-specific arguments",
+								},
+							},
+							"additionalProperties": false,
+						})
+					}
+					tools = append(tools, llm.Tool{
+						Name:        toolDef.Name,
+						Description: toolDef.Description,
+						Parameters:  params,
+					})
+				}
+			}
+		}
 	}
 
 	if l.activator == nil {
@@ -1364,6 +1396,22 @@ func getString(m map[string]interface{}, key string) string {
 		return v
 	}
 	return ""
+}
+
+// mapToAPISchema converts a raw map[string]any into a typed *api.Schema.
+// This is used to convert MCP tool parameters to LLM tool schemas.
+func mapToAPISchema(m map[string]any) *api.Schema {
+	if m == nil {
+		return nil
+	}
+
+	// Convert map[string]any to map[string]interface{} for reuse with makeSchema
+	mStrAny := make(map[string]interface{})
+	for k, v := range m {
+		mStrAny[k] = v
+	}
+
+	return makeSchema(mStrAny)
 }
 
 // buildMessages assembles conversation messages from session history, raw sources, and skills.

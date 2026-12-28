@@ -20,27 +20,30 @@ type ToolDef struct {
 
 // Skill represents a discovered skill from an MCP server.
 type Skill struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Tools       []string `json:"tools,omitempty"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Tools       []ToolDef `json:"tools,omitempty"`
 }
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
-	mu       sync.RWMutex
-	endpoint string
-	client   *mcp.Client
-	session  *mcp.ClientSession
-	tools    []ToolDef
-	active   bool
+	mu         sync.RWMutex
+	endpoint   string
+	client     *mcp.Client
+	session    *mcp.ClientSession
+	tools      []ToolDef
+	skills     []Skill
+	active     bool
+	httpClient *http.Client
 }
 
-// NewClient creates a new MCP client wrapper with the given endpoint URL.
-func NewClient(impl *mcp.Implementation, endpoint string) *Client {
+// NewClient creates a new MCP client wrapper with the given endpoint URL and optional HTTP client.
+func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client) *Client {
 	return &Client{
-		endpoint: endpoint,
-		client:   mcp.NewClient(impl, nil),
-		active:   false,
+		endpoint:   endpoint,
+		client:     mcp.NewClient(impl, nil),
+		httpClient: httpClient,
+		active:     false,
 	}
 }
 
@@ -53,7 +56,10 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("client already connected")
 	}
 
-	transport := &mcp.SSEClientTransport{Endpoint: c.endpoint}
+	transport := &mcp.SSEClientTransport{
+		Endpoint:   c.endpoint,
+		HTTPClient: c.httpClient,
+	}
 	session, err := c.client.Connect(ctx, transport, nil)
 	if err != nil {
 		return fmt.Errorf("connect to MCP endpoint %s: %w", c.endpoint, err)
@@ -151,6 +157,29 @@ func (c *Client) Tools() []ToolDef {
 	return tools
 }
 
+// Skills returns the cached skill definitions discovered at last ListSkills call.
+func (c *Client) Skills() []Skill {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	skills := make([]Skill, len(c.skills))
+	copy(skills, c.skills)
+	return skills
+}
+
+// SetCachedSkills sets the cached skill definitions for testing purposes.
+func (c *Client) SetCachedSkills(skills []Skill) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.skills = skills
+}
+
+// SetCachedTools sets the cached tool definitions for testing purposes.
+func (c *Client) SetCachedTools(tools []ToolDef) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tools = tools
+}
+
 // Endpoints returns the configured endpoint URL.
 func (c *Client) Endpoint() string {
 	return c.endpoint
@@ -188,15 +217,27 @@ func (c *Client) ListSkills(ctx context.Context) ([]Skill, error) {
 		}
 	}
 
+	var skills []Skill
+
 	// If a skills listing tool is found, call it to get the list of skills
 	if skillsListTool != "" {
-		return c.listSkillsViaTool(ctx, skillsListTool)
+		skills, err = c.listSkillsViaTool(ctx, skillsListTool)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Otherwise, filter tools for skill naming conventions:
+		// - Tools named `skill:<skill_name>:<action>`
+		// - Tools with `skill:` prefix or namespace
+		skills = c.listSkillsFromToolPatterns(tools)
 	}
 
-	// Otherwise, filter tools for skill naming conventions:
-	// - Tools named `skill:<skill_name>:<action>`
-	// - Tools with `skill:` prefix or namespace
-	return c.listSkillsFromToolPatterns(tools), nil
+	// Cache the skills
+	c.mu.Lock()
+	c.skills = skills
+	c.mu.Unlock()
+
+	return skills, nil
 }
 
 // listSkillsViaTool calls a skills listing tool to get the list of skills.
@@ -256,11 +297,11 @@ func (c *Client) listSkillsFromToolPatterns(tools []ToolDef) []Skill {
 			if skillMap[skillName] == nil {
 				skillMap[skillName] = &Skill{
 					Name:  skillName,
-					Tools: make([]string, 0),
+					Tools: make([]ToolDef, 0),
 				}
 			}
 
-			skillMap[skillName].Tools = append(skillMap[skillName].Tools, name)
+			skillMap[skillName].Tools = append(skillMap[skillName].Tools, t)
 
 			// Use the tool's description as the skill description if not already set
 			if skillMap[skillName].Description == "" && t.Description != "" {

@@ -8,7 +8,7 @@ import (
 )
 
 func TestNewClient(t *testing.T) {
-	client := NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, "http://localhost:3001/mcp")
+	client := NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, "http://localhost:3001/mcp", nil)
 	if client == nil {
 		t.Fatal("NewClient returned nil")
 	}
@@ -18,7 +18,7 @@ func TestNewClient(t *testing.T) {
 }
 
 func TestSetEndpoint(t *testing.T) {
-	client := NewClient(&mcp.Implementation{Name: "test"}, "")
+	client := NewClient(&mcp.Implementation{Name: "test"}, "", nil)
 	client.SetEndpoint("http://localhost:3001/mcp")
 	if client.Endpoint() != "http://localhost:3001/mcp" {
 		t.Errorf("expected endpoint, got %s", client.Endpoint())
@@ -26,7 +26,7 @@ func TestSetEndpoint(t *testing.T) {
 }
 
 func TestConnectDisconnect(t *testing.T) {
-	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp")
+	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp", nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500)
 	defer cancel()
@@ -51,7 +51,7 @@ func TestConnectDisconnect(t *testing.T) {
 }
 
 func TestCallToolNotConnected(t *testing.T) {
-	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp")
+	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp", nil)
 	_, err := client.CallTool(context.Background(), "mytool", nil)
 	if err == nil {
 		t.Error("expected error when not connected")
@@ -59,7 +59,7 @@ func TestCallToolNotConnected(t *testing.T) {
 }
 
 func TestListToolsNotConnected(t *testing.T) {
-	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp")
+	client := NewClient(&mcp.Implementation{Name: "test"}, "http://localhost:3001/mcp", nil)
 	_, err := client.ListTools(context.Background())
 	if err == nil {
 		t.Error("expected error when not connected")

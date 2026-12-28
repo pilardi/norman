@@ -119,11 +119,24 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 # Add a new MCP server
 ./dist/norman mcp add <name> --endpoint <url>
 
+# Add a new MCP server with authentication
+# Bearer token auth:
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type bearer --bearer-token <token>
+
+# API key auth:
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type api_key --api-key-header X-API-Key --api-key-value <key>
+
+# TLS client cert auth:
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type tls_client_cert --tls-cert <cert_pem> --tls-key <key_pem>
+
 # Remove an MCP server
 ./dist/norman mcp remove <name>
 
 # Sync MCP skills to the skills registry
 ./dist/norman mcp sync
+
+# Get details of a specific MCP server including tools and schemas
+./dist/norman mcp get <name>
 
 # Verify MCP server connectivity (by name or endpoint)
 ./dist/norman mcp verify <name_or_endpoint>

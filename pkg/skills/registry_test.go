@@ -295,7 +295,11 @@ func TestRegistryRegisterMCPSkill(t *testing.T) {
 	defer teardownTestRegistry(tmpDir)
 
 	// Register an MCP skill
-	err := registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1", "tool2"})
+	toolSchemas := map[string]map[string]any{
+		"tool1": {"type": "object", "properties": map[string]any{"arg1": map[string]any{"type": "string"}}},
+		"tool2": {"type": "object", "properties": map[string]any{"arg2": map[string]any{"type": "integer"}}},
+	}
+	err := registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1", "tool2"}, toolSchemas)
 	require.NoError(t, err)
 
 	entry, ok := registry.GetEntry("mcp-skill")
@@ -306,6 +310,7 @@ func TestRegistryRegisterMCPSkill(t *testing.T) {
 	assert.Equal(t, "mcp-server-1", entry.MCPServerKey)
 	assert.ElementsMatch(t, []string{"tool1", "tool2"}, entry.Tools)
 	assert.Empty(t, entry.InstalledInWorkspaces)
+	assert.Equal(t, toolSchemas, entry.ToolSchemas)
 }
 
 func TestRegistryRegisterMCPSkillMergeWorkspaces(t *testing.T) {
@@ -322,7 +327,11 @@ func TestRegistryRegisterMCPSkillMergeWorkspaces(t *testing.T) {
 	require.NoError(t, err)
 
 	// Register as MCP skill (should merge workspaces)
-	err = registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1", "tool2"})
+	toolSchemas := map[string]map[string]any{
+		"tool1": {"type": "object", "properties": map[string]any{"arg1": map[string]any{"type": "string"}}},
+		"tool2": {"type": "object", "properties": map[string]any{"arg2": map[string]any{"type": "integer"}}},
+	}
+	err = registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1", "tool2"}, toolSchemas)
 	require.NoError(t, err)
 
 	entry, ok := registry.GetEntry("mcp-skill")
@@ -333,6 +342,7 @@ func TestRegistryRegisterMCPSkillMergeWorkspaces(t *testing.T) {
 	assert.Equal(t, "mcp-server-1", entry.MCPServerKey)
 	assert.ElementsMatch(t, []string{"tool1", "tool2"}, entry.Tools)
 	assert.ElementsMatch(t, []string{"ws1", "ws2"}, entry.InstalledInWorkspaces)
+	assert.Equal(t, toolSchemas, entry.ToolSchemas)
 }
 
 func TestRegistryGetMCPSkills(t *testing.T) {
@@ -349,11 +359,15 @@ func TestRegistryGetMCPSkills(t *testing.T) {
 	require.NoError(t, err)
 
 	// Register an MCP skill
-	err = registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1", "tool2"})
+	toolSchemas := map[string]map[string]any{
+		"tool1": {"type": "object", "properties": map[string]any{"arg1": map[string]any{"type": "string"}}},
+	}
+	err = registry.RegisterMCPSkill("mcp-skill", "mcp-server-1", "MCP skill description", []string{"tool1"}, toolSchemas)
 	require.NoError(t, err)
 
 	mcpSkills := registry.GetMCPSkills()
 	assert.Len(t, mcpSkills, 1)
 	assert.Contains(t, mcpSkills, "mcp-skill")
 	assert.Equal(t, "mcp-server-1", mcpSkills["mcp-skill"].MCPServerKey)
+	assert.Equal(t, toolSchemas, mcpSkills["mcp-skill"].ToolSchemas)
 }
