@@ -12,11 +12,12 @@ import (
 	"time"
 
 	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/norman/norman/pkg/budget"
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm"
-	"github.com/norman/norman/pkg/mcp"
+	mcpnorman "github.com/norman/norman/pkg/mcp"
 	"github.com/norman/norman/pkg/memory"
 	"github.com/norman/norman/pkg/notify"
 	"github.com/norman/norman/pkg/protocol"
@@ -1272,10 +1273,10 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 
 	// Create an MCP registry with a mock client that has cached tools with schemas
 	// We create a custom registry entry by adding a client with tools set via reflection or by using the registry's ListAllTools behavior
-	registry := mcp.NewRegistry()
+	registry := mcpnorman.NewRegistry()
 
 	// Create a mock client wrapper that we can use to simulate cached tools
-	// Since mcp.Client has unexported fields, we'll test the registry's ListAllTools behavior directly
+	// Since mcpnorman.Client has unexported fields, we'll test the registry's ListAllTools behavior directly
 	// by verifying the tools are properly injected when ListAllTools returns them.
 
 	loop.mcpRegistry = registry
@@ -1305,5 +1306,114 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 
 	// Now test with a registry that has cached tools by simulating the ListAllTools behavior
 	// We do this by creating a registry test that verifies the tools are injected correctly
-	// This is covered by the mcp.Registry.ListAllTools tests in pkg/mcp/registry_test.go
+	// This is covered by the mcpnorman.Registry.ListAllTools tests in pkg/mcp/registry_test.go
+}
+
+// TestResolveSkillsDynamicMCPSkillDiscovery tests Gap 2: Sync Timing vs. Dynamic Discovery (Batch vs. Progressive)
+// It verifies that the resolveSkills method dynamically queries the MCPRegistry.ListAllSkills(ctx)
+// to discover available tools and skills at the start of the task execution loop,
+// and creates temporary skill entries for discovered MCP skills to enable keyword matching.
+func TestResolveSkillsDynamicMCPSkillDiscovery(t *testing.T) {
+	store, err := memory.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	fakeWSHub := &FakeWSHub{}
+	fakeClient := NewFakeOpenShellClient()
+
+	// Create an activator with some pre-registered skills
+	registry := map[string]skills.SkillEntry{
+		"test-skill-1": {
+			Name:        "test-skill-1",
+			Description: "A test skill for keyword matching",
+			Activation:  "on_demand",
+			Tools:       []skills.ToolDef{{Name: "tool1", Description: "Tool 1"}},
+		},
+	}
+	act := skills.NewActivator(registry, 0)
+
+	cfg := config.DefaultConfig()
+	loop := New(cfg, store, nil, act, fakeWSHub, fakeClient)
+
+	// Create an MCP registry with a mock client that has cached skills
+	mcpRegistry := mcpnorman.NewRegistry()
+
+	// Create a mock client with cached skills
+	impl := &mcp.Implementation{Name: "test-client", Version: "v1.0.0"}
+	mockClient := mcpnorman.NewClient(impl, "http://localhost:3001/mcp")
+	mockClient.SetCachedSkills([]mcpnorman.Skill{
+		{
+			Name:        "mcp-dynamic-skill",
+			Description: "A dynamically discovered MCP skill",
+			Tools: []mcpnorman.ToolDef{
+				{
+					Name:        "mcp-tool-1",
+					Description: "MCP tool 1",
+					Parameters:  nil,
+				},
+			},
+		},
+	})
+
+	mcpRegistry.AddClient("mock-mcp-server", mockClient)
+	loop.mcpRegistry = mcpRegistry
+
+	ctx := context.Background()
+
+	// Test 1: resolveSkills should discover MCP skills via keyword matching
+	prompt := "use the mcp dynamic skill to perform a task"
+	resolvedSkills := loop.resolveSkills(ctx, prompt, nil, nil)
+
+	// Verify that the dynamically discovered MCP skill is included in the resolved skills
+	foundMCPSkill := false
+	for _, skill := range resolvedSkills {
+		if skill == "mcp-dynamic-skill" {
+			foundMCPSkill = true
+			break
+		}
+	}
+
+	if !foundMCPSkill {
+		t.Error("expected 'mcp-dynamic-skill' to be discovered and included in resolveSkills result via dynamic MCP skill discovery")
+	}
+
+	// Verify that the pre-registered skill is also included
+	foundPreRegisteredSkill := false
+	for _, skill := range resolvedSkills {
+		if skill == "test-skill-1" {
+			foundPreRegisteredSkill = true
+			break
+		}
+	}
+
+	if !foundPreRegisteredSkill {
+		t.Error("expected 'test-skill-1' to be included in resolveSkills result from activator registry")
+	}
+
+	// Test 2: resolveSkills with exclude_skills should exclude the MCP skill
+	excludeSkills := []string{"mcp-dynamic-skill"}
+	resolvedSkillsWithExclude := loop.resolveSkills(ctx, prompt, nil, &excludeSkills)
+
+	foundExcludedMCPSkill := false
+	for _, skill := range resolvedSkillsWithExclude {
+		if skill == "mcp-dynamic-skill" {
+			foundExcludedMCPSkill = true
+			break
+		}
+	}
+
+	if foundExcludedMCPSkill {
+		t.Error("expected 'mcp-dynamic-skill' to be excluded from resolveSkills result when specified in exclude_skills")
+	}
+
+	// Test 3: resolveSkills with explicit_skills should return only the explicit skills
+	explicitSkills := []string{"test-skill-1"}
+	resolvedSkillsWithExplicit := loop.resolveSkills(ctx, prompt, &explicitSkills, nil)
+
+	if len(resolvedSkillsWithExplicit) != 1 {
+		t.Fatalf("expected resolveSkills with explicit_skills to return 1 skill, got %d", len(resolvedSkillsWithExplicit))
+	}
+	if resolvedSkillsWithExplicit[0] != "test-skill-1" {
+		t.Errorf("expected resolveSkills with explicit_skills to return 'test-skill-1', got '%s'", resolvedSkillsWithExplicit[0])
+	}
 }

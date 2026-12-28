@@ -67,12 +67,7 @@ func (r *Registry) ListAllSkills(ctx context.Context) (map[string][]Skill, error
 
 	skillsByClient := make(map[string][]Skill)
 	for key, client := range r.clients {
-		skills, err := client.ListSkills(ctx)
-		if err != nil {
-			// Log warning but continue with other clients
-			// In a real implementation, you'd want to log this
-			continue
-		}
+		skills := client.Skills()
 		if len(skills) > 0 {
 			skillsByClient[key] = skills
 		}

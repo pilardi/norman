@@ -32,6 +32,7 @@ type Client struct {
 	client   *mcp.Client
 	session  *mcp.ClientSession
 	tools    []ToolDef
+	skills   []Skill
 	active   bool
 }
 
@@ -151,6 +152,22 @@ func (c *Client) Tools() []ToolDef {
 	return tools
 }
 
+// Skills returns the cached skill definitions discovered at last ListSkills call.
+func (c *Client) Skills() []Skill {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	skills := make([]Skill, len(c.skills))
+	copy(skills, c.skills)
+	return skills
+}
+
+// SetCachedSkills sets the cached skill definitions for testing purposes.
+func (c *Client) SetCachedSkills(skills []Skill) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.skills = skills
+}
+
 // Endpoints returns the configured endpoint URL.
 func (c *Client) Endpoint() string {
 	return c.endpoint
@@ -188,15 +205,27 @@ func (c *Client) ListSkills(ctx context.Context) ([]Skill, error) {
 		}
 	}
 
+	var skills []Skill
+
 	// If a skills listing tool is found, call it to get the list of skills
 	if skillsListTool != "" {
-		return c.listSkillsViaTool(ctx, skillsListTool)
+		skills, err = c.listSkillsViaTool(ctx, skillsListTool)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Otherwise, filter tools for skill naming conventions:
+		// - Tools named `skill:<skill_name>:<action>`
+		// - Tools with `skill:` prefix or namespace
+		skills = c.listSkillsFromToolPatterns(tools)
 	}
 
-	// Otherwise, filter tools for skill naming conventions:
-	// - Tools named `skill:<skill_name>:<action>`
-	// - Tools with `skill:` prefix or namespace
-	return c.listSkillsFromToolPatterns(tools), nil
+	// Cache the skills
+	c.mu.Lock()
+	c.skills = skills
+	c.mu.Unlock()
+
+	return skills, nil
 }
 
 // listSkillsViaTool calls a skills listing tool to get the list of skills.
