@@ -16,14 +16,16 @@ import (
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
 type AddMCPServerRequest struct {
-	Name         string `json:"name"`
-	Endpoint     string `json:"endpoint"`
-	AuthType     string `json:"auth_type,omitempty"`
-	APIKeyHeader string `json:"api_key_header,omitempty"`
-	APIKeyValue  string `json:"api_key_value,omitempty"`
-	BearerToken  string `json:"bearer_token,omitempty"`
-	TLSCert      string `json:"tls_cert,omitempty"`
-	TLSKey       string `json:"tls_key,omitempty"`
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint"`
+	TransportType string `json:"transport_type,omitempty"`
+	Command       string `json:"command,omitempty"`
+	AuthType      string `json:"auth_type,omitempty"`
+	APIKeyHeader  string `json:"api_key_header,omitempty"`
+	APIKeyValue   string `json:"api_key_value,omitempty"`
+	BearerToken   string `json:"bearer_token,omitempty"`
+	TLSCert       string `json:"tls_cert,omitempty"`
+	TLSKey        string `json:"tls_key,omitempty"`
 }
 
 // authTransport is a custom HTTP transport that adds authentication headers to requests.
@@ -111,7 +113,14 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	// Initialize MCP client
 	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient)
+
+	// Determine transport type
+	transportType := mcp.TransportSSE
+	if req.TransportType != "" {
+		transportType = mcp.TransportType(req.TransportType)
+	}
+
+	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient, transportType, req.Command)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
@@ -253,7 +262,7 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 
 	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint, nil)
+	mcpClient := mcp.NewClient(impl, req.Endpoint, nil, mcp.TransportSSE, "")
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)

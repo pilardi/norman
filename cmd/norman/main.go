@@ -661,6 +661,17 @@ Examples:
 								Required: true,
 							},
 							&cli.StringFlag{
+								Name:    "transport-type",
+								Usage:   "MCP transport type: sse, streamable, stdio, command",
+								Value:   "sse",
+								Aliases: []string{"transport"},
+							},
+							&cli.StringFlag{
+								Name:    "command",
+								Usage:   "Command to execute for stdio/command transports",
+								Aliases: []string{"cmd"},
+							},
+							&cli.StringFlag{
 								Name:    "auth-type",
 								Usage:   "Authentication type: none, bearer, api_key, tls_client_cert",
 								Value:   "none",

@@ -19,7 +19,7 @@ func TestNewRegistry(t *testing.T) {
 func TestRegistryAddAndGetClient(t *testing.T) {
 	registry := NewRegistry()
 	impl := &mcp.Implementation{Name: "test-client", Version: "v1.0.0"}
-	client := NewClient(impl, "http://localhost:3001/mcp", nil)
+	client := NewClient(impl, "http://localhost:3001/mcp", nil, TransportSSE, "")
 
 	registry.AddClient("test-server", client)
 
@@ -131,7 +131,7 @@ func TestRegistryListAllToolsWithCachedTools(t *testing.T) {
 func TestRegistryRemoveClient(t *testing.T) {
 	registry := NewRegistry()
 	impl := &mcp.Implementation{Name: "test-client", Version: "v1.0.0"}
-	client := NewClient(impl, "http://localhost:3001/mcp", nil)
+	client := NewClient(impl, "http://localhost:3001/mcp", nil, TransportSSE, "")
 
 	registry.AddClient("test-server", client)
 	registry.RemoveClient("test-server")
@@ -145,8 +145,8 @@ func TestRegistryRemoveClient(t *testing.T) {
 func TestRegistryKeys(t *testing.T) {
 	registry := NewRegistry()
 	impl := &mcp.Implementation{Name: "test-client", Version: "v1.0.0"}
-	client1 := NewClient(impl, "http://localhost:3001/mcp", nil)
-	client2 := NewClient(impl, "http://localhost:3002/mcp", nil)
+	client1 := NewClient(impl, "http://localhost:3001/mcp", nil, TransportSSE, "")
+	client2 := NewClient(impl, "http://localhost:3002/mcp", nil, TransportSSE, "")
 
 	registry.AddClient("server-1", client1)
 	registry.AddClient("server-2", client2)

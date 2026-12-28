@@ -1218,6 +1218,17 @@ paths:
                   type: string
                 endpoint:
                   type: string
+                transport_type:
+                  type: string
+                  enum:
+                    - sse
+                    - streamable
+                    - stdio
+                    - command
+                  default: "sse"
+                command:
+                  type: string
+                  description: Command to execute for stdio/command transports
                 auth_type:
                   type: string
                   enum:

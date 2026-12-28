@@ -150,7 +150,7 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 			if skillEntry.MCPEndpoint != "" {
 				logging.Info(context.Background(), "initializing MCP client for skill %s with endpoint: %s", skillEntry.Name, skillEntry.MCPEndpoint)
 				impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-				mcpClient := mcp.NewClient(impl, skillEntry.MCPEndpoint, nil)
+				mcpClient := mcp.NewClient(impl, skillEntry.MCPEndpoint, nil, mcp.TransportSSE, "")
 
 				// Connect MCP client
 				connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -173,7 +173,7 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		}
 		logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
 		impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, nil)
+		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, nil, mcp.TransportSSE, "")
 
 		// Connect MCP client
 		connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

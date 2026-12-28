@@ -244,7 +244,7 @@ The following gaps have been addressed to support progressive disclosure for MCP
 
 ## Future Enhancements / Known Gaps
 
-The following gaps have been identified for future consideration and are not currently addressed in the MVP implementation:
+The following gaps have been identified for future consideration. Note that go-mcp SDK has been upgraded to v1.9.1, which provides built-in support for many of these features:
 
 ### Gap 4: OAuth Authorization Flow & Token Refresh
 
@@ -256,23 +256,55 @@ Norman's `norman mcp add` command only accepts static authentication credentials
 
 There is no support for OAuth authorization flows (e.g., device code flow or browser-based authorization code flow) and no automatic token refresh mechanism. If an OAuth access token expires, Norman has no way to refresh it and will fail with authentication errors.
 
-**Future Resolution:**
-1. Add an OAuth authorization flow command (e.g., `norman mcp authorize <server-name>`) that initiates an OAuth device code or authorization code flow.
-2. Implement secure storage of OAuth refresh tokens in the Norman configuration or credentials store.
-3. Update the `authTransport` or MCP client wrapper to intercept `401 Unauthorized` responses and automatically refresh access tokens using stored refresh tokens.
+**go-mcp v1.9.1 Capabilities:**
+The go-mcp SDK v1.9.1 introduces `StreamableClientTransport.OAuthHandler` field and the `auth.OAuthHandler` interface:
+- `TokenSource(context.Context) (oauth2.TokenSource, error)` - returns token source for outgoing requests
+- `Authorize(context.Context, *http.Request, *http.Response) error` - called on 401/403 to perform OAuth flow
+- `auth.AuthorizationCodeHandler` - implementation using authorization code flow with:
+  - `RequestRefreshToken bool` - for refresh token support
+  - `AuthorizationCodeFetcher` - for interactive authorization flow
+  - `DynamicClientRegistrationConfig`, `PreregisteredClient`, `ClientIDMetadataDocumentConfig` - for client registration
 
-### Gap 5: MCP Transport Compatibility (SSE vs stdio vs HTTP)
+**Implementation Plan:**
+1. Update `pkg/mcp/client.go` to support `OAuthHandler` for `StreamableClientTransport`:
+   - Add support for passing `auth.OAuthHandler` during transport creation
+   - Create a factory function to create `auth.AuthorizationCodeHandler` with the necessary configuration
+
+2. Update `cmd/norman-server/mcp.go` and `cmd/norman/mcp.go` to support OAuth authorization:
+   - Add `--auth-type oauth` to the `norman mcp add` command
+   - Add `norman mcp authorize <server-name>` command to initiate OAuth flow
+
+3. Implement secure storage for OAuth tokens:
+   - Store OAuth refresh tokens in the Norman credentials store or configuration
+
+---
+
+### Gap 5: MCP Transport Compatibility (SSE vs stdio vs HTTP/Streaming)
 
 **Current State:**
-Norman's MCP client (`pkg/mcp/client.go`) is currently hardcoded to use `mcp.SSEClientTransport`. The `norman mcp add <name> --endpoint <url>` command assumes the `<url>` is an SSE endpoint. It does not support `stdio` transport, which is commonly used for local CLI-based MCP servers (e.g., `treg mcp` or `npx @modelcontextprotocol/server-filesystem`).
+Norman's MCP client (`pkg/mcp/client.go`) is currently hardcoded to use `mcp.SSEClientTransport`. The `norman mcp add <name> --endpoint <url>` command assumes the `<url>` is an SSE endpoint. It does not support `stdio` transport or HTTP streaming transport, which is commonly used for local CLI-based MCP servers (e.g., `treg mcp` or `npx @modelcontextprotocol/server-filesystem`).
 
-**Future Resolution:**
-1. Introduce a `transport_type` field in the MCP server configuration (e.g., `sse`, `stdio`, `http`).
-2. Update the `norman mcp add` CLI to include a `--transport` flag.
-3. Modify `pkg/mcp/client.go` to support multiple transport types based on the configuration:
-   - For `sse`: continue using `mcp.SSEClientTransport` with the provided URL and `httpClient`.
-   - For `stdio`: use `mcp.StdioClientTransport`, which requires spawning a command and connecting to its `stdin` and `stdout`.
-4. Implement process management for `stdio` transports, including starting the MCP server process, keeping it alive for the duration of the session, and gracefully terminating it when the MCP server is removed or the server shuts down.
+**go-mcp v1.9.1 Capabilities:**
+The go-mcp SDK v1.9.1 introduces multiple transport types:
+- `SSEClientTransport` - for SSE transport (2024-11-05 spec)
+- `StreamableClientTransport` - for HTTP streaming transport (2025-03-26 spec) - **supports OAuth via `OAuthHandler`**
+- `StdioTransport` / `CommandTransport` - for stdio/command-based transports
+
+**Implementation Plan:**
+1. Update `pkg/mcp/client.go` to support multiple transport types:
+   - Add `transportType` field to the `Client` struct (`sse`, `streamable`, `stdio`, `command`)
+   - Update `Connect()` method to select the appropriate transport:
+     - For `sse`: use `mcp.SSEClientTransport`
+     - For `streamable`: use `mcp.StreamableClientTransport` (supports OAuth via `OAuthHandler`)
+     - For `stdio`/`command`: use `mcp.StdioTransport` or `mcp.CommandTransport`
+
+2. Update `cmd/norman-server/mcp.go` and `cmd/norman/mcp.go`:
+   - Add `--transport-type` flag to the `norman mcp add` command (values: `sse`, `streamable`, `stdio`, `command`)
+   - For `stdio`/`command` transports, add `--command` flag to specify the MCP server command
+
+3. Implement process management for `stdio`/`command` transports:
+   - Start the MCP server process, keep it alive for the duration of the session
+   - Gracefully terminate it when the MCP server is removed or the server shuts down
 
 ---
 

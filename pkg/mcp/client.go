@@ -6,9 +6,20 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// TransportType represents the type of MCP transport to use.
+type TransportType string
+
+const (
+	TransportSSE        TransportType = "sse"
+	TransportStreamable TransportType = "streamable"
+	TransportStdio      TransportType = "stdio"
+	TransportCommand    TransportType = "command"
 )
 
 // ToolDef represents a discovered tool definition from an MCP server.
@@ -27,27 +38,32 @@ type Skill struct {
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
-	mu         sync.RWMutex
-	endpoint   string
-	client     *mcp.Client
-	session    *mcp.ClientSession
-	tools      []ToolDef
-	skills     []Skill
-	active     bool
-	httpClient *http.Client
+	mu            sync.RWMutex
+	endpoint      string
+	transportType TransportType
+	command       string
+	client        *mcp.Client
+	session       *mcp.ClientSession
+	tools         []ToolDef
+	skills        []Skill
+	active        bool
+	httpClient    *http.Client
 }
 
-// NewClient creates a new MCP client wrapper with the given endpoint URL and optional HTTP client.
-func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client) *Client {
+// NewClient creates a new MCP client wrapper with the given endpoint URL, optional HTTP client,
+// transport type, and command (for stdio/command transports).
+func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client, transportType TransportType, command string) *Client {
 	return &Client{
-		endpoint:   endpoint,
-		client:     mcp.NewClient(impl, nil),
-		httpClient: httpClient,
-		active:     false,
+		endpoint:      endpoint,
+		transportType: transportType,
+		command:       command,
+		client:        mcp.NewClient(impl, nil),
+		httpClient:    httpClient,
+		active:        false,
 	}
 }
 
-// Connect establishes a connection to the MCP endpoint using SSE transport.
+// Connect establishes a connection to the MCP endpoint using the configured transport type.
 func (c *Client) Connect(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -56,10 +72,34 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("client already connected")
 	}
 
-	transport := &mcp.SSEClientTransport{
-		Endpoint:   c.endpoint,
-		HTTPClient: c.httpClient,
+	var transport mcp.Transport
+	var err error
+
+	switch c.transportType {
+	case TransportSSE:
+		transport = &mcp.SSEClientTransport{
+			Endpoint:   c.endpoint,
+			HTTPClient: c.httpClient,
+		}
+	case TransportStreamable:
+		transport = &mcp.StreamableClientTransport{
+			Endpoint:   c.endpoint,
+			HTTPClient: c.httpClient,
+		}
+	case TransportCommand:
+		if c.command == "" {
+			return fmt.Errorf("command transport requires a command")
+		}
+		cmd := exec.Command("sh", "-c", c.command)
+		transport = &mcp.CommandTransport{
+			Command: cmd,
+		}
+	case TransportStdio:
+		transport = &mcp.StdioTransport{}
+	default:
+		return fmt.Errorf("unsupported transport type: %s", c.transportType)
 	}
+
 	session, err := c.client.Connect(ctx, transport, nil)
 	if err != nil {
 		return fmt.Errorf("connect to MCP endpoint %s: %w", c.endpoint, err)

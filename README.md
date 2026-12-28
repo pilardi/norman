@@ -119,6 +119,13 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 # Add a new MCP server
 ./dist/norman mcp add <name> --endpoint <url>
 
+# Add a new MCP server with transport type (optional)
+# Transport types: sse, streamable, stdio, command (default: sse)
+./dist/norman mcp add <name> --endpoint <url> --transport-type sse
+
+# Add a stdio/command MCP server with a command
+./dist/norman mcp add <name> --endpoint <url> --transport-type stdio --command "<command>"
+
 # Add a new MCP server with authentication
 # Bearer token auth:
 ./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type bearer --bearer-token <token>

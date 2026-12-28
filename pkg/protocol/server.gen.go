@@ -634,6 +634,30 @@ func (e AddMCPServerJSONBodyAuthType) Valid() bool {
 	}
 }
 
+// Defines values for AddMCPServerJSONBodyTransportType.
+const (
+	Command    AddMCPServerJSONBodyTransportType = "command"
+	Sse        AddMCPServerJSONBodyTransportType = "sse"
+	Stdio      AddMCPServerJSONBodyTransportType = "stdio"
+	Streamable AddMCPServerJSONBodyTransportType = "streamable"
+)
+
+// Valid indicates whether the value is a known member of the AddMCPServerJSONBodyTransportType enum.
+func (e AddMCPServerJSONBodyTransportType) Valid() bool {
+	switch e {
+	case Command:
+		return true
+	case Sse:
+		return true
+	case Stdio:
+		return true
+	case Streamable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetMCPServerDetails200JSONResponseBodyStatus.
 const (
 	GetMCPServerDetails200JSONResponseBodyStatusConnected    GetMCPServerDetails200JSONResponseBodyStatus = "connected"
@@ -1738,18 +1762,25 @@ type AddMCPServerJSONBody struct {
 
 	// BearerToken Bearer token for authentication
 	BearerToken *string `json:"bearer_token,omitempty"`
-	Endpoint    string  `json:"endpoint"`
-	Name        string  `json:"name"`
+
+	// Command Command to execute for stdio/command transports
+	Command  *string `json:"command,omitempty"`
+	Endpoint string  `json:"endpoint"`
+	Name     string  `json:"name"`
 
 	// TlsCert TLS client certificate content (PEM format)
 	TlsCert *string `json:"tls_cert,omitempty"`
 
 	// TlsKey TLS client private key content (PEM format)
-	TlsKey *string `json:"tls_key,omitempty"`
+	TlsKey        *string                            `json:"tls_key,omitempty"`
+	TransportType *AddMCPServerJSONBodyTransportType `json:"transport_type,omitempty"`
 }
 
 // AddMCPServerJSONBodyAuthType defines model for AddMCPServerJSONBody.AuthType.
 type AddMCPServerJSONBodyAuthType string
+
+// AddMCPServerJSONBodyTransportType defines model for AddMCPServerJSONBody.TransportType.
+type AddMCPServerJSONBodyTransportType string
 
 // VerifyMCPServerJSONBody defines body for VerifyMCPServer for application/json ContentType.
 type VerifyMCPServerJSONBody struct {
