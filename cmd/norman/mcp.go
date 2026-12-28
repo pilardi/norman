@@ -57,9 +57,43 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("--endpoint is required")
 	}
 
+	authType := cmd.String("auth-type")
+	apiKeyHeader := cmd.String("api-key-header")
+	apiKeyValue := cmd.String("api-key-value")
+	bearerToken := cmd.String("bearer-token")
+	tlsCert := cmd.String("tls-cert")
+	tlsKey := cmd.String("tls-key")
+
 	req := protocol.AddMCPServerJSONRequestBody{
-		Name:     name,
-		Endpoint: endpoint,
+		Name:         name,
+		Endpoint:     endpoint,
+		AuthType:     nil,
+		ApiKeyHeader: nil,
+		ApiKeyValue:  nil,
+		BearerToken:  nil,
+		TlsCert:      nil,
+		TlsKey:       nil,
+	}
+
+	// Set auth fields if provided
+	if authType != "" && authType != "none" {
+		authTypeVal := protocol.AddMCPServerJSONBodyAuthType(authType)
+		req.AuthType = &authTypeVal
+	}
+	if apiKeyHeader != "" {
+		req.ApiKeyHeader = &apiKeyHeader
+	}
+	if apiKeyValue != "" {
+		req.ApiKeyValue = &apiKeyValue
+	}
+	if bearerToken != "" {
+		req.BearerToken = &bearerToken
+	}
+	if tlsCert != "" {
+		req.TlsCert = &tlsCert
+	}
+	if tlsKey != "" {
+		req.TlsKey = &tlsKey
 	}
 
 	c, err := client.GetProtocolClient()
@@ -83,6 +117,9 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	fmt.Printf("Successfully added MCP server '%s' at %s\n", name, endpoint)
+	if authType != "" && authType != "none" {
+		fmt.Printf("  Authentication: %s\n", authType)
+	}
 	return nil
 }
 

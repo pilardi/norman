@@ -650,12 +650,46 @@ Examples:
 Usage: norman mcp add <name> --endpoint <url>
 
 Examples:
-  norman mcp add my-mcp --endpoint http://localhost:8080/sse`,
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type bearer --bearer-token <token>
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type api_key --api-key-header X-API-Key --api-key-value <key>
+  norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type tls_client_cert --tls-cert <cert_pem> --tls-key <key_pem>`,
 						Flags: []cli.Flag{
 							&cli.StringFlag{
 								Name:     "endpoint",
 								Usage:    "MCP server endpoint URL",
 								Required: true,
+							},
+							&cli.StringFlag{
+								Name:    "auth-type",
+								Usage:   "Authentication type: none, bearer, api_key, tls_client_cert",
+								Value:   "none",
+								Aliases: []string{"auth"},
+							},
+							&cli.StringFlag{
+								Name:    "api-key-header",
+								Usage:   "Header name for API key (default: X-API-Key)",
+								Aliases: []string{"api-key-h"},
+							},
+							&cli.StringFlag{
+								Name:    "api-key-value",
+								Usage:   "API key value",
+								Aliases: []string{"api-key"},
+							},
+							&cli.StringFlag{
+								Name:    "bearer-token",
+								Usage:   "Bearer token for authentication",
+								Aliases: []string{"token"},
+							},
+							&cli.StringFlag{
+								Name:    "tls-cert",
+								Usage:   "TLS client certificate content (PEM format)",
+								Aliases: []string{"cert"},
+							},
+							&cli.StringFlag{
+								Name:    "tls-key",
+								Usage:   "TLS client private key content (PEM format)",
+								Aliases: []string{"key"},
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {

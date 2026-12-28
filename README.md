@@ -125,6 +125,9 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 # Sync MCP skills to the skills registry
 ./dist/norman mcp sync
 
+# Get details of a specific MCP server including tools and schemas
+./dist/norman mcp get <name>
+
 # Verify MCP server connectivity (by name or endpoint)
 ./dist/norman mcp verify <name_or_endpoint>
 # or using the test alias:

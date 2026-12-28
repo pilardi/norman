@@ -27,21 +27,23 @@ type Skill struct {
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
-	mu       sync.RWMutex
-	endpoint string
-	client   *mcp.Client
-	session  *mcp.ClientSession
-	tools    []ToolDef
-	skills   []Skill
-	active   bool
+	mu         sync.RWMutex
+	endpoint   string
+	client     *mcp.Client
+	session    *mcp.ClientSession
+	tools      []ToolDef
+	skills     []Skill
+	active     bool
+	httpClient *http.Client
 }
 
-// NewClient creates a new MCP client wrapper with the given endpoint URL.
-func NewClient(impl *mcp.Implementation, endpoint string) *Client {
+// NewClient creates a new MCP client wrapper with the given endpoint URL and optional HTTP client.
+func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client) *Client {
 	return &Client{
-		endpoint: endpoint,
-		client:   mcp.NewClient(impl, nil),
-		active:   false,
+		endpoint:   endpoint,
+		client:     mcp.NewClient(impl, nil),
+		httpClient: httpClient,
+		active:     false,
 	}
 }
 
@@ -54,7 +56,10 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("client already connected")
 	}
 
-	transport := &mcp.SSEClientTransport{Endpoint: c.endpoint}
+	transport := &mcp.SSEClientTransport{
+		Endpoint:   c.endpoint,
+		HTTPClient: c.httpClient,
+	}
 	session, err := c.client.Connect(ctx, transport, nil)
 	if err != nil {
 		return fmt.Errorf("connect to MCP endpoint %s: %w", c.endpoint, err)

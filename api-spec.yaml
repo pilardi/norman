@@ -1218,6 +1218,29 @@ paths:
                   type: string
                 endpoint:
                   type: string
+                auth_type:
+                  type: string
+                  enum:
+                    - none
+                    - bearer
+                    - api_key
+                    - tls_client_cert
+                  default: "none"
+                api_key_header:
+                  type: string
+                  description: Header name for API key, default is X-API-Key
+                api_key_value:
+                  type: string
+                  description: API key value
+                bearer_token:
+                  type: string
+                  description: Bearer token for authentication
+                tls_cert:
+                  type: string
+                  description: TLS client certificate content (PEM format)
+                tls_key:
+                  type: string
+                  description: TLS client private key content (PEM format)
       responses:
         "201":
           description: MCP server added successfully

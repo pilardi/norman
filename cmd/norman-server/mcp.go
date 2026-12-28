@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"time"
@@ -15,8 +16,33 @@ import (
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
 type AddMCPServerRequest struct {
-	Name     string `json:"name"`
-	Endpoint string `json:"endpoint"`
+	Name         string `json:"name"`
+	Endpoint     string `json:"endpoint"`
+	AuthType     string `json:"auth_type,omitempty"`
+	APIKeyHeader string `json:"api_key_header,omitempty"`
+	APIKeyValue  string `json:"api_key_value,omitempty"`
+	BearerToken  string `json:"bearer_token,omitempty"`
+	TLSCert      string `json:"tls_cert,omitempty"`
+	TLSKey       string `json:"tls_key,omitempty"`
+}
+
+// authTransport is a custom HTTP transport that adds authentication headers to requests.
+type authTransport struct {
+	base       http.RoundTripper
+	authType   string // "Bearer" or "header"
+	authHeader string // if authType is "header"
+	authValue  string
+}
+
+func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Clone the request to avoid modifying the original
+	reqClone := req.Clone(req.Context())
+	if t.authType == "Bearer" {
+		reqClone.Header.Set("Authorization", "Bearer "+t.authValue)
+	} else if t.authType == "header" && t.authHeader != "" {
+		reqClone.Header.Set(t.authHeader, t.authValue)
+	}
+	return t.base.RoundTrip(reqClone)
 }
 
 // AddMCPServer dynamically registers an MCP server endpoint and connects to it.
@@ -33,10 +59,59 @@ func (s *server) AddMCPServer(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 	}
 
+	// Create base HTTP client with custom transport if authentication is provided
+	var httpClient *http.Client
+	baseTransport := &http.Transport{
+		TLSClientConfig: &tls.Config{},
+	}
+
+	if req.AuthType == "bearer" && req.BearerToken != "" {
+		customTransport := &authTransport{
+			base:      baseTransport,
+			authType:  "Bearer",
+			authValue: req.BearerToken,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if req.AuthType == "api_key" && req.APIKeyValue != "" {
+		headerName := req.APIKeyHeader
+		if headerName == "" {
+			headerName = "X-API-Key"
+		}
+		customTransport := &authTransport{
+			base:       baseTransport,
+			authType:   "header",
+			authHeader: headerName,
+			authValue:  req.APIKeyValue,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if req.AuthType == "tls_client_cert" && req.TLSCert != "" && req.TLSKey != "" {
+		// Parse TLS cert and key
+		cert, err := tls.X509KeyPair([]byte(req.TLSCert), []byte(req.TLSKey))
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid TLS cert/key: %v", err)})
+		}
+		baseTransport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				Certificates:       []tls.Certificate{cert},
+				InsecureSkipVerify: false,
+			},
+		}
+		httpClient = &http.Client{
+			Transport: baseTransport,
+		}
+	} else {
+		// No auth, use nil to let SSEClientTransport use http.DefaultClient
+		httpClient = nil
+	}
+
 	// Initialize MCP client
 	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint)
+	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
@@ -178,7 +253,7 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 
 	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint)
+	mcpClient := mcp.NewClient(impl, req.Endpoint, nil)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)

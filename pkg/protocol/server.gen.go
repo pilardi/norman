@@ -610,6 +610,30 @@ func (e WorkspaceStatus) Valid() bool {
 	}
 }
 
+// Defines values for AddMCPServerJSONBodyAuthType.
+const (
+	AddMCPServerJSONBodyAuthTypeApiKey        AddMCPServerJSONBodyAuthType = "api_key"
+	AddMCPServerJSONBodyAuthTypeBearer        AddMCPServerJSONBodyAuthType = "bearer"
+	AddMCPServerJSONBodyAuthTypeNone          AddMCPServerJSONBodyAuthType = "none"
+	AddMCPServerJSONBodyAuthTypeTlsClientCert AddMCPServerJSONBodyAuthType = "tls_client_cert"
+)
+
+// Valid indicates whether the value is a known member of the AddMCPServerJSONBodyAuthType enum.
+func (e AddMCPServerJSONBodyAuthType) Valid() bool {
+	switch e {
+	case AddMCPServerJSONBodyAuthTypeApiKey:
+		return true
+	case AddMCPServerJSONBodyAuthTypeBearer:
+		return true
+	case AddMCPServerJSONBodyAuthTypeNone:
+		return true
+	case AddMCPServerJSONBodyAuthTypeTlsClientCert:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetMCPServerDetails200JSONResponseBodyStatus.
 const (
 	GetMCPServerDetails200JSONResponseBodyStatusConnected    GetMCPServerDetails200JSONResponseBodyStatus = "connected"
@@ -1705,9 +1729,27 @@ type PutConfigJSONBody map[string]any
 
 // AddMCPServerJSONBody defines body for AddMCPServer for application/json ContentType.
 type AddMCPServerJSONBody struct {
-	Endpoint string `json:"endpoint"`
-	Name     string `json:"name"`
+	// ApiKeyHeader Header name for API key, default is X-API-Key
+	ApiKeyHeader *string `json:"api_key_header,omitempty"`
+
+	// ApiKeyValue API key value
+	ApiKeyValue *string                       `json:"api_key_value,omitempty"`
+	AuthType    *AddMCPServerJSONBodyAuthType `json:"auth_type,omitempty"`
+
+	// BearerToken Bearer token for authentication
+	BearerToken *string `json:"bearer_token,omitempty"`
+	Endpoint    string  `json:"endpoint"`
+	Name        string  `json:"name"`
+
+	// TlsCert TLS client certificate content (PEM format)
+	TlsCert *string `json:"tls_cert,omitempty"`
+
+	// TlsKey TLS client private key content (PEM format)
+	TlsKey *string `json:"tls_key,omitempty"`
 }
+
+// AddMCPServerJSONBodyAuthType defines model for AddMCPServerJSONBody.AuthType.
+type AddMCPServerJSONBodyAuthType string
 
 // VerifyMCPServerJSONBody defines body for VerifyMCPServer for application/json ContentType.
 type VerifyMCPServerJSONBody struct {
