@@ -1272,21 +1272,50 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 	loop := New(cfg, store, nil, act, fakeWSHub, fakeClient)
 
 	// Create an MCP registry with a mock client that has cached tools with schemas
-	// We create a custom registry entry by adding a client with tools set via reflection or by using the registry's ListAllTools behavior
 	registry := mcpnorman.NewRegistry()
 
-	// Create a mock client wrapper that we can use to simulate cached tools
-	// Since mcpnorman.Client has unexported fields, we'll test the registry's ListAllTools behavior directly
-	// by verifying the tools are properly injected when ListAllTools returns them.
+	// Create a mock client with cached tools
+	mockClient := mcpnorman.NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, "test-endpoint")
+
+	// Set cached tools with schemas
+	cachedTools := []mcpnorman.ToolDef{
+		{
+			Name:        "discovered_tool_1",
+			Description: "Discovered tool 1 description",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query": map[string]any{
+						"type":        "string",
+						"description": "Search query",
+					},
+				},
+				"required": []any{"query"},
+			},
+		},
+		{
+			Name:        "discovered_tool_2",
+			Description: "Discovered tool 2 description",
+			Parameters:  nil,
+		},
+	}
+	mockClient.SetCachedTools(cachedTools)
+
+	// Add the mock client to the registry
+	registry.AddClient("test-client", mockClient)
 
 	loop.mcpRegistry = registry
 
-	// Build tools without MCP registry tools (should still include mcp_list_tools and mcp_call)
+	// Build tools with MCP registry tools
 	tools := loop.buildTools(nil, nil)
 
-	// Verify that mcp_list_tools and mcp_call tools are included even without cached MCP tools
+	// Verify that mcp_list_tools and mcp_call tools are included
 	foundMCPListTools := false
 	foundMCPCall := false
+
+	// Verify that discovered MCP tools are included with schemas
+	foundDiscoveredTool1 := false
+	foundDiscoveredTool2 := false
 
 	for _, tool := range tools {
 		if tool.Name == "mcp_list_tools" {
@@ -1294,6 +1323,20 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 		}
 		if tool.Name == "mcp_call" {
 			foundMCPCall = true
+		}
+		if tool.Name == "discovered_tool_1" {
+			foundDiscoveredTool1 = true
+			// Verify that discovered_tool_1 has parameters schema
+			if tool.Parameters == nil {
+				t.Error("expected 'discovered_tool_1' to have parameters schema")
+			}
+		}
+		if tool.Name == "discovered_tool_2" {
+			foundDiscoveredTool2 = true
+			// Verify that discovered_tool_2 has a default parameters schema
+			if tool.Parameters == nil {
+				t.Error("expected 'discovered_tool_2' to have default parameters schema")
+			}
 		}
 	}
 
@@ -1303,10 +1346,12 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 	if !foundMCPCall {
 		t.Error("expected 'mcp_call' tool to be included in buildTools result")
 	}
-
-	// Now test with a registry that has cached tools by simulating the ListAllTools behavior
-	// We do this by creating a registry test that verifies the tools are injected correctly
-	// This is covered by the mcpnorman.Registry.ListAllTools tests in pkg/mcp/registry_test.go
+	if !foundDiscoveredTool1 {
+		t.Error("expected 'discovered_tool_1' tool to be included in buildTools result")
+	}
+	if !foundDiscoveredTool2 {
+		t.Error("expected 'discovered_tool_2' tool to be included in buildTools result")
+	}
 }
 
 // TestResolveSkillsDynamicMCPSkillDiscovery tests Gap 2: Sync Timing vs. Dynamic Discovery (Batch vs. Progressive)

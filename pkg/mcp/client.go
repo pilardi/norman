@@ -168,6 +168,13 @@ func (c *Client) SetCachedSkills(skills []Skill) {
 	c.skills = skills
 }
 
+// SetCachedTools sets the cached tool definitions for testing purposes.
+func (c *Client) SetCachedTools(tools []ToolDef) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tools = tools
+}
+
 // Endpoints returns the configured endpoint URL.
 func (c *Client) Endpoint() string {
 	return c.endpoint
