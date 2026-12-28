@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"sync"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 // TransportType represents the type of MCP transport to use.
@@ -36,27 +38,39 @@ type Skill struct {
 	Tools       []ToolDef `json:"tools,omitempty"`
 }
 
+// OAuthConfig holds OAuth configuration for the MCP client.
+type OAuthConfig struct {
+	ClientID       string
+	ClientSecret   string
+	Issuer         string
+	RedirectURL    string
+	RequestRefresh bool
+}
+
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
 	mu            sync.RWMutex
 	endpoint      string
 	transportType TransportType
 	command       string
+	oauthConfig   *OAuthConfig
 	client        *mcp.Client
 	session       *mcp.ClientSession
 	tools         []ToolDef
 	skills        []Skill
 	active        bool
 	httpClient    *http.Client
+	oauthHandler  auth.OAuthHandler
 }
 
 // NewClient creates a new MCP client wrapper with the given endpoint URL, optional HTTP client,
-// transport type, and command (for stdio/command transports).
-func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client, transportType TransportType, command string) *Client {
+// transport type, command (for stdio/command transports), and OAuth configuration.
+func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client, transportType TransportType, command string, oauthConfig *OAuthConfig) *Client {
 	return &Client{
 		endpoint:      endpoint,
 		transportType: transportType,
 		command:       command,
+		oauthConfig:   oauthConfig,
 		client:        mcp.NewClient(impl, nil),
 		httpClient:    httpClient,
 		active:        false,
@@ -82,10 +96,20 @@ func (c *Client) Connect(ctx context.Context) error {
 			HTTPClient: c.httpClient,
 		}
 	case TransportStreamable:
-		transport = &mcp.StreamableClientTransport{
+		t := &mcp.StreamableClientTransport{
 			Endpoint:   c.endpoint,
 			HTTPClient: c.httpClient,
 		}
+		// Configure OAuth handler if OAuth is enabled
+		if c.oauthConfig != nil && c.oauthConfig.ClientID != "" {
+			handler, err := c.createOAuthHandler(ctx, c.oauthConfig)
+			if err != nil {
+				return fmt.Errorf("create OAuth handler: %w", err)
+			}
+			t.OAuthHandler = handler
+			c.oauthHandler = handler
+		}
+		transport = t
 	case TransportCommand:
 		if c.command == "" {
 			return fmt.Errorf("command transport requires a command")
@@ -404,4 +428,40 @@ func splitAtFirst(s string, c byte) []string {
 		}
 	}
 	return []string{s}
+}
+
+// createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
+func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Create the authorization code fetcher
+	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		// In a real implementation, this would open a browser or prompt the user
+		// For now, we return an error indicating OAuth flow needs to be completed
+		return nil, fmt.Errorf("OAuth authorization flow requires user interaction: please visit %s to authorize", args.URL)
+	}
+
+	// Create client credentials for preregistered client
+	clientCreds := &oauthex.ClientCredentials{
+		ClientID: config.ClientID,
+	}
+	if config.ClientSecret != "" {
+		clientCreds.ClientSecretAuth = &oauthex.ClientSecretAuth{
+			ClientSecret: config.ClientSecret,
+		}
+	}
+
+	// Create authorization code handler config
+	authConfig := &auth.AuthorizationCodeHandlerConfig{
+		PreregisteredClient:      clientCreds,
+		RedirectURL:              config.RedirectURL,
+		AuthorizationCodeFetcher: fetcher,
+		RequestRefreshToken:      config.RequestRefresh,
+		Client:                   c.httpClient,
+	}
+
+	handler, err := auth.NewAuthorizationCodeHandler(authConfig)
+	if err != nil {
+		return nil, fmt.Errorf("create authorization code handler: %w", err)
+	}
+
+	return handler, nil
 }

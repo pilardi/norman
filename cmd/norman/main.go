@@ -673,7 +673,7 @@ Examples:
 							},
 							&cli.StringFlag{
 								Name:    "auth-type",
-								Usage:   "Authentication type: none, bearer, api_key, tls_client_cert",
+								Usage:   "Authentication type: none, bearer, api_key, tls_client_cert, oauth",
 								Value:   "none",
 								Aliases: []string{"auth"},
 							},
@@ -701,6 +701,31 @@ Examples:
 								Name:    "tls-key",
 								Usage:   "TLS client private key content (PEM format)",
 								Aliases: []string{"key"},
+							},
+							&cli.StringFlag{
+								Name:    "oauth-client-id",
+								Usage:   "OAuth client ID",
+								Aliases: []string{"oauth-client"},
+							},
+							&cli.StringFlag{
+								Name:    "oauth-client-secret",
+								Usage:   "OAuth client secret",
+								Aliases: []string{"oauth-secret"},
+							},
+							&cli.StringFlag{
+								Name:    "oauth-issuer",
+								Usage:   "OAuth issuer URL",
+								Aliases: []string{"oauth-iss"},
+							},
+							&cli.StringFlag{
+								Name:    "oauth-redirect-url",
+								Usage:   "OAuth redirect URL",
+								Aliases: []string{"oauth-redirect"},
+							},
+							&cli.BoolFlag{
+								Name:    "oauth-request-refresh",
+								Usage:   "Request refresh token for OAuth",
+								Aliases: []string{"oauth-refresh"},
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {

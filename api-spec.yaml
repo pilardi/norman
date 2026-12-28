@@ -1236,6 +1236,7 @@ paths:
                     - bearer
                     - api_key
                     - tls_client_cert
+                    - oauth
                   default: "none"
                 api_key_header:
                   type: string
@@ -1252,6 +1253,21 @@ paths:
                 tls_key:
                   type: string
                   description: TLS client private key content (PEM format)
+                oauth_client_id:
+                  type: string
+                  description: OAuth client ID
+                oauth_client_secret:
+                  type: string
+                  description: OAuth client secret
+                oauth_issuer:
+                  type: string
+                  description: OAuth issuer URL
+                oauth_redirect_url:
+                  type: string
+                  description: OAuth redirect URL
+                oauth_request_refresh:
+                  type: boolean
+                  description: Request refresh token for OAuth
       responses:
         "201":
           description: MCP server added successfully

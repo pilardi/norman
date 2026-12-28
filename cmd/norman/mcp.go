@@ -65,18 +65,28 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 	bearerToken := cmd.String("bearer-token")
 	tlsCert := cmd.String("tls-cert")
 	tlsKey := cmd.String("tls-key")
+	oauthClientID := cmd.String("oauth-client-id")
+	oauthClientSecret := cmd.String("oauth-client-secret")
+	oauthIssuer := cmd.String("oauth-issuer")
+	oauthRedirectURL := cmd.String("oauth-redirect-url")
+	oauthRequestRefresh := cmd.Bool("oauth-request-refresh")
 
 	req := protocol.AddMCPServerJSONRequestBody{
-		Name:          name,
-		Endpoint:      endpoint,
-		TransportType: nil,
-		Command:       nil,
-		AuthType:      nil,
-		ApiKeyHeader:  nil,
-		ApiKeyValue:   nil,
-		BearerToken:   nil,
-		TlsCert:       nil,
-		TlsKey:        nil,
+		Name:                name,
+		Endpoint:            endpoint,
+		TransportType:       nil,
+		Command:             nil,
+		AuthType:            nil,
+		ApiKeyHeader:        nil,
+		ApiKeyValue:         nil,
+		BearerToken:         nil,
+		TlsCert:             nil,
+		TlsKey:              nil,
+		OauthClientId:       nil,
+		OauthClientSecret:   nil,
+		OauthIssuer:         nil,
+		OauthRedirectUrl:    nil,
+		OauthRequestRefresh: nil,
 	}
 
 	// Set transport type if provided
@@ -109,6 +119,23 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 	}
 	if tlsKey != "" {
 		req.TlsKey = &tlsKey
+	}
+
+	// Set OAuth fields if provided
+	if oauthClientID != "" {
+		req.OauthClientId = &oauthClientID
+	}
+	if oauthClientSecret != "" {
+		req.OauthClientSecret = &oauthClientSecret
+	}
+	if oauthIssuer != "" {
+		req.OauthIssuer = &oauthIssuer
+	}
+	if oauthRedirectURL != "" {
+		req.OauthRedirectUrl = &oauthRedirectURL
+	}
+	if oauthRequestRefresh {
+		req.OauthRequestRefresh = &oauthRequestRefresh
 	}
 
 	c, err := client.GetProtocolClient()

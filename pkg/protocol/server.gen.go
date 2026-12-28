@@ -615,6 +615,7 @@ const (
 	AddMCPServerJSONBodyAuthTypeApiKey        AddMCPServerJSONBodyAuthType = "api_key"
 	AddMCPServerJSONBodyAuthTypeBearer        AddMCPServerJSONBodyAuthType = "bearer"
 	AddMCPServerJSONBodyAuthTypeNone          AddMCPServerJSONBodyAuthType = "none"
+	AddMCPServerJSONBodyAuthTypeOauth         AddMCPServerJSONBodyAuthType = "oauth"
 	AddMCPServerJSONBodyAuthTypeTlsClientCert AddMCPServerJSONBodyAuthType = "tls_client_cert"
 )
 
@@ -626,6 +627,8 @@ func (e AddMCPServerJSONBodyAuthType) Valid() bool {
 	case AddMCPServerJSONBodyAuthTypeBearer:
 		return true
 	case AddMCPServerJSONBodyAuthTypeNone:
+		return true
+	case AddMCPServerJSONBodyAuthTypeOauth:
 		return true
 	case AddMCPServerJSONBodyAuthTypeTlsClientCert:
 		return true
@@ -1767,6 +1770,21 @@ type AddMCPServerJSONBody struct {
 	Command  *string `json:"command,omitempty"`
 	Endpoint string  `json:"endpoint"`
 	Name     string  `json:"name"`
+
+	// OauthClientId OAuth client ID
+	OauthClientId *string `json:"oauth_client_id,omitempty"`
+
+	// OauthClientSecret OAuth client secret
+	OauthClientSecret *string `json:"oauth_client_secret,omitempty"`
+
+	// OauthIssuer OAuth issuer URL
+	OauthIssuer *string `json:"oauth_issuer,omitempty"`
+
+	// OauthRedirectUrl OAuth redirect URL
+	OauthRedirectUrl *string `json:"oauth_redirect_url,omitempty"`
+
+	// OauthRequestRefresh Request refresh token for OAuth
+	OauthRequestRefresh *bool `json:"oauth_request_refresh,omitempty"`
 
 	// TlsCert TLS client certificate content (PEM format)
 	TlsCert *string `json:"tls_cert,omitempty"`
