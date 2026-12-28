@@ -80,3 +80,21 @@ func (r *Registry) ListAllSkills(ctx context.Context) (map[string][]Skill, error
 
 	return skillsByClient, nil
 }
+
+// ListAllTools lists cached tools from all registered MCP clients.
+// Returns a map where the key is the client key (server_name or endpoint)
+// and the value is a list of ToolDef discovered by that client.
+func (r *Registry) ListAllTools() map[string][]ToolDef {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	toolsByClient := make(map[string][]ToolDef)
+	for key, client := range r.clients {
+		tools := client.Tools()
+		if len(tools) > 0 {
+			toolsByClient[key] = tools
+		}
+	}
+
+	return toolsByClient
+}

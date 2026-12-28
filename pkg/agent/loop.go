@@ -1226,6 +1226,38 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 				"additionalProperties": false,
 			}),
 		})
+
+		// Dynamically inject discovered MCP tools into the LLM's tool definitions.
+		// After mcp_list_tools is called, the tools are cached in the MCP clients.
+		// We retrieve the cached tools and add them as llm.Tool definitions for the next turn.
+		if l.mcpRegistry != nil {
+			discoveredToolsByClient := l.mcpRegistry.ListAllTools()
+			for _, toolsList := range discoveredToolsByClient {
+				for _, toolDef := range toolsList {
+					var params *api.Schema
+					if toolDef.Parameters != nil {
+						// Convert map[string]any to *api.Schema
+						params = mapToAPISchema(toolDef.Parameters)
+					} else {
+						params = makeSchema(map[string]interface{}{
+							"type": "object",
+							"properties": map[string]interface{}{
+								"args": map[string]interface{}{
+									"type":        "string",
+									"description": "Tool-specific arguments",
+								},
+							},
+							"additionalProperties": false,
+						})
+					}
+					tools = append(tools, llm.Tool{
+						Name:        toolDef.Name,
+						Description: toolDef.Description,
+						Parameters:  params,
+					})
+				}
+			}
+		}
 	}
 
 	if l.activator == nil {
@@ -1364,6 +1396,22 @@ func getString(m map[string]interface{}, key string) string {
 		return v
 	}
 	return ""
+}
+
+// mapToAPISchema converts a raw map[string]any into a typed *api.Schema.
+// This is used to convert MCP tool parameters to LLM tool schemas.
+func mapToAPISchema(m map[string]any) *api.Schema {
+	if m == nil {
+		return nil
+	}
+
+	// Convert map[string]any to map[string]interface{} for reuse with makeSchema
+	mStrAny := make(map[string]interface{})
+	for k, v := range m {
+		mStrAny[k] = v
+	}
+
+	return makeSchema(mStrAny)
 }
 
 // buildMessages assembles conversation messages from session history, raw sources, and skills.
