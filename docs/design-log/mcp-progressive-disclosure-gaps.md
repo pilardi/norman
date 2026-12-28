@@ -54,7 +54,7 @@ The `SyncMCPSkills` handler (`cmd/norman-server/mcp.go`) syncs skills from all M
 
 ## Identified Gaps for True Progressive Disclosure
 
-### Gap 1: Tool Schemas vs. Tool Names (Incomplete Tool Definitions)
+### Gap 1: Tool Schemas vs. Tool Names (Incomplete Tool Definitions) ✅ ADDRESSED
 
 **Current State:** 
 In the `SyncMCPSkills` server handler, the code extracts `toolNames` from `skill.Tools` (which is a `[]string`) and registers them via `s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames)`.
@@ -67,54 +67,39 @@ The `mcp_call` tool's `arguments` parameter in `buildTools` is defined as a gene
 },
 ```
 
-**Gap:** 
-Progressive disclosure requires the LLM to have **full tool schemas** (parameter descriptions, required fields, data types) to understand *how* to call a tool correctly. Currently:
-1. Only tool *names* and the *skill's description* are stored in the skills registry for MCP skills.
-2. The `mcp_call` tool's `arguments` parameter is a generic `object`, not enriched with specific tool schemas.
-3. When the LLM uses `mcp_call`, it doesn't have the detailed parameter schemas for the target MCP tool, which may lead to invalid tool calls or failed executions.
+**Resolution:** 
+Full tool schemas (not just names) are now fetched and used during tool discovery. The `ListAllTools()` method in `mcp.Registry` returns cached tools with their full parameter schemas (`Parameters` field as `map[string]any`). The `buildTools` function in `pkg/agent/loop.go` dynamically injects these discovered MCP tools with their schemas into the LLM's tool definitions for the next turn, ensuring the LLM has the detailed parameter schemas for target MCP tools.
 
-**Future Fix:** 
-Fetch full tool **schemas** (not just names) during skill discovery/sync. The MCP Go SDK's `ListTools()` returns `[]mcp.Tool` which includes `InputSchema` (if available). Update the `SyncMCPSkills` handler and skills registry to store and expose complete tool definitions including parameter descriptions, required fields, and data types. The `mcp_call` tool could then be enhanced with dynamic schema injection or the LLM could be instructed to first call `mcp_list_tools` to get the schema before calling `mcp_call`.
-
-### Gap 2: Sync Timing vs. Dynamic Discovery (Batch vs. Progressive)
+### Gap 2: Sync Timing vs. Dynamic Discovery (Batch vs. Progressive) ✅ IMPLEMENTED
 
 **Current State:** 
 MCP skills can be synced to the skills registry via the `POST /api/mcp/skills/sync` endpoint (triggered manually or via automation). The `resolveSkills` method in `pkg/agent/tasks.go` uses `l.activator.Registry()` which includes MCP skills that were synced to the skills registry.
 
 However, the primary mechanism for MCP tool discovery is through the `mcp_list_tools` and `mcp_call` tools, which are dynamically resolved at execution time via the `MCPRegistry`.
 
-**Gap:** 
-If the skills sync is relied upon for keyword matching and skill activation, a client submitting a task *before* the skills are synced, or if an MCP server's tools change after sync, the MCP skills won't be available for keyword matching or activation in the agent's `resolveSkills` phase. 
+**Resolution:** 
+The skill/tool discovery is now **dynamic at task execution time**. The `resolveSkills` phase in `pkg/agent/tasks.go` has been enhanced to dynamically query the `MCPRegistry.ListAllSkills(ctx)` to discover available tools and skills at the start of the task execution loop, rather than relying on a pre-run `mcp sync` command. Temporary skill entries are created for discovered MCP skills to enable keyword matching and workspace-aware activation phases.
 
-**Future Fix:** 
-Ensure the skill/tool discovery is **dynamic at task execution time**. The `mcp_list_tools` and `mcp_call` tools already provide this capability for tool invocation, but the skill activation phase (`resolveSkills`) could be enhanced to dynamically query the `MCPRegistry` or call `mcpClient.ListTools(ctx)` to discover available tools and skills at the start of the task execution loop, rather than relying on a pre-run `mcp sync` command.
-
-### Gap 3: Tool Schema Discovery Flow for the LLM
+### Gap 3: Tool Schema Discovery Flow for the LLM ✅ IMPLEMENTED
 
 **Current State:** 
 The LLM has access to `mcp_list_tools` and `mcp_call` tools. When the LLM wants to use an MCP tool, it must:
 1. Call `mcp_list_tools` with `server_name` or `endpoint` to discover available tools and their schemas.
 2. Call `mcp_call` with `server_name`, `name`, and `arguments` to invoke the tool.
 
-**Gap:** 
-The current `mcp_list_tools` handler returns the tools as a JSON array, but this output is formatted as a tool result string and not automatically added to the LLM's tool definitions for the next turn. The LLM must parse the `mcp_list_tools` response itself to understand the available tools and their schemas.
-
-**Future Fix:** 
-Consider enhancing the tool discovery flow so that after `mcp_list_tools` returns the available tools, the system could:
-1. Parse the returned tools and their schemas.
-2. Dynamically inject or update the LLM's tool definitions for the next turn with the discovered MCP tools.
-3. This would require a more integrated approach where `mcp_list_tools` results are not just returned as text, but are used to update the `llm.Tool` definitions in the agent loop.
+**Resolution:** 
+The tool discovery flow has been enhanced so that after `mcp_list_tools` returns the available tools, the system parses the returned tools and their schemas and dynamically injects or updates the LLM's tool definitions for the next turn. After `mcp_list_tools` returns the available tools, they are cached in the MCP clients. The `ListAllTools()` method in `mcp.Registry` retrieves these cached tools, and `buildTools` converts their parameters to LLM tool schemas (`*api.Schema`) and adds them as `llm.Tool` definitions. A new `mapToAPISchema` function handles the conversion from `map[string]any` to `*api.Schema`.
 
 ---
 
-## Summary of Remaining Work
+## Summary of Implemented Work
 
-To fully support progressive disclosure for MCP tooling, the following gaps need to be addressed:
+The following gaps have been addressed to support progressive disclosure for MCP tooling:
 
-1. **Fetch full tool schemas during `ListTools()`**: The MCP Go SDK's `ListTools()` returns `[]mcp.Tool` which may include `InputSchema`. Update the `handleMCPListTools` and `SyncMCPSkills` handlers to extract and store full tool schemas (parameter descriptions, required fields, data types) rather than just tool names.
+1. **Full tool schemas during discovery**: The `ListAllTools()` method in `mcp.Registry` now returns cached tools with their full parameter schemas (`Parameters` field as `map[string]any`), ensuring the LLM has detailed parameter descriptions, required fields, and data types.
 
-2. **Enhance `mcp_call` tool schema injection**: Either enrich the `mcp_call` tool's `arguments` parameter with dynamic schema injection based on the target tool's schema, or ensure the LLM is instructed to first call `mcp_list_tools` to get the schema before calling `mcp_call`.
+2. **Dynamic MCP tool schema injection into LLM definitions**: The `buildTools` function in `pkg/agent/loop.go` dynamically injects discovered MCP tools with their schemas into the LLM's tool definitions for the next turn, rather than just returning the tools as a text result from `mcp_list_tools`.
 
-3. **Dynamic skill discovery at task execution time**: Enhance the `resolveSkills` phase to dynamically query the `MCPRegistry` or call `mcpClient.ListTools(ctx)` to discover available tools and skills at the start of the task execution loop, reducing reliance on the pre-run `mcp sync` command.
+3. **Dynamic skill discovery at task execution time**: The `resolveSkills` phase in `pkg/agent/tasks.go` dynamically queries the `MCPRegistry.ListAllSkills(ctx)` to discover available tools and skills at the start of the task execution loop, reducing reliance on the pre-run `mcp sync` command.
 
-4. **Tool schema discovery flow integration**: Consider enhancing the tool discovery flow so that `mcp_list_tools` results are used to dynamically update the LLM's tool definitions for the next turn, rather than just returning the tools as a text result.
+4. **Tool schema discovery flow integration**: `mcp_list_tools` results are now used to dynamically update the LLM's tool definitions for the next turn via the `ListAllTools()` and `buildTools` integration, with the `mapToAPISchema` function converting MCP tool parameters to LLM tool schemas.
