@@ -610,6 +610,27 @@ func (e WorkspaceStatus) Valid() bool {
 	}
 }
 
+// Defines values for GetMCPServerDetails200JSONResponseBodyStatus.
+const (
+	GetMCPServerDetails200JSONResponseBodyStatusConnected    GetMCPServerDetails200JSONResponseBodyStatus = "connected"
+	GetMCPServerDetails200JSONResponseBodyStatusDisconnected GetMCPServerDetails200JSONResponseBodyStatus = "disconnected"
+	GetMCPServerDetails200JSONResponseBodyStatusError        GetMCPServerDetails200JSONResponseBodyStatus = "error"
+)
+
+// Valid indicates whether the value is a known member of the GetMCPServerDetails200JSONResponseBodyStatus enum.
+func (e GetMCPServerDetails200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetMCPServerDetails200JSONResponseBodyStatusConnected:
+		return true
+	case GetMCPServerDetails200JSONResponseBodyStatusDisconnected:
+		return true
+	case GetMCPServerDetails200JSONResponseBodyStatusError:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListSessionsParamsSortBy.
 const (
 	CreatedAt ListSessionsParamsSortBy = "created_at"
@@ -1694,6 +1715,9 @@ type VerifyMCPServerJSONBody struct {
 	Name     *string `json:"name,omitempty"`
 }
 
+// GetMCPServerDetails200JSONResponseBodyStatus defines model for GetMCPServerDetails200JSONResponseBody.Status.
+type GetMCPServerDetails200JSONResponseBodyStatus string
+
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
 	// SortBy Sort field (created_at or updated_at)
@@ -1852,6 +1876,9 @@ type ServerInterface interface {
 	// RemoveMCPServer Remove an MCP server dynamically
 	// (DELETE /api/mcp/servers/{name})
 	RemoveMCPServer(ctx echo.Context, name string) error
+	// GetMCPServerDetails Get details of a specific MCP server
+	// (GET /api/mcp/servers/{name})
+	GetMCPServerDetails(ctx echo.Context, name string) error
 	// SyncMCPSkills Sync MCP skills to the skills registry
 	// (POST /api/mcp/skills/sync)
 	SyncMCPSkills(ctx echo.Context) error
@@ -2079,6 +2106,22 @@ func (w *ServerInterfaceWrapper) RemoveMCPServer(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.RemoveMCPServer(ctx, name)
+	return err
+}
+
+// GetMCPServerDetails converts echo context to params.
+func (w *ServerInterfaceWrapper) GetMCPServerDetails(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetMCPServerDetails(ctx, name)
 	return err
 }
 
@@ -2955,6 +2998,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/api/mcp/servers", wrapper.ListMCPServers, options.OperationMiddlewares["listMCPServers"]...)
 	router.POST(options.BaseURL+"/api/mcp/servers", wrapper.AddMCPServer, options.OperationMiddlewares["addMCPServer"]...)
 	router.DELETE(options.BaseURL+"/api/mcp/servers/:name", wrapper.RemoveMCPServer, options.OperationMiddlewares["removeMCPServer"]...)
+	router.GET(options.BaseURL+"/api/mcp/servers/:name", wrapper.GetMCPServerDetails, options.OperationMiddlewares["getMCPServerDetails"]...)
 	router.POST(options.BaseURL+"/api/mcp/servers/verify", wrapper.VerifyMCPServer, options.OperationMiddlewares["verifyMCPServer"]...)
 	router.POST(options.BaseURL+"/api/mcp/skills/sync", wrapper.SyncMCPSkills, options.OperationMiddlewares["syncMCPSkills"]...)
 

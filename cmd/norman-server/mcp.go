@@ -81,6 +81,69 @@ func (s *server) ListMCPServers(c echo.Context) error {
 	return c.JSON(http.StatusOK, servers)
 }
 
+// GetMCPServerDetails returns the details of a specific MCP server.
+func (s *server) GetMCPServerDetails(c echo.Context, name string) error {
+	if name == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+	}
+
+	registry := s.loop.MCPRegistry()
+	client := registry.GetClient(name)
+	if client == nil {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "MCP server not found"})
+	}
+
+	// Get server details
+	endpoint := client.Endpoint()
+
+	// Check client status
+	isActive := client.Active()
+
+	// List tools to get details
+	tools, err := client.ListTools(c.Request().Context())
+	toolsCount := 0
+	toolsDetails := make([]map[string]any, 0)
+
+	if err == nil && tools != nil {
+		toolsCount = len(tools)
+		toolsDetails = make([]map[string]any, len(tools))
+		for i, t := range tools {
+			toolDetail := map[string]any{
+				"name": t.Name,
+			}
+			if t.Description != "" {
+				toolDetail["description"] = t.Description
+			}
+			if t.Parameters != nil {
+				toolDetail["parameters"] = t.Parameters
+			}
+			toolsDetails[i] = toolDetail
+		}
+	}
+
+	status := "disconnected"
+	if isActive {
+		if err == nil && tools != nil {
+			status = "connected"
+		} else {
+			status = "error"
+		}
+	}
+
+	response := map[string]any{
+		"name":        name,
+		"endpoint":    endpoint,
+		"status":      status,
+		"tools_count": toolsCount,
+	}
+
+	if toolsCount > 0 {
+		response["tools"] = toolsDetails
+	}
+
+	return c.JSON(http.StatusOK, response)
+}
+
 // RemoveMCPServer removes an MCP server from the registry.
 func (s *server) RemoveMCPServer(c echo.Context, name string) error {
 	if name == "" {

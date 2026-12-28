@@ -1234,6 +1234,47 @@ paths:
                     type: string
 
   /api/mcp/servers/{name}:
+    get:
+      tags: [mcp]
+      summary: Get details of a specific MCP server
+      operationId: getMCPServerDetails
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: MCP server details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  endpoint:
+                    type: string
+                  status:
+                    type: string
+                    enum: [connected, disconnected, error]
+                  tools_count:
+                    type: integer
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        description:
+                          type: string
+                        parameters:
+                          type: object
+                          additionalProperties: true
+        "404":
+          description: MCP server not found
     delete:
       tags: [mcp]
       summary: Remove an MCP server dynamically
