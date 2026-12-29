@@ -5,7 +5,10 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"os/exec"
 	"sync"
 
@@ -447,9 +450,146 @@ func (h *clientCredentialsOAuthHandler) Authorize(ctx context.Context, req *http
 	return nil
 }
 
+// openBrowser attempts to open the URL in the default system browser.
+func openBrowser(url string) error {
+	var cmd *exec.Cmd
+	switch os.Getenv("GOOS") {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "linux":
+		if _, err := exec.LookPath("xdg-open"); err == nil {
+			cmd = exec.Command("xdg-open", url)
+		} else if _, err := exec.LookPath("gnome-open"); err == nil {
+			cmd = exec.Command("gnome-open", url)
+		} else {
+			cmd = exec.Command("x-www-browser", url)
+		}
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		// Fallback to xdg-open or open
+		if _, err := exec.LookPath("xdg-open"); err == nil {
+			cmd = exec.Command("xdg-open", url)
+		} else if _, err := exec.LookPath("open"); err == nil {
+			cmd = exec.Command("open", url)
+		} else {
+			return fmt.Errorf("unsupported OS or no browser command available")
+		}
+	}
+	return cmd.Start()
+}
+
+// browserCodeFetcher creates an AuthorizationCodeFetcher that opens a browser
+// and starts a local HTTP server to receive the OAuth redirect.
+func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *http.Client) (auth.AuthorizationCodeFetcher, error) {
+	// Parse the redirect URL to get the host and port
+	parsedURL, err := url.Parse(redirectURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid redirect URL: %w", err)
+	}
+
+	// Create channels to receive the authorization result or error
+	resultChan := make(chan *auth.AuthorizationResult, 1)
+	errChan := make(chan error, 1)
+
+	// Set up the HTTP server to handle the callback
+	mux := http.NewServeMux()
+	callbackPath := parsedURL.Path
+	if callbackPath == "" {
+		callbackPath = "/callback"
+	}
+
+	mux.HandleFunc(callbackPath, func(w http.ResponseWriter, r *http.Request) {
+		// Parse the query parameters
+		code := r.URL.Query().Get("code")
+		state := r.URL.Query().Get("state")
+		iss := r.URL.Query().Get("iss")
+
+		if code == "" {
+			http.Error(w, "missing code", http.StatusBadRequest)
+			errChan <- fmt.Errorf("missing code in redirect")
+			return
+		}
+
+		resultChan <- &auth.AuthorizationResult{
+			Code:  code,
+			State: state,
+			Iss:   iss,
+		}
+
+		// Send a success response to the browser
+		_, _ = fmt.Fprintln(w, "<html><body><h1>Authorization Successful</h1><p>You can close this window.</p></body></html>")
+
+		// Signal that we're done
+		close(resultChan)
+	})
+
+	// Start a local server on the redirect URL's host and port
+	listener, err := net.Listen("tcp", parsedURL.Host)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on %s: %w", parsedURL.Host, err)
+	}
+
+	server := &http.Server{
+		Handler: mux,
+	}
+
+	go func() {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+			errChan <- fmt.Errorf("server error: %w", err)
+		}
+	}()
+
+	// Return the fetcher function
+	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		// Open the browser to the authorization URL
+		if err := openBrowser(args.URL); err != nil {
+			// Fallback: just print the URL
+			fmt.Fprintf(os.Stderr, "Please open the following URL in your browser:\n%s\n\n", args.URL)
+		}
+
+		// Wait for the result or error
+		select {
+		case res := <-resultChan:
+			// Close the server
+			_ = server.Close()
+			_ = listener.Close()
+			return res, nil
+		case err := <-errChan:
+			_ = server.Close()
+			_ = listener.Close()
+			return nil, err
+		case <-ctx.Done():
+			_ = server.Close()
+			_ = listener.Close()
+			return nil, ctx.Err()
+		}
+	}
+
+	return fetcher, nil
+}
+
 // createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
-// For server-to-server OAuth connections, it uses the Client Credentials flow.
+// It supports two OAuth flows:
+// 1. Client Credentials flow for server-to-server OAuth connections (when ClientSecret and Issuer are provided)
+// 2. Authorization Code Flow with browser + local redirect server for CLI interactive OAuth (when ClientSecret is not provided but RedirectURL is)
 func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Determine which OAuth flow to use:
+	// - If ClientSecret and Issuer are provided, use Client Credentials flow (server-to-server)
+	// - If ClientSecret is not provided but RedirectURL is, use Authorization Code Flow (CLI interactive)
+	if config.ClientSecret != "" && config.Issuer != "" {
+		// Client Credentials flow for server-to-server OAuth
+		return c.createClientCredentialsOAuthHandler(ctx, config)
+	} else if config.RedirectURL != "" {
+		// Authorization Code Flow for CLI interactive OAuth
+		return c.createBrowserOAuthHandler(ctx, config)
+	}
+
+	return nil, fmt.Errorf("invalid OAuth configuration: either (ClientSecret and Issuer) or (RedirectURL) must be provided")
+}
+
+// createClientCredentialsOAuthHandler creates an OAuth handler for the Client Credentials flow.
+func (c *Client) createClientCredentialsOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
 	// Create client credentials for server-to-server OAuth (Client Credentials flow)
 	clientCreds := &oauthex.ClientCredentials{
 		ClientID: config.ClientID,
@@ -463,11 +603,6 @@ func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (a
 	// Validate client credentials
 	if err := clientCreds.Validate(); err != nil {
 		return nil, fmt.Errorf("validate client credentials: %w", err)
-	}
-
-	// Check if issuer is provided
-	if config.Issuer == "" {
-		return nil, fmt.Errorf("issuer URL is required for client credentials flow")
 	}
 
 	// Get auth server metadata to discover the token endpoint
@@ -494,4 +629,39 @@ func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (a
 	return &clientCredentialsOAuthHandler{
 		tokenSource: tokenSource,
 	}, nil
+}
+
+// createBrowserOAuthHandler creates an OAuth handler for the interactive Authorization Code Flow.
+func (c *Client) createBrowserOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Create client credentials for public client (no client secret)
+	clientCreds := &oauthex.ClientCredentials{
+		ClientID: config.ClientID,
+	}
+	if config.ClientSecret != "" {
+		clientCreds.ClientSecretAuth = &oauthex.ClientSecretAuth{
+			ClientSecret: config.ClientSecret,
+		}
+	}
+
+	// Create the browser code fetcher
+	fetcher, err := browserCodeFetcher(ctx, config.RedirectURL, c.httpClient)
+	if err != nil {
+		return nil, fmt.Errorf("create browser code fetcher: %w", err)
+	}
+
+	// Create authorization code handler config
+	authConfig := &auth.AuthorizationCodeHandlerConfig{
+		PreregisteredClient:      clientCreds,
+		RedirectURL:              config.RedirectURL,
+		AuthorizationCodeFetcher: fetcher,
+		RequestRefreshToken:      config.RequestRefresh,
+		Client:                   c.httpClient,
+	}
+
+	handler, err := auth.NewAuthorizationCodeHandler(authConfig)
+	if err != nil {
+		return nil, fmt.Errorf("create authorization code handler: %w", err)
+	}
+
+	return handler, nil
 }
