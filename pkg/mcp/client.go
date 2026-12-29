@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"sync"
@@ -480,13 +479,20 @@ func openBrowser(url string) error {
 }
 
 // browserCodeFetcher creates an AuthorizationCodeFetcher that opens a browser
-// and starts a local HTTP server to receive the OAuth redirect.
-func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *http.Client) (auth.AuthorizationCodeFetcher, error) {
-	// Parse the redirect URL to get the host and port
-	parsedURL, err := url.Parse(redirectURL)
+// and starts a local HTTP server on an available port to receive the OAuth redirect.
+func browserCodeFetcher(ctx context.Context, httpClient *http.Client) (auth.AuthorizationCodeFetcher, string, error) {
+	// Find an available local port by listening on 127.0.0.1:0
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("invalid redirect URL: %w", err)
+		return nil, "", fmt.Errorf("failed to find available port: %w", err)
 	}
+
+	// Get the actual port assigned by the OS
+	addr := listener.Addr().(*net.TCPAddr)
+	port := addr.Port
+
+	// Construct the redirect URL
+	redirectURL := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
 
 	// Create channels to receive the authorization result or error
 	resultChan := make(chan *auth.AuthorizationResult, 1)
@@ -494,10 +500,7 @@ func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *htt
 
 	// Set up the HTTP server to handle the callback
 	mux := http.NewServeMux()
-	callbackPath := parsedURL.Path
-	if callbackPath == "" {
-		callbackPath = "/callback"
-	}
+	callbackPath := "/callback"
 
 	mux.HandleFunc(callbackPath, func(w http.ResponseWriter, r *http.Request) {
 		// Parse the query parameters
@@ -524,12 +527,6 @@ func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *htt
 		close(resultChan)
 	})
 
-	// Start a local server on the redirect URL's host and port
-	listener, err := net.Listen("tcp", parsedURL.Host)
-	if err != nil {
-		return nil, fmt.Errorf("failed to listen on %s: %w", parsedURL.Host, err)
-	}
-
 	server := &http.Server{
 		Handler: mux,
 	}
@@ -540,7 +537,7 @@ func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *htt
 		}
 	}()
 
-	// Return the fetcher function
+	// Return the fetcher function and the redirect URL
 	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 		// Open the browser to the authorization URL
 		if err := openBrowser(args.URL); err != nil {
@@ -566,26 +563,26 @@ func browserCodeFetcher(ctx context.Context, redirectURL string, httpClient *htt
 		}
 	}
 
-	return fetcher, nil
+	return fetcher, redirectURL, nil
 }
 
 // createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
 // It supports two OAuth flows:
 // 1. Client Credentials flow for server-to-server OAuth connections (when ClientSecret and Issuer are provided)
-// 2. Authorization Code Flow with browser + local redirect server for CLI interactive OAuth (when ClientSecret is not provided but RedirectURL is)
+// 2. Authorization Code Flow with browser + local redirect server for CLI interactive OAuth (when ClientID is provided but ClientSecret is not)
 func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
 	// Determine which OAuth flow to use:
 	// - If ClientSecret and Issuer are provided, use Client Credentials flow (server-to-server)
-	// - If ClientSecret is not provided but RedirectURL is, use Authorization Code Flow (CLI interactive)
+	// - If ClientID is provided but ClientSecret is not, use Authorization Code Flow (CLI interactive)
 	if config.ClientSecret != "" && config.Issuer != "" {
 		// Client Credentials flow for server-to-server OAuth
 		return c.createClientCredentialsOAuthHandler(ctx, config)
-	} else if config.RedirectURL != "" {
+	} else if config.ClientID != "" {
 		// Authorization Code Flow for CLI interactive OAuth
 		return c.createBrowserOAuthHandler(ctx, config)
 	}
 
-	return nil, fmt.Errorf("invalid OAuth configuration: either (ClientSecret and Issuer) or (RedirectURL) must be provided")
+	return nil, fmt.Errorf("invalid OAuth configuration: either (ClientSecret and Issuer) or (ClientID) must be provided")
 }
 
 // createClientCredentialsOAuthHandler creates an OAuth handler for the Client Credentials flow.
@@ -633,18 +630,14 @@ func (c *Client) createClientCredentialsOAuthHandler(ctx context.Context, config
 
 // createBrowserOAuthHandler creates an OAuth handler for the interactive Authorization Code Flow.
 func (c *Client) createBrowserOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
-	// Create client credentials for public client (no client secret)
+	// Create client credentials for public client (authorization code flow)
 	clientCreds := &oauthex.ClientCredentials{
 		ClientID: config.ClientID,
 	}
-	if config.ClientSecret != "" {
-		clientCreds.ClientSecretAuth = &oauthex.ClientSecretAuth{
-			ClientSecret: config.ClientSecret,
-		}
-	}
+	// Note: For interactive OAuth flow (browser + local redirect), we typically don't use ClientSecret.
 
-	// Create the browser code fetcher
-	fetcher, err := browserCodeFetcher(ctx, config.RedirectURL, c.httpClient)
+	// Create the browser code fetcher and get the auto-generated redirect URL
+	fetcher, redirectURL, err := browserCodeFetcher(ctx, c.httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("create browser code fetcher: %w", err)
 	}
@@ -652,7 +645,7 @@ func (c *Client) createBrowserOAuthHandler(ctx context.Context, config *OAuthCon
 	// Create authorization code handler config
 	authConfig := &auth.AuthorizationCodeHandlerConfig{
 		PreregisteredClient:      clientCreds,
-		RedirectURL:              config.RedirectURL,
+		RedirectURL:              redirectURL,
 		AuthorizationCodeFetcher: fetcher,
 		RequestRefreshToken:      config.RequestRefresh,
 		Client:                   c.httpClient,
