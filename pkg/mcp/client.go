@@ -12,6 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 )
 
 // TransportType represents the type of MCP transport to use.
@@ -430,16 +432,25 @@ func splitAtFirst(s string, c byte) []string {
 	return []string{s}
 }
 
-// createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
-func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
-	// Create the authorization code fetcher
-	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
-		// In a real implementation, this would open a browser or prompt the user
-		// For now, we return an error indicating OAuth flow needs to be completed
-		return nil, fmt.Errorf("OAuth authorization flow requires user interaction: please visit %s to authorize", args.URL)
-	}
+// clientCredentialsOAuthHandler implements auth.OAuthHandler for the Client Credentials flow.
+type clientCredentialsOAuthHandler struct {
+	tokenSource oauth2.TokenSource
+}
 
-	// Create client credentials for preregistered client
+func (h *clientCredentialsOAuthHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+	return h.tokenSource, nil
+}
+
+func (h *clientCredentialsOAuthHandler) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
+	// For client credentials flow, we don't need to perform an interactive authorization flow.
+	// The token source will handle token fetching and refreshing automatically.
+	return nil
+}
+
+// createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
+// For server-to-server OAuth connections, it uses the Client Credentials flow.
+func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Create client credentials for server-to-server OAuth (Client Credentials flow)
 	clientCreds := &oauthex.ClientCredentials{
 		ClientID: config.ClientID,
 	}
@@ -449,19 +460,38 @@ func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (a
 		}
 	}
 
-	// Create authorization code handler config
-	authConfig := &auth.AuthorizationCodeHandlerConfig{
-		PreregisteredClient:      clientCreds,
-		RedirectURL:              config.RedirectURL,
-		AuthorizationCodeFetcher: fetcher,
-		RequestRefreshToken:      config.RequestRefresh,
-		Client:                   c.httpClient,
+	// Validate client credentials
+	if err := clientCreds.Validate(); err != nil {
+		return nil, fmt.Errorf("validate client credentials: %w", err)
 	}
 
-	handler, err := auth.NewAuthorizationCodeHandler(authConfig)
+	// Check if issuer is provided
+	if config.Issuer == "" {
+		return nil, fmt.Errorf("issuer URL is required for client credentials flow")
+	}
+
+	// Get auth server metadata to discover the token endpoint
+	meta, err := auth.GetAuthServerMetadata(ctx, config.Issuer, c.httpClient)
 	if err != nil {
-		return nil, fmt.Errorf("create authorization code handler: %w", err)
+		return nil, fmt.Errorf("get auth server metadata: %w", err)
 	}
 
-	return handler, nil
+	if meta.TokenEndpoint == "" {
+		return nil, fmt.Errorf("token endpoint not found in auth server metadata")
+	}
+
+	// Create client credentials config
+	ccConfig := &clientcredentials.Config{
+		ClientID:     config.ClientID,
+		ClientSecret: config.ClientSecret,
+		TokenURL:     meta.TokenEndpoint,
+	}
+
+	// Create token source
+	tokenSource := ccConfig.TokenSource(ctx)
+
+	// Create and return the client credentials OAuth handler
+	return &clientCredentialsOAuthHandler{
+		tokenSource: tokenSource,
+	}, nil
 }
