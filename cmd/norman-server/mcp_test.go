@@ -248,8 +248,8 @@ func TestVerifyMCPServerHandlerValidation(t *testing.T) {
 		t.Errorf("status = %d, want %d", res.Code, http.StatusBadRequest)
 	}
 
-	// Test with missing endpoint
-	req2 := httptest.NewRequest(http.MethodPost, "/api/mcp/servers/verify", bytes.NewBuffer([]byte(`{"name": "test-server"}`)))
+	// Test with missing name and endpoint
+	req2 := httptest.NewRequest(http.MethodPost, "/api/mcp/servers/verify", bytes.NewBuffer([]byte(`{}`)))
 	req2.Header.Set(echo.HeaderContentType, "application/json")
 	res2 := httptest.NewRecorder()
 	c2 := e.NewContext(req2, res2)
@@ -260,5 +260,19 @@ func TestVerifyMCPServerHandlerValidation(t *testing.T) {
 
 	if res2.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", res2.Code, http.StatusBadRequest)
+	}
+
+	// Test with name not found in registry
+	req3 := httptest.NewRequest(http.MethodPost, "/api/mcp/servers/verify", bytes.NewBuffer([]byte(`{"name": "non-existent-server"}`)))
+	req3.Header.Set(echo.HeaderContentType, "application/json")
+	res3 := httptest.NewRecorder()
+	c3 := e.NewContext(req3, res3)
+
+	if err := s.VerifyMCPServer(c3); err != nil {
+		t.Fatalf("VerifyMCPServer error: %v", err)
+	}
+
+	if res3.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", res3.Code, http.StatusNotFound)
 	}
 }
