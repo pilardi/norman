@@ -16,21 +16,17 @@ import (
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
 type AddMCPServerRequest struct {
-	Name                string `json:"name"`
-	Endpoint            string `json:"endpoint"`
-	TransportType       string `json:"transport_type,omitempty"`
-	Command             string `json:"command,omitempty"`
-	AuthType            string `json:"auth_type,omitempty"`
-	APIKeyHeader        string `json:"api_key_header,omitempty"`
-	APIKeyValue         string `json:"api_key_value,omitempty"`
-	BearerToken         string `json:"bearer_token,omitempty"`
-	TLSCert             string `json:"tls_cert,omitempty"`
-	TLSKey              string `json:"tls_key,omitempty"`
-	OAuthClientID       string `json:"oauth_client_id,omitempty"`
-	OAuthClientSecret   string `json:"oauth_client_secret,omitempty"`
-	OAuthIssuer         string `json:"oauth_issuer,omitempty"`
-	OAuthRedirectURL    string `json:"oauth_redirect_url,omitempty"`
-	OAuthRequestRefresh bool   `json:"oauth_request_refresh,omitempty"`
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint"`
+	TransportType string `json:"transport_type,omitempty"`
+	Command       string `json:"command,omitempty"`
+	AuthType      string `json:"auth_type,omitempty"`
+	APIKeyHeader  string `json:"api_key_header,omitempty"`
+	APIKeyValue   string `json:"api_key_value,omitempty"`
+	BearerToken   string `json:"bearer_token,omitempty"`
+	TLSCert       string `json:"tls_cert,omitempty"`
+	TLSKey        string `json:"tls_key,omitempty"`
+	OAuthAppName  string `json:"oauth_app_name,omitempty"`
 }
 
 // authTransport is a custom HTTP transport that adds authentication headers to requests.
@@ -125,15 +121,43 @@ func (s *server) AddMCPServer(c echo.Context) error {
 		transportType = mcp.TransportType(req.TransportType)
 	}
 
-	// Build OAuth config if OAuth is enabled
+	// Build OAuth config if OAuth app is specified
 	var oauthConfig *mcp.OAuthConfig
-	if req.OAuthClientID != "" {
+	if req.AuthType == "oauth" && req.OAuthAppName != "" {
+		// Get OAuth app from registry
+		app, exists := s.oauthAppRegistry.Get(req.OAuthAppName)
+		if !exists {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("oauth app '%s' not found", req.OAuthAppName)})
+		}
+
 		oauthConfig = &mcp.OAuthConfig{
-			ClientID:       req.OAuthClientID,
-			ClientSecret:   req.OAuthClientSecret,
-			Issuer:         req.OAuthIssuer,
-			RedirectURL:    req.OAuthRedirectURL,
-			RequestRefresh: req.OAuthRequestRefresh,
+			ClientID:       app.ClientID,
+			ClientSecret:   "", // Client secret is not needed for client credentials flow in the client
+			Issuer:         app.Issuer,
+			RedirectURL:    "",
+			RequestRefresh: false,
+			Scopes:         "",
+			PrivateKey:     "",
+			PrivateKeyID:   "",
+		}
+
+		if app.ClientSecret != nil && *app.ClientSecret != "" {
+			oauthConfig.ClientSecret = *app.ClientSecret
+		}
+		if app.RedirectURL != nil {
+			oauthConfig.RedirectURL = *app.RedirectURL
+		}
+		if app.RequestRefresh != nil {
+			oauthConfig.RequestRefresh = *app.RequestRefresh
+		}
+		if app.Scopes != nil {
+			oauthConfig.Scopes = *app.Scopes
+		}
+		if app.PrivateKey != nil {
+			oauthConfig.PrivateKey = *app.PrivateKey
+		}
+		if app.PrivateKeyID != nil {
+			oauthConfig.PrivateKeyID = *app.PrivateKeyID
 		}
 	}
 

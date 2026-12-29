@@ -1275,7 +1275,7 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 	registry := mcpnorman.NewRegistry()
 
 	// Create a mock client with cached tools
-	mockClient := mcpnorman.NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, "test-endpoint", nil)
+	mockClient := mcpnorman.NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, "test-endpoint", nil, mcpnorman.TransportSSE, "", nil)
 
 	// Set cached tools with schemas
 	cachedTools := []mcpnorman.ToolDef{
@@ -1385,7 +1385,7 @@ func TestResolveSkillsDynamicMCPSkillDiscovery(t *testing.T) {
 
 	// Create a mock client with cached skills
 	impl := &mcp.Implementation{Name: "test-client", Version: "v1.0.0"}
-	mockClient := mcpnorman.NewClient(impl, "http://localhost:3001/mcp", nil)
+	mockClient := mcpnorman.NewClient(impl, "http://localhost:3001/mcp", nil, mcpnorman.TransportSSE, "", nil)
 	mockClient.SetCachedSkills([]mcpnorman.Skill{
 		{
 			Name:        "mcp-dynamic-skill",

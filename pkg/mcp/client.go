@@ -4,13 +4,23 @@ package mcp
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -49,6 +59,9 @@ type OAuthConfig struct {
 	Issuer         string
 	RedirectURL    string
 	RequestRefresh bool
+	Scopes         string
+	PrivateKey     string // Private key for JWT Bearer Assertions (RFC 7523)
+	PrivateKeyID   string // Optional key ID for JWT header
 }
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
@@ -449,6 +462,90 @@ func (h *clientCredentialsOAuthHandler) Authorize(ctx context.Context, req *http
 	return nil
 }
 
+// jwtBearerTokenSource implements oauth2.TokenSource for JWT Bearer Assertions (RFC 7523).
+// It generates a fresh JWT assertion on each Token() call, ensuring that when the access token
+// expires and needs to be refreshed, a new valid JWT with fresh 'iat' and 'exp' claims is used.
+type jwtBearerTokenSource struct {
+	ctx          context.Context
+	clientID     string
+	issuer       string
+	tokenURL     string
+	scopes       []string
+	privateKey   string
+	privateKeyID string
+	httpClient   *http.Client
+}
+
+func (ts *jwtBearerTokenSource) Token() (*oauth2.Token, error) {
+	// Generate fresh JWT assertion
+	jwtAssertion, err := generateJWTAssertion(ts.clientID, ts.tokenURL, ts.privateKey, ts.privateKeyID)
+	if err != nil {
+		return nil, fmt.Errorf("generate JWT assertion: %w", err)
+	}
+
+	// Build token request form data
+	data := url.Values{}
+	data.Set("grant_type", "client_credentials")
+	data.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
+	data.Set("client_assertion", jwtAssertion)
+	if len(ts.scopes) > 0 {
+		data.Set("scope", strings.Join(ts.scopes, " "))
+	}
+
+	// Make HTTP request to tokenURL
+	req, err := http.NewRequest("POST", ts.tokenURL, strings.NewReader(data.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create token request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	// Use the provided HTTP client or default
+	client := ts.httpClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+
+	// Use context from the struct if available, otherwise use background context
+	ctx := ts.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	// Create a context-aware request
+	req = req.WithContext(ctx)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("token request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("token request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse response
+	var tokenResp struct {
+		AccessToken  string `json:"access_token"`
+		TokenType    string `json:"token_type"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int    `json:"expires_in"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+		return nil, fmt.Errorf("failed to decode token response: %w", err)
+	}
+
+	expiry := time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
+	return &oauth2.Token{
+		AccessToken:  tokenResp.AccessToken,
+		TokenType:    tokenResp.TokenType,
+		RefreshToken: tokenResp.RefreshToken,
+		Expiry:       expiry,
+	}, nil
+}
+
 // openBrowser attempts to open the URL in the default system browser.
 func openBrowser(url string) error {
 	var cmd *exec.Cmd
@@ -585,23 +682,97 @@ func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (a
 	return nil, fmt.Errorf("invalid OAuth configuration: either (ClientSecret and Issuer) or (ClientID) must be provided")
 }
 
+// parsePrivateKey parses a PEM-encoded private key (RSA or ECDSA).
+func parsePrivateKey(keyData string) (any, error) {
+	block, rest := pem.Decode([]byte(keyData))
+	if block == nil {
+		return nil, fmt.Errorf("failed to parse PEM block containing the key")
+	}
+	if len(rest) > 0 {
+		return nil, fmt.Errorf("failed to parse PEM: contains additional data after the key block")
+	}
+
+	// Try parsing as RSA private key
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err == nil {
+		return key, nil
+	}
+
+	// Try parsing as PKCS8 private key
+	key2, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err == nil {
+		return key2, nil
+	}
+
+	// Try parsing as ECDSA private key
+	key3, err := x509.ParseECPrivateKey(block.Bytes)
+	if err == nil {
+		return key3, nil
+	}
+
+	return nil, fmt.Errorf("failed to parse private key: unsupported key type or format")
+}
+
+// generateJWTAssertion generates a JWT assertion for OAuth 2.0 Client Credentials with JWT Bearer Assertion (RFC 7523).
+func generateJWTAssertion(clientID, tokenEndpoint, privateKey, privateKeyID string) (string, error) {
+	// Parse the private key
+	key, err := parsePrivateKey(privateKey)
+	if err != nil {
+		return "", fmt.Errorf("parse private key: %w", err)
+	}
+
+	// Determine the signing algorithm and key
+	var alg string
+	var signKey any
+
+	switch k := key.(type) {
+	case *rsa.PrivateKey:
+		alg = "RS256"
+		signKey = k
+	case *ecdsa.PrivateKey:
+		alg = "ES256"
+		signKey = k
+	default:
+		return "", fmt.Errorf("unsupported private key type: %T", key)
+	}
+
+	// Create JWT claims
+	now := time.Now()
+	expiry := now.Add(1 * time.Hour)
+	jti := fmt.Sprintf("%d", now.UnixNano())
+
+	claims := jwt.MapClaims{
+		"iss": clientID,
+		"sub": clientID,
+		"aud": tokenEndpoint,
+		"exp": expiry.Unix(),
+		"iat": now.Unix(),
+		"jti": jti,
+	}
+
+	// Create JWT token
+	header := map[string]any{
+		"alg": alg,
+		"typ": "JWT",
+	}
+	if privateKeyID != "" {
+		header["kid"] = privateKeyID
+	}
+
+	token := jwt.NewWithClaims(jwt.GetSigningMethod(alg), claims)
+	token.Header = header
+
+	// Sign the token
+	tokenString, err := token.SignedString(signKey)
+	if err != nil {
+		return "", fmt.Errorf("sign JWT assertion: %w", err)
+	}
+
+	return tokenString, nil
+}
+
 // createClientCredentialsOAuthHandler creates an OAuth handler for the Client Credentials flow.
 func (c *Client) createClientCredentialsOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
-	// Create client credentials for server-to-server OAuth (Client Credentials flow)
-	clientCreds := &oauthex.ClientCredentials{
-		ClientID: config.ClientID,
-	}
-	if config.ClientSecret != "" {
-		clientCreds.ClientSecretAuth = &oauthex.ClientSecretAuth{
-			ClientSecret: config.ClientSecret,
-		}
-	}
-
-	// Validate client credentials
-	if err := clientCreds.Validate(); err != nil {
-		return nil, fmt.Errorf("validate client credentials: %w", err)
-	}
-
 	// Get auth server metadata to discover the token endpoint
 	meta, err := auth.GetAuthServerMetadata(ctx, config.Issuer, c.httpClient)
 	if err != nil {
@@ -612,20 +783,57 @@ func (c *Client) createClientCredentialsOAuthHandler(ctx context.Context, config
 		return nil, fmt.Errorf("token endpoint not found in auth server metadata")
 	}
 
-	// Create client credentials config
-	ccConfig := &clientcredentials.Config{
-		ClientID:     config.ClientID,
-		ClientSecret: config.ClientSecret,
-		TokenURL:     meta.TokenEndpoint,
+	// Parse and set scopes if provided
+	scopes := make([]string, 0)
+	if config.Scopes != "" {
+		for _, scope := range strings.Split(config.Scopes, ",") {
+			scope = strings.TrimSpace(scope)
+			if scope != "" {
+				scopes = append(scopes, scope)
+			}
+		}
 	}
 
-	// Create token source
-	tokenSource := ccConfig.TokenSource(ctx)
+	// Check if JWT Bearer Assertion (RFC 7523) should be used
+	if config.PrivateKey != "" {
+		// Create custom token source for JWT Bearer Assertions that generates fresh JWT on each token request
+		tokenSource := &jwtBearerTokenSource{
+			ctx:          ctx,
+			clientID:     config.ClientID,
+			issuer:       config.Issuer,
+			tokenURL:     meta.TokenEndpoint,
+			scopes:       scopes,
+			privateKey:   config.PrivateKey,
+			privateKeyID: config.PrivateKeyID,
+			httpClient:   c.httpClient,
+		}
 
-	// Create and return the client credentials OAuth handler
-	return &clientCredentialsOAuthHandler{
-		tokenSource: tokenSource,
-	}, nil
+		// Wrap with ReuseTokenSource to handle caching and automatic refresh
+		finalTokenSource := oauth2.ReuseTokenSource(nil, tokenSource)
+
+		// Create and return the client credentials OAuth handler
+		return &clientCredentialsOAuthHandler{
+			tokenSource: finalTokenSource,
+		}, nil
+	} else if config.ClientSecret != "" {
+		// Traditional Client Secrets flow
+		ccConfig := &clientcredentials.Config{
+			ClientID:     config.ClientID,
+			ClientSecret: config.ClientSecret,
+			TokenURL:     meta.TokenEndpoint,
+			Scopes:       scopes,
+		}
+
+		// Create token source
+		tokenSource := ccConfig.TokenSource(ctx)
+
+		// Create and return the client credentials OAuth handler
+		return &clientCredentialsOAuthHandler{
+			tokenSource: tokenSource,
+		}, nil
+	} else {
+		return nil, fmt.Errorf("invalid OAuth configuration: either PrivateKey or ClientSecret must be provided for Client Credentials flow")
+	}
 }
 
 // createBrowserOAuthHandler creates an OAuth handler for the interactive Authorization Code Flow.

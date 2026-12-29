@@ -601,6 +601,126 @@ Examples:
 					},
 				},
 			},
+			// --- oauth subcommand ---
+			{
+				Name:  "oauth",
+				Usage: "Manage OAuth applications",
+				Description: `oauth — Manage OAuth applications
+
+Usage: norman oauth <subcommand> [args...]
+
+Commands:
+  list    List OAuth applications
+  add     Add a new OAuth application
+  get     Get details of a specific OAuth application
+  remove  Remove an OAuth application`,
+				Commands: []*cli.Command{
+					{
+						Name:    "list",
+						Aliases: []string{"ls"},
+						Usage:   "List OAuth applications",
+						Action:  listOAuthApps,
+					},
+					{
+						Name:  "add",
+						Usage: "Add a new OAuth application",
+						Description: `Add a new OAuth application.
+
+Usage: norman oauth add <name> --client-id <id> --issuer <url>
+
+Examples:
+  norman oauth add my-oauth-app --client-id my-client-id --issuer https://accounts.google.com
+  norman oauth add my-oauth-app --client-id my-client-id --client-secret my-secret --issuer https://accounts.google.com --redirect-url http://127.0.0.1:8080/callback --scopes read,write
+  norman oauth add my-oauth-app-jwt --client-id my-client-id --issuer https://accounts.google.com --private-key "$(cat key.pem)" --private-key-id my-key-id`,
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:     "name",
+								Usage:    "OAuth app name/identifier (unique)",
+								Required: true,
+							},
+							&cli.StringFlag{
+								Name:     "client-id",
+								Usage:    "OAuth client ID",
+								Required: true,
+							},
+							&cli.StringFlag{
+								Name:  "client-secret",
+								Usage: "OAuth client secret",
+							},
+							&cli.StringFlag{
+								Name:     "issuer",
+								Usage:    "OAuth issuer URL",
+								Required: true,
+							},
+							&cli.StringFlag{
+								Name:  "redirect-url",
+								Usage: "OAuth redirect URL (for auth code flow)",
+							},
+							&cli.BoolFlag{
+								Name:  "request-refresh",
+								Usage: "Request refresh token",
+							},
+							&cli.StringFlag{
+								Name:  "scopes",
+								Usage: "Comma-separated list of OAuth scopes",
+							},
+							&cli.StringFlag{
+								Name:  "private-key",
+								Usage: "Private key for JWT Bearer Assertions (RFC 7523)",
+							},
+							&cli.StringFlag{
+								Name:  "private-key-id",
+								Usage: "Optional key ID for JWT header",
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := addOAuthApp(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
+						Name:    "get",
+						Aliases: []string{"show"},
+						Usage:   "Get details of a specific OAuth application",
+						Description: `Get details of a specific OAuth application.
+
+Usage: norman oauth get <name>
+
+Examples:
+  norman oauth get my-oauth-app`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := getOAuthApp(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+					{
+						Name:  "remove",
+						Usage: "Remove an OAuth application",
+						Description: `Remove an OAuth application.
+
+Usage: norman oauth remove <name>
+
+Examples:
+  norman oauth remove my-oauth-app`,
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							err := removeOAuthApp(ctx, cmd)
+							if err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+								return err
+							}
+							return nil
+						},
+					},
+				},
+			},
 			// --- mcp subcommand ---
 			{
 				Name:  "mcp",
@@ -703,29 +823,9 @@ Examples:
 								Aliases: []string{"key"},
 							},
 							&cli.StringFlag{
-								Name:    "oauth-client-id",
-								Usage:   "OAuth client ID",
-								Aliases: []string{"oauth-client"},
-							},
-							&cli.StringFlag{
-								Name:    "oauth-client-secret",
-								Usage:   "OAuth client secret",
-								Aliases: []string{"oauth-secret"},
-							},
-							&cli.StringFlag{
-								Name:    "oauth-issuer",
-								Usage:   "OAuth issuer URL",
-								Aliases: []string{"oauth-iss"},
-							},
-							&cli.StringFlag{
-								Name:    "oauth-redirect-url",
-								Usage:   "OAuth redirect URL",
-								Aliases: []string{"oauth-redirect"},
-							},
-							&cli.BoolFlag{
-								Name:    "oauth-request-refresh",
-								Usage:   "Request refresh token for OAuth",
-								Aliases: []string{"oauth-refresh"},
+								Name:    "oauth-app-name",
+								Usage:   "Name of the OAuth application to use for this MCP server",
+								Aliases: []string{"oauth-app"},
 							},
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {

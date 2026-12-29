@@ -244,6 +244,7 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		workspaceManager: wsManager,
 		workspaces:       make(map[string]*protocol.Workspace),
 		startTime:        time.Now(),
+		oauthAppRegistry: NewOAuthAppRegistry(),
 	}
 
 	// Seed registry from activator's current entries (host-installed skills)

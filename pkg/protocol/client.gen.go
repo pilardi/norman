@@ -179,6 +179,35 @@ type ClientInterface interface {
 	// Corresponds with DELETE /api/notifications/{id} (the `DeleteNotification` operationId).
 	DeleteNotification(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListOAuthApps List OAuth applications
+	//
+	// Corresponds with GET /api/oauth/apps (the `ListOAuthApps` operationId).
+	ListOAuthApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddOAuthAppWithBody Create a new OAuth application
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+	AddOAuthAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddOAuthApp Create a new OAuth application
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+	AddOAuthApp(ctx context.Context, body AddOAuthAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveOAuthApp Remove an OAuth application
+	//
+	// Corresponds with DELETE /api/oauth/apps/{name} (the `RemoveOAuthApp` operationId).
+	RemoveOAuthApp(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOAuthApp Get an OAuth application by name
+	//
+	// Corresponds with GET /api/oauth/apps/{name} (the `GetOAuthApp` operationId).
+	GetOAuthApp(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProviders List all configured LLM providers
 	//
 	// Corresponds with GET /api/providers (the `ListProviders` operationId).
@@ -819,6 +848,85 @@ func (c *Client) CreateNotification(ctx context.Context, body CreateNotification
 // Corresponds with DELETE /api/notifications/{id} (the `DeleteNotification` operationId).
 func (c *Client) DeleteNotification(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteNotificationRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListOAuthApps List OAuth applications
+//
+// Corresponds with GET /api/oauth/apps (the `ListOAuthApps` operationId).
+func (c *Client) ListOAuthApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListOAuthAppsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddOAuthAppWithBody Create a new OAuth application
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+func (c *Client) AddOAuthAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddOAuthAppRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddOAuthApp Create a new OAuth application
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+func (c *Client) AddOAuthApp(ctx context.Context, body AddOAuthAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddOAuthAppRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveOAuthApp Remove an OAuth application
+//
+// Corresponds with DELETE /api/oauth/apps/{name} (the `RemoveOAuthApp` operationId).
+func (c *Client) RemoveOAuthApp(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveOAuthAppRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetOAuthApp Get an OAuth application by name
+//
+// Corresponds with GET /api/oauth/apps/{name} (the `GetOAuthApp` operationId).
+func (c *Client) GetOAuthApp(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOAuthAppRequest(c.Server, name)
 	if err != nil {
 		return nil, err
 	}
@@ -2287,6 +2395,141 @@ func NewDeleteNotificationRequest(server string, id string) (*http.Request, erro
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListOAuthAppsRequest constructs an http.Request for the ListOAuthApps method
+func NewListOAuthAppsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/oauth/apps"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAddOAuthAppRequest calls the generic AddOAuthApp builder with application/json body
+func NewAddOAuthAppRequest(server string, body AddOAuthAppJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddOAuthAppRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAddOAuthAppRequestWithBody constructs an http.Request for the AddOAuthApp method, with any body, and a specified content type
+func NewAddOAuthAppRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/oauth/apps"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveOAuthAppRequest constructs an http.Request for the RemoveOAuthApp method
+func NewRemoveOAuthAppRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/oauth/apps/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetOAuthAppRequest constructs an http.Request for the GetOAuthApp method
+func NewGetOAuthAppRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/oauth/apps/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -4420,6 +4663,41 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /api/notifications/{id} (the `DeleteNotification` operationId).
 	DeleteNotificationWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteNotificationResponse, error)
 
+	// ListOAuthAppsWithResponse List OAuth applications
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/oauth/apps (the `ListOAuthApps` operationId).
+	ListOAuthAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListOAuthAppsResponse, error)
+
+	// AddOAuthAppWithBodyWithResponse Create a new OAuth application
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+	AddOAuthAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddOAuthAppResponse, error)
+
+	// AddOAuthAppWithResponse Create a new OAuth application
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+	AddOAuthAppWithResponse(ctx context.Context, body AddOAuthAppJSONRequestBody, reqEditors ...RequestEditorFn) (*AddOAuthAppResponse, error)
+
+	// RemoveOAuthAppWithResponse Remove an OAuth application
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/oauth/apps/{name} (the `RemoveOAuthApp` operationId).
+	RemoveOAuthAppWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*RemoveOAuthAppResponse, error)
+
+	// GetOAuthAppWithResponse Get an OAuth application by name
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/oauth/apps/{name} (the `GetOAuthApp` operationId).
+	GetOAuthAppWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetOAuthAppResponse, error)
+
 	// ListProvidersWithResponse List all configured LLM providers
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5371,6 +5649,169 @@ func (r DeleteNotificationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r DeleteNotificationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListOAuthAppsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]OAuthApp
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListOAuthAppsResponse) GetJSON200() *[]OAuthApp {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListOAuthAppsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListOAuthAppsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListOAuthAppsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListOAuthAppsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AddOAuthAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *struct {
+		Name    *string `json:"name,omitempty"`
+		Success *bool   `json:"success,omitempty"`
+	}
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r AddOAuthAppResponse) GetJSON201() *struct {
+	Name    *string `json:"name,omitempty"`
+	Success *bool   `json:"success,omitempty"`
+} {
+	return r.JSON201
+}
+
+// GetBody returns the raw response body bytes
+func (r AddOAuthAppResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AddOAuthAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddOAuthAppResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AddOAuthAppResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RemoveOAuthAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveOAuthAppResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveOAuthAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveOAuthAppResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveOAuthAppResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetOAuthAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OAuthAppDetail
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOAuthAppResponse) GetJSON200() *OAuthAppDetail {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOAuthAppResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOAuthAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOAuthAppResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOAuthAppResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7482,6 +7923,71 @@ func (c *ClientWithResponses) DeleteNotificationWithResponse(ctx context.Context
 	return ParseDeleteNotificationResponse(rsp)
 }
 
+// ListOAuthAppsWithResponse List OAuth applications
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/oauth/apps (the `ListOAuthApps` operationId).
+func (c *ClientWithResponses) ListOAuthAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListOAuthAppsResponse, error) {
+	rsp, err := c.ListOAuthApps(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListOAuthAppsResponse(rsp)
+}
+
+// AddOAuthAppWithBodyWithResponse Create a new OAuth application
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+func (c *ClientWithResponses) AddOAuthAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddOAuthAppResponse, error) {
+	rsp, err := c.AddOAuthAppWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddOAuthAppResponse(rsp)
+}
+
+// AddOAuthAppWithResponse Create a new OAuth application
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/oauth/apps (the `AddOAuthApp` operationId).
+func (c *ClientWithResponses) AddOAuthAppWithResponse(ctx context.Context, body AddOAuthAppJSONRequestBody, reqEditors ...RequestEditorFn) (*AddOAuthAppResponse, error) {
+	rsp, err := c.AddOAuthApp(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddOAuthAppResponse(rsp)
+}
+
+// RemoveOAuthAppWithResponse Remove an OAuth application
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/oauth/apps/{name} (the `RemoveOAuthApp` operationId).
+func (c *ClientWithResponses) RemoveOAuthAppWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*RemoveOAuthAppResponse, error) {
+	rsp, err := c.RemoveOAuthApp(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveOAuthAppResponse(rsp)
+}
+
+// GetOAuthAppWithResponse Get an OAuth application by name
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/oauth/apps/{name} (the `GetOAuthApp` operationId).
+func (c *ClientWithResponses) GetOAuthAppWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetOAuthAppResponse, error) {
+	rsp, err := c.GetOAuthApp(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOAuthAppResponse(rsp)
+}
+
 // ListProvidersWithResponse List all configured LLM providers
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8632,6 +9138,106 @@ func ParseDeleteNotificationResponse(rsp *http.Response) (*DeleteNotificationRes
 	response := &DeleteNotificationResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseListOAuthAppsResponse parses an HTTP response from a ListOAuthAppsWithResponse call
+func ParseListOAuthAppsResponse(rsp *http.Response) (*ListOAuthAppsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListOAuthAppsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []OAuthApp
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddOAuthAppResponse parses an HTTP response from a AddOAuthAppWithResponse call
+func ParseAddOAuthAppResponse(rsp *http.Response) (*AddOAuthAppResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddOAuthAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Name    *string `json:"name,omitempty"`
+			Success *bool   `json:"success,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveOAuthAppResponse parses an HTTP response from a RemoveOAuthAppWithResponse call
+func ParseRemoveOAuthAppResponse(rsp *http.Response) (*RemoveOAuthAppResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveOAuthAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseGetOAuthAppResponse parses an HTTP response from a GetOAuthAppWithResponse call
+func ParseGetOAuthAppResponse(rsp *http.Response) (*GetOAuthAppResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOAuthAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OAuthAppDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
 	}
 
 	return response, nil
