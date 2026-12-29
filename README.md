@@ -136,6 +136,12 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 # TLS client cert auth:
 ./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type tls_client_cert --tls-cert <cert_pem> --tls-key <key_pem>
 
+# OAuth auth (server-to-server with client credentials):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-client-id <client_id> --oauth-client-secret <client_secret> --oauth-issuer <issuer_url>
+
+# OAuth auth (CLI interactive with authorization code flow):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-client-id <client_id> --oauth-issuer <issuer_url> --oauth-request-refresh
+
 # Remove an MCP server
 ./dist/norman mcp remove <name>
 
