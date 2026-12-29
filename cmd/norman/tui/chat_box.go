@@ -25,6 +25,7 @@ func NewChatBox(width, height int) ChatBox {
 	ti.CharLimit = 10000
 	ti.SetWidth(width - 2) // Leave padding for border
 	ti.ShowLineNumbers = false
+	ti.DynamicHeight = true
 
 	return ChatBox{
 		width:            width,
