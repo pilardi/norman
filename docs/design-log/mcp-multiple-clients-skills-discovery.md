@@ -242,37 +242,120 @@ The following gaps have been addressed to support progressive disclosure for MCP
 
 ---
 
-## Future Enhancements / Known Gaps
+## Implemented Features: OAuth & Transport Compatibility
 
-The following gaps have been identified for future consideration and are not currently addressed in the MVP implementation:
+The following features have been implemented to support OAuth authentication and multiple MCP transport types:
 
-### Gap 4: OAuth Authorization Flow & Token Refresh
+### 1. OAuth Authorization Flow & Token Refresh ✅ IMPLEMENTED
 
-**Current State:**
-Norman's `norman mcp add` command only accepts static authentication credentials:
-- `--auth-type bearer --bearer-token <token>`
-- `--auth-type api_key --api-key-header <header> --api-key-value <value>`
-- `--auth-type tls_client_cert --tls-cert <cert> --tls-key <key>`
+**Implementation:**
+Norman's `norman mcp add` command and `pkg/mcp/client.go` now support OAuth authentication with two distinct flows based on the configuration:
 
-There is no support for OAuth authorization flows (e.g., device code flow or browser-based authorization code flow) and no automatic token refresh mechanism. If an OAuth access token expires, Norman has no way to refresh it and will fail with authentication errors.
+- **Client Credentials Flow (Server-to-Server OAuth):** When `--oauth-client-id`, `--oauth-client-secret`, and `--oauth-issuer` are provided, the system uses the Client Credentials flow via `oauthex.ClientCredentials` and `clientcredentials.Config`. This flow automatically fetches and refreshes tokens without user interaction, making it suitable for headless services like `norman-server`.
 
-**Future Resolution:**
-1. Add an OAuth authorization flow command (e.g., `norman mcp authorize <server-name>`) that initiates an OAuth device code or authorization code flow.
-2. Implement secure storage of OAuth refresh tokens in the Norman configuration or credentials store.
-3. Update the `authTransport` or MCP client wrapper to intercept `401 Unauthorized` responses and automatically refresh access tokens using stored refresh tokens.
+- **Authorization Code Flow (CLI Interactive OAuth):** When `--oauth-client-id` is provided but `--oauth-client-secret` is not, the system uses the Authorization Code Flow with a browser + local redirect server for CLI interactive OAuth. The CLI automatically finds an available local port (using `net.Listen("tcp", "127.0.0.1:0")`) and constructs the redirect URL dynamically as `http://127.0.0.1:<port>/callback`, without requiring the user to provide `--oauth-redirect-url`. The CLI opens the browser to the authorization URL, and the local server receives the OAuth redirect callback to exchange the code for an access token (and refresh token if `--oauth-request-refresh` is provided).
 
-### Gap 5: MCP Transport Compatibility (SSE vs stdio vs HTTP)
+**go-mcp v1.9.1 Capabilities Used:**
+- `StreamableClientTransport.OAuthHandler` field and the `auth.OAuthHandler` interface
+- `TokenSource(context.Context) (oauth2.TokenSource, error)` - returns token source for outgoing requests
+- `Authorize(context.Context, *http.Request, *http.Response) error` - called on 401/403 to perform OAuth flow
+- `auth.AuthorizationCodeHandler` - implementation using authorization code flow with:
+  - `RequestRefreshToken bool` - for refresh token support
+  - `AuthorizationCodeFetcher` - for interactive authorization flow
+  - `PreregisteredClient` - for client credentials
 
-**Current State:**
-Norman's MCP client (`pkg/mcp/client.go`) is currently hardcoded to use `mcp.SSEClientTransport`. The `norman mcp add <name> --endpoint <url>` command assumes the `<url>` is an SSE endpoint. It does not support `stdio` transport, which is commonly used for local CLI-based MCP servers (e.g., `treg mcp` or `npx @modelcontextprotocol/server-filesystem`).
+**API & CLI Updates:**
+- Updated `api-spec.yaml` to include OAuth fields in the `addMCPServer` endpoint request schema: `oauth_client_id`, `oauth_client_secret`, `oauth_issuer`, `oauth_redirect_url`, `oauth_request_refresh`.
+- Updated `auth_type` enum to include `oauth`.
+- Added CLI flags to `cmd/norman/mcp.go`: `--oauth-client-id`, `--oauth-client-secret`, `--oauth-issuer`, `--oauth-redirect-url`, `--oauth-request-refresh`.
 
-**Future Resolution:**
-1. Introduce a `transport_type` field in the MCP server configuration (e.g., `sse`, `stdio`, `http`).
-2. Update the `norman mcp add` CLI to include a `--transport` flag.
-3. Modify `pkg/mcp/client.go` to support multiple transport types based on the configuration:
-   - For `sse`: continue using `mcp.SSEClientTransport` with the provided URL and `httpClient`.
-   - For `stdio`: use `mcp.StdioClientTransport`, which requires spawning a command and connecting to its `stdin` and `stdout`.
-4. Implement process management for `stdio` transports, including starting the MCP server process, keeping it alive for the duration of the session, and gracefully terminating it when the MCP server is removed or the server shuts down.
+---
+
+### 2. MCP Transport Compatibility (SSE vs stdio vs HTTP/Streaming) ✅ IMPLEMENTED
+
+**Implementation:**
+Norman's MCP client (`pkg/mcp/client.go`) now supports multiple transport types:
+
+- **Transport Types:** `sse`, `streamable`, `stdio`, `command`
+- **Transport Selection:** The `Connect()` method in `pkg/mcp/client.go` selects the appropriate transport based on the `transportType` field:
+  - For `sse`: uses `mcp.SSEClientTransport`
+  - For `streamable`: uses `mcp.StreamableClientTransport` (supports OAuth via `OAuthHandler`)
+  - For `stdio`/`command`: uses `mcp.StdioTransport` or `mcp.CommandTransport`
+
+**go-mcp v1.9.1 Capabilities Used:**
+- `SSEClientTransport` - for SSE transport (2024-11-05 spec)
+- `StreamableClientTransport` - for HTTP streaming transport (2025-03-26 spec) - **supports OAuth via `OAuthHandler`**
+- `StdioTransport` / `CommandTransport` - for stdio/command-based transports
+
+**API & CLI Updates:**
+- Updated `api-spec.yaml` to include `transport_type` and `command` fields in the `addMCPServer` endpoint request schema.
+- Added `--transport-type` flag to the `norman mcp add` command (values: `sse`, `streamable`, `stdio`, `command`, default: `sse`).
+- Added `--command` flag to the `norman mcp add` command to specify the MCP server command for `stdio`/`command` transports.
+
+---
+
+## Identified Gaps: MCP OAuth Client Credentials Guidelines
+
+After reviewing the MCP OAuth Client Credentials documentation (https://modelcontextprotocol.io/extensions/auth/oauth-client-credentials), the following gaps were identified in the current implementation:
+
+### 1. JWT Bearer Assertions Support (RFC 7523) ✅ IMPLEMENTED
+
+**Current State:** The implementation now supports both the Client Secrets flow and JWT Bearer Assertions (RFC 7523) for OAuth Client Credentials. Clients can authenticate using a JWT signed with a private key instead of or alongside client secrets.
+
+**Implementation:**
+- Added `private_key` and `private_key_id` fields to the `OAuthApp` schema and `OAuthAppRequest`/`OAuthAppDetail` in `api-spec.yaml`.
+- Added `PrivateKey` and `PrivateKeyID` fields to the `OAuthConfig` struct in `pkg/mcp/client.go`.
+- Implemented JWT assertion generation logic using `github.com/golang-jwt/jwt/v5` to sign the JWT with RSA/ECDSA private keys.
+- Updated `createClientCredentialsOAuthHandler` in `pkg/mcp/client.go` to use JWT Bearer Assertions via `EndpointParams` with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion`.
+- Added `--private-key` and `--private-key-id` CLI flags to the `norman oauth add` command.
+- Support the `private_key_jwt` client authentication method as specified in the OAuth 2.0 Token Endpoint Authentication specification (RFC 7523).
+
+---
+
+### 2. Scopes Support ✅ IMPLEMENTED
+
+**Current State:** The CLI and API now support `--oauth-scopes` to pass required scopes to the token request. OAuth providers often require specific scopes to be requested during the token exchange (e.g., `read`, `write`, or specific resource scopes).
+
+**Implementation:**
+- Added `--oauth-scopes` CLI flag to the `norman mcp add` command (comma-separated list of scopes).
+- Added `OAuthScopes` field to the `AddMCPServerRequest` struct in `cmd/norman-server/mcp.go`.
+- Updated `api-spec.yaml` to include the `oauth_scopes` field in the `addMCPServer` endpoint request schema.
+- Updated `pkg/mcp/client.go` to parse and pass the scopes to the `clientcredentials.Config` during token request for the Client Credentials flow.
+
+---
+
+### 3. Capability Declaration (OAuth Client Credentials Extension) ✅ VERIFIED
+
+**Current State:** The implementation supports OAuth Client Credentials flow and Authorization Code flow for MCP clients. The go-mcp v1.9.1 SDK and MCP OAuth Client Credentials guidelines have been reviewed to verify capability declaration and per-request `_meta` parameters.
+
+**Verification Results:**
+- **Client Capabilities:** According to the MCP OAuth Client Credentials spec, **clients do not need to declare support** for the OAuth Client Credentials extension in their client capabilities during the `initialize` request. The `ClientCapabilities` structure in the go-mcp SDK's `InitializeRequest` does not include an `OAuthClientCredentials` field, which is by design.
+- **Server Capabilities:** MCP **servers** that support the OAuth Client Credentials extension MUST declare the `io.modelcontextprotocol/oauth-client-credentials` capability in their `capabilities` object in the `InitializeResult`. Norman (as the MCP client) will receive this capability declaration from the external MCP server during the `initialize` handshake.
+- **go-mcp SDK OAuthHandler Handling:** The go-mcp v1.9.1 `StreamableClientTransport.OAuthHandler` and `auth.OAuthHandler` implementations handle OAuth authentication correctly at the HTTP transport layer:
+  - `TokenSource(context.Context)` provides the `oauth2.TokenSource` that adds the `Authorization: Bearer <token>` header to outgoing HTTP requests.
+  - `Authorize(context.Context, *http.Request, *http.Response)` is called on `401/403` responses to perform token refresh or interactive OAuth flows, and then retry the request.
+- **Per-Request `_meta` Parameters:** Per-request `_meta.mcp_oauthClientCredentials` parameters are **optional** and only needed if the MCP server supports multiple OAuth client credentials and explicitly requires the client to specify the `clientId` in the request. In typical scenarios, the `Authorization` header with the access token is sufficient, as the server can extract or verify the `client_id` from the token itself or via token introspection. The go-mcp SDK handles authentication via the `Authorization` header by default, and no explicit `_meta` extension logic is required in the client initialization for standard OAuth Client Credentials flows.
+
+---
+
+### 4. OAuth App Management ✅ IMPLEMENTED
+
+**Current State:** OAuth application details are now managed centrally at the Norman server level, stored separately from MCP server details. MCP servers reference these OAuth apps by name (`oauth_app_name`) instead of having inline OAuth fields.
+
+**Implementation:**
+- Added OAuth App management API endpoints:
+  - `GET /api/oauth/apps` - List all OAuth applications
+  - `POST /api/oauth/apps` - Add a new OAuth application
+  - `GET /api/oauth/apps/{name}` - Get details of a specific OAuth application
+  - `DELETE /api/oauth/apps/{name}` - Remove an OAuth application
+- Added schemas: `OAuthApp`, `OAuthAppRequest`, `OAuthAppDetail` in `api-spec.yaml`
+- Added `OAuthAppRegistry` in `cmd/norman-server/oauth.go` to manage OAuth apps in memory
+- Updated `AddMCPServerRequest` to use `oauth_app_name` instead of inline OAuth fields (`oauth_client_id`, `oauth_client_secret`, `oauth_issuer`, etc.)
+- Added CLI commands for managing OAuth apps:
+  - `norman oauth list` - List all OAuth apps
+  - `norman oauth add <name> --client-id <client_id> --issuer <issuer_url> [--client-secret <client_secret>] [--redirect-url <redirect_url>] [--request-refresh] [--scopes <scopes>] [--private-key <private_key_pem>] [--private-key-id <key_id>]` - Add an OAuth app (supports both Client Secrets and JWT Bearer Assertions flows)
+  - `norman oauth get <name>` - Get OAuth app details
+  - `norman oauth remove <name>` - Remove an OAuth app
 
 ---
 

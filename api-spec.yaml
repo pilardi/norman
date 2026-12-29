@@ -1218,6 +1218,17 @@ paths:
                   type: string
                 endpoint:
                   type: string
+                transport_type:
+                  type: string
+                  enum:
+                    - sse
+                    - streamable
+                    - stdio
+                    - command
+                  default: "sse"
+                command:
+                  type: string
+                  description: Command to execute for stdio/command transports
                 auth_type:
                   type: string
                   enum:
@@ -1225,6 +1236,7 @@ paths:
                     - bearer
                     - api_key
                     - tls_client_cert
+                    - oauth
                   default: "none"
                 api_key_header:
                   type: string
@@ -1241,6 +1253,9 @@ paths:
                 tls_key:
                   type: string
                   description: TLS client private key content (PEM format)
+                oauth_app_name:
+                  type: string
+                  description: Name of the OAuth application to use for this MCP server
       responses:
         "201":
           description: MCP server added successfully
@@ -1378,6 +1393,77 @@ paths:
                       type: integer
                   message:
                     type: string
+
+  /api/oauth/apps:
+    get:
+      tags: [oauth]
+      summary: List OAuth applications
+      operationId: listOAuthApps
+      responses:
+        "200":
+          description: List of OAuth applications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OAuthApp"
+    post:
+      tags: [oauth]
+      summary: Create a new OAuth application
+      operationId: addOAuthApp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuthAppRequest"
+      responses:
+        "201":
+          description: OAuth application created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  name:
+                    type: string
+
+  /api/oauth/apps/{name}:
+    get:
+      tags: [oauth]
+      summary: Get an OAuth application by name
+      operationId: getOAuthApp
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OAuth application details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthAppDetail"
+        "404":
+          description: OAuth application not found
+    delete:
+      tags: [oauth]
+      summary: Remove an OAuth application
+      operationId: removeOAuthApp
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OAuth application removed successfully
 
 components:
   schemas:
@@ -2684,3 +2770,88 @@ components:
           format: date-time
           description: Creation time (RFC3339). On platforms where creation time is not available, this falls back to the modification time.
           example: "2026-12-19T10:30:00Z"
+
+    OAuthApp:
+      type: object
+      properties:
+        name:
+          type: string
+          description: OAuth app name/identifier (unique)
+        client_id:
+          type: string
+          description: OAuth client ID
+        issuer:
+          type: string
+          description: OAuth issuer URL
+        redirect_url:
+          type: string
+          description: OAuth redirect URL (for auth code flow)
+        request_refresh:
+          type: boolean
+          description: Request refresh token
+        scopes:
+          type: string
+          description: Comma-separated list of OAuth scopes
+
+    OAuthAppRequest:
+      type: object
+      required: [name, client_id, issuer]
+      properties:
+        name:
+          type: string
+          description: OAuth app name/identifier (unique)
+        client_id:
+          type: string
+          description: OAuth client ID
+        client_secret:
+          type: string
+          description: OAuth client secret
+        issuer:
+          type: string
+          description: OAuth issuer URL
+        redirect_url:
+          type: string
+          description: OAuth redirect URL (for auth code flow)
+        request_refresh:
+          type: boolean
+          description: Request refresh token
+        scopes:
+          type: string
+          description: Comma-separated list of OAuth scopes
+        private_key:
+          type: string
+          description: Private key for JWT Bearer Assertions (RFC 7523)
+        private_key_id:
+          type: string
+          description: Optional key ID for JWT header
+
+    OAuthAppDetail:
+      type: object
+      properties:
+        name:
+          type: string
+          description: OAuth app name/identifier (unique)
+        client_id:
+          type: string
+          description: OAuth client ID
+        client_secret:
+          type: string
+          description: OAuth client secret
+        issuer:
+          type: string
+          description: OAuth issuer URL
+        redirect_url:
+          type: string
+          description: OAuth redirect URL (for auth code flow)
+        request_refresh:
+          type: boolean
+          description: Request refresh token
+        scopes:
+          type: string
+          description: Comma-separated list of OAuth scopes
+        private_key:
+          type: string
+          description: Private key for JWT Bearer Assertions (RFC 7523)
+        private_key_id:
+          type: string
+          description: Optional key ID for JWT header

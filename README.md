@@ -119,6 +119,13 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 # Add a new MCP server
 ./dist/norman mcp add <name> --endpoint <url>
 
+# Add a new MCP server with transport type (optional)
+# Transport types: sse, streamable, stdio, command (default: sse)
+./dist/norman mcp add <name> --endpoint <url> --transport-type sse
+
+# Add a stdio/command MCP server with a command
+./dist/norman mcp add <name> --endpoint <url> --transport-type stdio --command "<command>"
+
 # Add a new MCP server with authentication
 # Bearer token auth:
 ./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type bearer --bearer-token <token>
@@ -128,6 +135,18 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 
 # TLS client cert auth:
 ./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type tls_client_cert --tls-cert <cert_pem> --tls-key <key_pem>
+
+# OAuth auth (server-to-server with client credentials, using OAuth app):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-app-name <oauth_app_name>
+
+# OAuth auth (server-to-server with client credentials, inline):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-client-id <client_id> --oauth-client-secret <client_secret> --oauth-issuer <issuer_url> --oauth-scopes "read,write"
+
+# OAuth auth (server-to-server with JWT Bearer Assertions, using OAuth app):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-app-name <oauth_app_name_with_private_key>
+
+# OAuth auth (CLI interactive with authorization code flow):
+./dist/norman mcp add my-mcp --endpoint http://localhost:8080/sse --auth-type oauth --oauth-client-id <client_id> --oauth-issuer <issuer_url> --oauth-request-refresh --oauth-scopes "read,write"
 
 # Remove an MCP server
 ./dist/norman mcp remove <name>
@@ -142,6 +161,22 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 ./dist/norman mcp verify <name_or_endpoint>
 # or using the test alias:
 ./dist/norman mcp test <name_or_endpoint>
+
+# Manage OAuth applications centrally at the server level
+# List OAuth apps
+./dist/norman oauth list
+
+# Add an OAuth app (Client Credentials flow with Client Secrets)
+./dist/norman oauth add <name> --client-id <client_id> --issuer <issuer_url> [--client-secret <client_secret>] [--redirect-url <redirect_url>] [--request-refresh] [--scopes <scopes>]
+
+# Add an OAuth app (JWT Bearer Assertions flow with Private Key)
+./dist/norman oauth add <name> --client-id <client_id> --issuer <issuer_url> --private-key <private_key_pem> [--private-key-id <key_id>] [--redirect-url <redirect_url>] [--request-refresh] [--scopes <scopes>]
+
+# Get an OAuth app details
+./dist/norman oauth get <name>
+
+# Remove an OAuth app
+./dist/norman oauth remove <name>
 ```
 
 **8. API reference docs:**

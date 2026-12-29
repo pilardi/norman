@@ -4,11 +4,38 @@ package mcp
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"strings"
 	"sync"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
+)
+
+// TransportType represents the type of MCP transport to use.
+type TransportType string
+
+const (
+	TransportSSE        TransportType = "sse"
+	TransportStreamable TransportType = "streamable"
+	TransportStdio      TransportType = "stdio"
+	TransportCommand    TransportType = "command"
 )
 
 // ToolDef represents a discovered tool definition from an MCP server.
@@ -25,29 +52,49 @@ type Skill struct {
 	Tools       []ToolDef `json:"tools,omitempty"`
 }
 
-// Client wraps an MCP client session, providing tool discovery and invocation.
-type Client struct {
-	mu         sync.RWMutex
-	endpoint   string
-	client     *mcp.Client
-	session    *mcp.ClientSession
-	tools      []ToolDef
-	skills     []Skill
-	active     bool
-	httpClient *http.Client
+// OAuthConfig holds OAuth configuration for the MCP client.
+type OAuthConfig struct {
+	ClientID       string
+	ClientSecret   string
+	Issuer         string
+	RedirectURL    string
+	RequestRefresh bool
+	Scopes         string
+	PrivateKey     string // Private key for JWT Bearer Assertions (RFC 7523)
+	PrivateKeyID   string // Optional key ID for JWT header
 }
 
-// NewClient creates a new MCP client wrapper with the given endpoint URL and optional HTTP client.
-func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client) *Client {
+// Client wraps an MCP client session, providing tool discovery and invocation.
+type Client struct {
+	mu            sync.RWMutex
+	endpoint      string
+	transportType TransportType
+	command       string
+	oauthConfig   *OAuthConfig
+	client        *mcp.Client
+	session       *mcp.ClientSession
+	tools         []ToolDef
+	skills        []Skill
+	active        bool
+	httpClient    *http.Client
+	oauthHandler  auth.OAuthHandler
+}
+
+// NewClient creates a new MCP client wrapper with the given endpoint URL, optional HTTP client,
+// transport type, command (for stdio/command transports), and OAuth configuration.
+func NewClient(impl *mcp.Implementation, endpoint string, httpClient *http.Client, transportType TransportType, command string, oauthConfig *OAuthConfig) *Client {
 	return &Client{
-		endpoint:   endpoint,
-		client:     mcp.NewClient(impl, nil),
-		httpClient: httpClient,
-		active:     false,
+		endpoint:      endpoint,
+		transportType: transportType,
+		command:       command,
+		oauthConfig:   oauthConfig,
+		client:        mcp.NewClient(impl, nil),
+		httpClient:    httpClient,
+		active:        false,
 	}
 }
 
-// Connect establishes a connection to the MCP endpoint using SSE transport.
+// Connect establishes a connection to the MCP endpoint using the configured transport type.
 func (c *Client) Connect(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -56,10 +103,44 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("client already connected")
 	}
 
-	transport := &mcp.SSEClientTransport{
-		Endpoint:   c.endpoint,
-		HTTPClient: c.httpClient,
+	var transport mcp.Transport
+	var err error
+
+	switch c.transportType {
+	case TransportSSE:
+		transport = &mcp.SSEClientTransport{
+			Endpoint:   c.endpoint,
+			HTTPClient: c.httpClient,
+		}
+	case TransportStreamable:
+		t := &mcp.StreamableClientTransport{
+			Endpoint:   c.endpoint,
+			HTTPClient: c.httpClient,
+		}
+		// Configure OAuth handler if OAuth is enabled
+		if c.oauthConfig != nil && c.oauthConfig.ClientID != "" {
+			handler, err := c.createOAuthHandler(ctx, c.oauthConfig)
+			if err != nil {
+				return fmt.Errorf("create OAuth handler: %w", err)
+			}
+			t.OAuthHandler = handler
+			c.oauthHandler = handler
+		}
+		transport = t
+	case TransportCommand:
+		if c.command == "" {
+			return fmt.Errorf("command transport requires a command")
+		}
+		cmd := exec.Command("sh", "-c", c.command)
+		transport = &mcp.CommandTransport{
+			Command: cmd,
+		}
+	case TransportStdio:
+		transport = &mcp.StdioTransport{}
+	default:
+		return fmt.Errorf("unsupported transport type: %s", c.transportType)
 	}
+
 	session, err := c.client.Connect(ctx, transport, nil)
 	if err != nil {
 		return fmt.Errorf("connect to MCP endpoint %s: %w", c.endpoint, err)
@@ -364,4 +445,424 @@ func splitAtFirst(s string, c byte) []string {
 		}
 	}
 	return []string{s}
+}
+
+// clientCredentialsOAuthHandler implements auth.OAuthHandler for the Client Credentials flow.
+type clientCredentialsOAuthHandler struct {
+	tokenSource oauth2.TokenSource
+}
+
+func (h *clientCredentialsOAuthHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+	return h.tokenSource, nil
+}
+
+func (h *clientCredentialsOAuthHandler) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
+	// For client credentials flow, we don't need to perform an interactive authorization flow.
+	// The token source will handle token fetching and refreshing automatically.
+	return nil
+}
+
+// jwtBearerTokenSource implements oauth2.TokenSource for JWT Bearer Assertions (RFC 7523).
+// It generates a fresh JWT assertion on each Token() call, ensuring that when the access token
+// expires and needs to be refreshed, a new valid JWT with fresh 'iat' and 'exp' claims is used.
+type jwtBearerTokenSource struct {
+	ctx          context.Context
+	clientID     string
+	issuer       string
+	tokenURL     string
+	scopes       []string
+	privateKey   string
+	privateKeyID string
+	httpClient   *http.Client
+}
+
+func (ts *jwtBearerTokenSource) Token() (*oauth2.Token, error) {
+	// Generate fresh JWT assertion
+	jwtAssertion, err := generateJWTAssertion(ts.clientID, ts.tokenURL, ts.privateKey, ts.privateKeyID)
+	if err != nil {
+		return nil, fmt.Errorf("generate JWT assertion: %w", err)
+	}
+
+	// Build token request form data
+	data := url.Values{}
+	data.Set("grant_type", "client_credentials")
+	data.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
+	data.Set("client_assertion", jwtAssertion)
+	if len(ts.scopes) > 0 {
+		data.Set("scope", strings.Join(ts.scopes, " "))
+	}
+
+	// Make HTTP request to tokenURL
+	req, err := http.NewRequest("POST", ts.tokenURL, strings.NewReader(data.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create token request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	// Use the provided HTTP client or default
+	client := ts.httpClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+
+	// Use context from the struct if available, otherwise use background context
+	ctx := ts.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	// Create a context-aware request
+	req = req.WithContext(ctx)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("token request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("token request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse response
+	var tokenResp struct {
+		AccessToken  string `json:"access_token"`
+		TokenType    string `json:"token_type"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int    `json:"expires_in"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+		return nil, fmt.Errorf("failed to decode token response: %w", err)
+	}
+
+	expiry := time.Now().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
+	return &oauth2.Token{
+		AccessToken:  tokenResp.AccessToken,
+		TokenType:    tokenResp.TokenType,
+		RefreshToken: tokenResp.RefreshToken,
+		Expiry:       expiry,
+	}, nil
+}
+
+// openBrowser attempts to open the URL in the default system browser.
+func openBrowser(url string) error {
+	var cmd *exec.Cmd
+	switch os.Getenv("GOOS") {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "linux":
+		if _, err := exec.LookPath("xdg-open"); err == nil {
+			cmd = exec.Command("xdg-open", url)
+		} else if _, err := exec.LookPath("gnome-open"); err == nil {
+			cmd = exec.Command("gnome-open", url)
+		} else {
+			cmd = exec.Command("x-www-browser", url)
+		}
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		// Fallback to xdg-open or open
+		if _, err := exec.LookPath("xdg-open"); err == nil {
+			cmd = exec.Command("xdg-open", url)
+		} else if _, err := exec.LookPath("open"); err == nil {
+			cmd = exec.Command("open", url)
+		} else {
+			return fmt.Errorf("unsupported OS or no browser command available")
+		}
+	}
+	return cmd.Start()
+}
+
+// browserCodeFetcher creates an AuthorizationCodeFetcher that opens a browser
+// and starts a local HTTP server on an available port to receive the OAuth redirect.
+func browserCodeFetcher(ctx context.Context, httpClient *http.Client) (auth.AuthorizationCodeFetcher, string, error) {
+	// Find an available local port by listening on 127.0.0.1:0
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to find available port: %w", err)
+	}
+
+	// Get the actual port assigned by the OS
+	addr := listener.Addr().(*net.TCPAddr)
+	port := addr.Port
+
+	// Construct the redirect URL
+	redirectURL := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
+
+	// Create channels to receive the authorization result or error
+	resultChan := make(chan *auth.AuthorizationResult, 1)
+	errChan := make(chan error, 1)
+
+	// Set up the HTTP server to handle the callback
+	mux := http.NewServeMux()
+	callbackPath := "/callback"
+
+	mux.HandleFunc(callbackPath, func(w http.ResponseWriter, r *http.Request) {
+		// Parse the query parameters
+		code := r.URL.Query().Get("code")
+		state := r.URL.Query().Get("state")
+		iss := r.URL.Query().Get("iss")
+
+		if code == "" {
+			http.Error(w, "missing code", http.StatusBadRequest)
+			errChan <- fmt.Errorf("missing code in redirect")
+			return
+		}
+
+		resultChan <- &auth.AuthorizationResult{
+			Code:  code,
+			State: state,
+			Iss:   iss,
+		}
+
+		// Send a success response to the browser
+		_, _ = fmt.Fprintln(w, "<html><body><h1>Authorization Successful</h1><p>You can close this window.</p></body></html>")
+
+		// Signal that we're done
+		close(resultChan)
+	})
+
+	server := &http.Server{
+		Handler: mux,
+	}
+
+	go func() {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+			errChan <- fmt.Errorf("server error: %w", err)
+		}
+	}()
+
+	// Return the fetcher function and the redirect URL
+	fetcher := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		// Open the browser to the authorization URL
+		if err := openBrowser(args.URL); err != nil {
+			// Fallback: just print the URL
+			fmt.Fprintf(os.Stderr, "Please open the following URL in your browser:\n%s\n\n", args.URL)
+		}
+
+		// Wait for the result or error
+		select {
+		case res := <-resultChan:
+			// Close the server
+			_ = server.Close()
+			_ = listener.Close()
+			return res, nil
+		case err := <-errChan:
+			_ = server.Close()
+			_ = listener.Close()
+			return nil, err
+		case <-ctx.Done():
+			_ = server.Close()
+			_ = listener.Close()
+			return nil, ctx.Err()
+		}
+	}
+
+	return fetcher, redirectURL, nil
+}
+
+// createOAuthHandler creates an OAuth handler for the StreamableClientTransport.
+// It supports two OAuth flows:
+// 1. Client Credentials flow for server-to-server OAuth connections (when ClientSecret and Issuer are provided)
+// 2. Authorization Code Flow with browser + local redirect server for CLI interactive OAuth (when ClientID is provided but ClientSecret is not)
+func (c *Client) createOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Determine which OAuth flow to use:
+	// - If ClientSecret and Issuer are provided, use Client Credentials flow (server-to-server)
+	// - If ClientID is provided but ClientSecret is not, use Authorization Code Flow (CLI interactive)
+	if config.ClientSecret != "" && config.Issuer != "" {
+		// Client Credentials flow for server-to-server OAuth
+		return c.createClientCredentialsOAuthHandler(ctx, config)
+	} else if config.ClientID != "" {
+		// Authorization Code Flow for CLI interactive OAuth
+		return c.createBrowserOAuthHandler(ctx, config)
+	}
+
+	return nil, fmt.Errorf("invalid OAuth configuration: either (ClientSecret and Issuer) or (ClientID) must be provided")
+}
+
+// parsePrivateKey parses a PEM-encoded private key (RSA or ECDSA).
+func parsePrivateKey(keyData string) (any, error) {
+	block, rest := pem.Decode([]byte(keyData))
+	if block == nil {
+		return nil, fmt.Errorf("failed to parse PEM block containing the key")
+	}
+	if len(rest) > 0 {
+		return nil, fmt.Errorf("failed to parse PEM: contains additional data after the key block")
+	}
+
+	// Try parsing as RSA private key
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err == nil {
+		return key, nil
+	}
+
+	// Try parsing as PKCS8 private key
+	key2, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err == nil {
+		return key2, nil
+	}
+
+	// Try parsing as ECDSA private key
+	key3, err := x509.ParseECPrivateKey(block.Bytes)
+	if err == nil {
+		return key3, nil
+	}
+
+	return nil, fmt.Errorf("failed to parse private key: unsupported key type or format")
+}
+
+// generateJWTAssertion generates a JWT assertion for OAuth 2.0 Client Credentials with JWT Bearer Assertion (RFC 7523).
+func generateJWTAssertion(clientID, tokenEndpoint, privateKey, privateKeyID string) (string, error) {
+	// Parse the private key
+	key, err := parsePrivateKey(privateKey)
+	if err != nil {
+		return "", fmt.Errorf("parse private key: %w", err)
+	}
+
+	// Determine the signing algorithm and key
+	var alg string
+	var signKey any
+
+	switch k := key.(type) {
+	case *rsa.PrivateKey:
+		alg = "RS256"
+		signKey = k
+	case *ecdsa.PrivateKey:
+		alg = "ES256"
+		signKey = k
+	default:
+		return "", fmt.Errorf("unsupported private key type: %T", key)
+	}
+
+	// Create JWT claims
+	now := time.Now()
+	expiry := now.Add(1 * time.Hour)
+	jti := fmt.Sprintf("%d", now.UnixNano())
+
+	claims := jwt.MapClaims{
+		"iss": clientID,
+		"sub": clientID,
+		"aud": tokenEndpoint,
+		"exp": expiry.Unix(),
+		"iat": now.Unix(),
+		"jti": jti,
+	}
+
+	// Create JWT token
+	header := map[string]any{
+		"alg": alg,
+		"typ": "JWT",
+	}
+	if privateKeyID != "" {
+		header["kid"] = privateKeyID
+	}
+
+	token := jwt.NewWithClaims(jwt.GetSigningMethod(alg), claims)
+	token.Header = header
+
+	// Sign the token
+	tokenString, err := token.SignedString(signKey)
+	if err != nil {
+		return "", fmt.Errorf("sign JWT assertion: %w", err)
+	}
+
+	return tokenString, nil
+}
+
+// createClientCredentialsOAuthHandler creates an OAuth handler for the Client Credentials flow.
+func (c *Client) createClientCredentialsOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Get auth server metadata to discover the token endpoint
+	meta, err := auth.GetAuthServerMetadata(ctx, config.Issuer, c.httpClient)
+	if err != nil {
+		return nil, fmt.Errorf("get auth server metadata: %w", err)
+	}
+
+	if meta.TokenEndpoint == "" {
+		return nil, fmt.Errorf("token endpoint not found in auth server metadata")
+	}
+
+	// Parse and set scopes if provided
+	scopes := make([]string, 0)
+	if config.Scopes != "" {
+		for _, scope := range strings.Split(config.Scopes, ",") {
+			scope = strings.TrimSpace(scope)
+			if scope != "" {
+				scopes = append(scopes, scope)
+			}
+		}
+	}
+
+	// Check if JWT Bearer Assertion (RFC 7523) should be used
+	if config.PrivateKey != "" {
+		// Create custom token source for JWT Bearer Assertions that generates fresh JWT on each token request
+		tokenSource := &jwtBearerTokenSource{
+			ctx:          ctx,
+			clientID:     config.ClientID,
+			issuer:       config.Issuer,
+			tokenURL:     meta.TokenEndpoint,
+			scopes:       scopes,
+			privateKey:   config.PrivateKey,
+			privateKeyID: config.PrivateKeyID,
+			httpClient:   c.httpClient,
+		}
+
+		// Wrap with ReuseTokenSource to handle caching and automatic refresh
+		finalTokenSource := oauth2.ReuseTokenSource(nil, tokenSource)
+
+		// Create and return the client credentials OAuth handler
+		return &clientCredentialsOAuthHandler{
+			tokenSource: finalTokenSource,
+		}, nil
+	} else if config.ClientSecret != "" {
+		// Traditional Client Secrets flow
+		ccConfig := &clientcredentials.Config{
+			ClientID:     config.ClientID,
+			ClientSecret: config.ClientSecret,
+			TokenURL:     meta.TokenEndpoint,
+			Scopes:       scopes,
+		}
+
+		// Create token source
+		tokenSource := ccConfig.TokenSource(ctx)
+
+		// Create and return the client credentials OAuth handler
+		return &clientCredentialsOAuthHandler{
+			tokenSource: tokenSource,
+		}, nil
+	} else {
+		return nil, fmt.Errorf("invalid OAuth configuration: either PrivateKey or ClientSecret must be provided for Client Credentials flow")
+	}
+}
+
+// createBrowserOAuthHandler creates an OAuth handler for the interactive Authorization Code Flow.
+func (c *Client) createBrowserOAuthHandler(ctx context.Context, config *OAuthConfig) (auth.OAuthHandler, error) {
+	// Create client credentials for public client (authorization code flow)
+	clientCreds := &oauthex.ClientCredentials{
+		ClientID: config.ClientID,
+	}
+	// Note: For interactive OAuth flow (browser + local redirect), we typically don't use ClientSecret.
+
+	// Create the browser code fetcher and get the auto-generated redirect URL
+	fetcher, redirectURL, err := browserCodeFetcher(ctx, c.httpClient)
+	if err != nil {
+		return nil, fmt.Errorf("create browser code fetcher: %w", err)
+	}
+
+	// Create authorization code handler config
+	authConfig := &auth.AuthorizationCodeHandlerConfig{
+		PreregisteredClient:      clientCreds,
+		RedirectURL:              redirectURL,
+		AuthorizationCodeFetcher: fetcher,
+		RequestRefreshToken:      config.RequestRefresh,
+		Client:                   c.httpClient,
+	}
+
+	handler, err := auth.NewAuthorizationCodeHandler(authConfig)
+	if err != nil {
+		return nil, fmt.Errorf("create authorization code handler: %w", err)
+	}
+
+	return handler, nil
 }

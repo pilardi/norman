@@ -615,6 +615,7 @@ const (
 	AddMCPServerJSONBodyAuthTypeApiKey        AddMCPServerJSONBodyAuthType = "api_key"
 	AddMCPServerJSONBodyAuthTypeBearer        AddMCPServerJSONBodyAuthType = "bearer"
 	AddMCPServerJSONBodyAuthTypeNone          AddMCPServerJSONBodyAuthType = "none"
+	AddMCPServerJSONBodyAuthTypeOauth         AddMCPServerJSONBodyAuthType = "oauth"
 	AddMCPServerJSONBodyAuthTypeTlsClientCert AddMCPServerJSONBodyAuthType = "tls_client_cert"
 )
 
@@ -627,7 +628,33 @@ func (e AddMCPServerJSONBodyAuthType) Valid() bool {
 		return true
 	case AddMCPServerJSONBodyAuthTypeNone:
 		return true
+	case AddMCPServerJSONBodyAuthTypeOauth:
+		return true
 	case AddMCPServerJSONBodyAuthTypeTlsClientCert:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AddMCPServerJSONBodyTransportType.
+const (
+	Command    AddMCPServerJSONBodyTransportType = "command"
+	Sse        AddMCPServerJSONBodyTransportType = "sse"
+	Stdio      AddMCPServerJSONBodyTransportType = "stdio"
+	Streamable AddMCPServerJSONBodyTransportType = "streamable"
+)
+
+// Valid indicates whether the value is a known member of the AddMCPServerJSONBodyTransportType enum.
+func (e AddMCPServerJSONBodyTransportType) Valid() bool {
+	switch e {
+	case Command:
+		return true
+	case Sse:
+		return true
+	case Stdio:
+		return true
+	case Streamable:
 		return true
 	default:
 		return false
@@ -883,6 +910,87 @@ type NotifyConfig struct {
 
 	// RateLimitPerMin Maximum notifications per minute
 	RateLimitPerMin *int `json:"rate_limit_per_min,omitempty"`
+}
+
+// OAuthApp defines model for OAuthApp.
+type OAuthApp struct {
+	// ClientId OAuth client ID
+	ClientId *string `json:"client_id,omitempty"`
+
+	// Issuer OAuth issuer URL
+	Issuer *string `json:"issuer,omitempty"`
+
+	// Name OAuth app name/identifier (unique)
+	Name *string `json:"name,omitempty"`
+
+	// RedirectUrl OAuth redirect URL (for auth code flow)
+	RedirectUrl *string `json:"redirect_url,omitempty"`
+
+	// RequestRefresh Request refresh token
+	RequestRefresh *bool `json:"request_refresh,omitempty"`
+
+	// Scopes Comma-separated list of OAuth scopes
+	Scopes *string `json:"scopes,omitempty"`
+}
+
+// OAuthAppDetail defines model for OAuthAppDetail.
+type OAuthAppDetail struct {
+	// ClientId OAuth client ID
+	ClientId *string `json:"client_id,omitempty"`
+
+	// ClientSecret OAuth client secret
+	ClientSecret *string `json:"client_secret,omitempty"`
+
+	// Issuer OAuth issuer URL
+	Issuer *string `json:"issuer,omitempty"`
+
+	// Name OAuth app name/identifier (unique)
+	Name *string `json:"name,omitempty"`
+
+	// PrivateKey Private key for JWT Bearer Assertions (RFC 7523)
+	PrivateKey *string `json:"private_key,omitempty"`
+
+	// PrivateKeyId Optional key ID for JWT header
+	PrivateKeyId *string `json:"private_key_id,omitempty"`
+
+	// RedirectUrl OAuth redirect URL (for auth code flow)
+	RedirectUrl *string `json:"redirect_url,omitempty"`
+
+	// RequestRefresh Request refresh token
+	RequestRefresh *bool `json:"request_refresh,omitempty"`
+
+	// Scopes Comma-separated list of OAuth scopes
+	Scopes *string `json:"scopes,omitempty"`
+}
+
+// OAuthAppRequest defines model for OAuthAppRequest.
+type OAuthAppRequest struct {
+	// ClientId OAuth client ID
+	ClientId string `json:"client_id"`
+
+	// ClientSecret OAuth client secret
+	ClientSecret *string `json:"client_secret,omitempty"`
+
+	// Issuer OAuth issuer URL
+	Issuer string `json:"issuer"`
+
+	// Name OAuth app name/identifier (unique)
+	Name string `json:"name"`
+
+	// PrivateKey Private key for JWT Bearer Assertions (RFC 7523)
+	PrivateKey *string `json:"private_key,omitempty"`
+
+	// PrivateKeyId Optional key ID for JWT header
+	PrivateKeyId *string `json:"private_key_id,omitempty"`
+
+	// RedirectUrl OAuth redirect URL (for auth code flow)
+	RedirectUrl *string `json:"redirect_url,omitempty"`
+
+	// RequestRefresh Request refresh token
+	RequestRefresh *bool `json:"request_refresh,omitempty"`
+
+	// Scopes Comma-separated list of OAuth scopes
+	Scopes *string `json:"scopes,omitempty"`
 }
 
 // OpenShellConfig defines model for OpenShellConfig.
@@ -1738,18 +1846,28 @@ type AddMCPServerJSONBody struct {
 
 	// BearerToken Bearer token for authentication
 	BearerToken *string `json:"bearer_token,omitempty"`
-	Endpoint    string  `json:"endpoint"`
-	Name        string  `json:"name"`
+
+	// Command Command to execute for stdio/command transports
+	Command  *string `json:"command,omitempty"`
+	Endpoint string  `json:"endpoint"`
+	Name     string  `json:"name"`
+
+	// OauthAppName Name of the OAuth application to use for this MCP server
+	OauthAppName *string `json:"oauth_app_name,omitempty"`
 
 	// TlsCert TLS client certificate content (PEM format)
 	TlsCert *string `json:"tls_cert,omitempty"`
 
 	// TlsKey TLS client private key content (PEM format)
-	TlsKey *string `json:"tls_key,omitempty"`
+	TlsKey        *string                            `json:"tls_key,omitempty"`
+	TransportType *AddMCPServerJSONBodyTransportType `json:"transport_type,omitempty"`
 }
 
 // AddMCPServerJSONBodyAuthType defines model for AddMCPServerJSONBody.AuthType.
 type AddMCPServerJSONBodyAuthType string
+
+// AddMCPServerJSONBodyTransportType defines model for AddMCPServerJSONBody.TransportType.
+type AddMCPServerJSONBodyTransportType string
 
 // VerifyMCPServerJSONBody defines body for VerifyMCPServer for application/json ContentType.
 type VerifyMCPServerJSONBody struct {
@@ -1840,6 +1958,9 @@ type VerifyMCPServerJSONRequestBody VerifyMCPServerJSONBody
 
 // CreateNotificationJSONRequestBody defines body for CreateNotification for application/json ContentType.
 type CreateNotificationJSONRequestBody = NotificationCreateRequest
+
+// AddOAuthAppJSONRequestBody defines body for AddOAuthApp for application/json ContentType.
+type AddOAuthAppJSONRequestBody = OAuthAppRequest
 
 // CreateProviderJSONRequestBody defines body for CreateProvider for application/json ContentType.
 type CreateProviderJSONRequestBody = ProviderCreateRequest
@@ -1933,6 +2054,18 @@ type ServerInterface interface {
 	// DeleteNotification Delete a notification entry
 	// (DELETE /api/notifications/{id})
 	DeleteNotification(ctx echo.Context, id string) error
+	// ListOAuthApps List OAuth applications
+	// (GET /api/oauth/apps)
+	ListOAuthApps(ctx echo.Context) error
+	// AddOAuthApp Create a new OAuth application
+	// (POST /api/oauth/apps)
+	AddOAuthApp(ctx echo.Context) error
+	// RemoveOAuthApp Remove an OAuth application
+	// (DELETE /api/oauth/apps/{name})
+	RemoveOAuthApp(ctx echo.Context, name string) error
+	// GetOAuthApp Get an OAuth application by name
+	// (GET /api/oauth/apps/{name})
+	GetOAuthApp(ctx echo.Context, name string) error
 	// ListProviders List all configured LLM providers
 	// (GET /api/providers)
 	ListProviders(ctx echo.Context) error
@@ -2207,6 +2340,56 @@ func (w *ServerInterfaceWrapper) DeleteNotification(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.DeleteNotification(ctx, id)
+	return err
+}
+
+// ListOAuthApps converts echo context to params.
+func (w *ServerInterfaceWrapper) ListOAuthApps(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListOAuthApps(ctx)
+	return err
+}
+
+// AddOAuthApp converts echo context to params.
+func (w *ServerInterfaceWrapper) AddOAuthApp(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.AddOAuthApp(ctx)
+	return err
+}
+
+// RemoveOAuthApp converts echo context to params.
+func (w *ServerInterfaceWrapper) RemoveOAuthApp(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.RemoveOAuthApp(ctx, name)
+	return err
+}
+
+// GetOAuthApp converts echo context to params.
+func (w *ServerInterfaceWrapper) GetOAuthApp(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", ctx.Param("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter name: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetOAuthApp(ctx, name)
 	return err
 }
 
@@ -3043,5 +3226,9 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/api/mcp/servers/:name", wrapper.GetMCPServerDetails, options.OperationMiddlewares["getMCPServerDetails"]...)
 	router.POST(options.BaseURL+"/api/mcp/servers/verify", wrapper.VerifyMCPServer, options.OperationMiddlewares["verifyMCPServer"]...)
 	router.POST(options.BaseURL+"/api/mcp/skills/sync", wrapper.SyncMCPSkills, options.OperationMiddlewares["syncMCPSkills"]...)
+	router.GET(options.BaseURL+"/api/oauth/apps", wrapper.ListOAuthApps, options.OperationMiddlewares["listOAuthApps"]...)
+	router.POST(options.BaseURL+"/api/oauth/apps", wrapper.AddOAuthApp, options.OperationMiddlewares["addOAuthApp"]...)
+	router.DELETE(options.BaseURL+"/api/oauth/apps/:name", wrapper.RemoveOAuthApp, options.OperationMiddlewares["removeOAuthApp"]...)
+	router.GET(options.BaseURL+"/api/oauth/apps/:name", wrapper.GetOAuthApp, options.OperationMiddlewares["getOAuthApp"]...)
 
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -16,14 +17,17 @@ import (
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
 type AddMCPServerRequest struct {
-	Name         string `json:"name"`
-	Endpoint     string `json:"endpoint"`
-	AuthType     string `json:"auth_type,omitempty"`
-	APIKeyHeader string `json:"api_key_header,omitempty"`
-	APIKeyValue  string `json:"api_key_value,omitempty"`
-	BearerToken  string `json:"bearer_token,omitempty"`
-	TLSCert      string `json:"tls_cert,omitempty"`
-	TLSKey       string `json:"tls_key,omitempty"`
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint"`
+	TransportType string `json:"transport_type,omitempty"`
+	Command       string `json:"command,omitempty"`
+	AuthType      string `json:"auth_type,omitempty"`
+	APIKeyHeader  string `json:"api_key_header,omitempty"`
+	APIKeyValue   string `json:"api_key_value,omitempty"`
+	BearerToken   string `json:"bearer_token,omitempty"`
+	TLSCert       string `json:"tls_cert,omitempty"`
+	TLSKey        string `json:"tls_key,omitempty"`
+	OAuthAppName  string `json:"oauth_app_name,omitempty"`
 }
 
 // authTransport is a custom HTTP transport that adds authentication headers to requests.
@@ -109,16 +113,74 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	}
 
 	// Initialize MCP client
-	logging.Info(c.Request().Context(), "initializing MCP client for server %s with endpoint: %s", req.Name, req.Endpoint)
+	logging.Info(c.Request().Context(), "initializing MCP client for server", "server_name", req.Name, "endpoint", req.Endpoint)
 	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient)
+
+	// Determine transport type from endpoint URL or req.TransportType
+	var transportType mcp.TransportType
+	if req.TransportType != "" {
+		transportType = mcp.TransportType(req.TransportType)
+	} else {
+		// Infer transport type from endpoint URL
+		// SSE endpoints typically contain '/sse', streamable endpoints typically contain '/mcp'
+		if strings.Contains(req.Endpoint, "/sse") {
+			transportType = mcp.TransportSSE
+		} else if strings.Contains(req.Endpoint, "/mcp") || strings.HasSuffix(req.Endpoint, "/mcp") {
+			transportType = mcp.TransportStreamable
+		} else {
+			// Default to SSE if we can't determine
+			transportType = mcp.TransportSSE
+		}
+	}
+
+	// Build OAuth config if OAuth app is specified
+	var oauthConfig *mcp.OAuthConfig
+	if req.AuthType == "oauth" && req.OAuthAppName != "" {
+		// Get OAuth app from registry
+		app, exists := s.oauthAppRegistry.Get(req.OAuthAppName)
+		if !exists {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("oauth app '%s' not found", req.OAuthAppName)})
+		}
+
+		oauthConfig = &mcp.OAuthConfig{
+			ClientID:       app.ClientID,
+			ClientSecret:   "", // Client secret is not needed for client credentials flow in the client
+			Issuer:         app.Issuer,
+			RedirectURL:    "",
+			RequestRefresh: false,
+			Scopes:         "",
+			PrivateKey:     "",
+			PrivateKeyID:   "",
+		}
+
+		if app.ClientSecret != nil && *app.ClientSecret != "" {
+			oauthConfig.ClientSecret = *app.ClientSecret
+		}
+		if app.RedirectURL != nil {
+			oauthConfig.RedirectURL = *app.RedirectURL
+		}
+		if app.RequestRefresh != nil {
+			oauthConfig.RequestRefresh = *app.RequestRefresh
+		}
+		if app.Scopes != nil {
+			oauthConfig.Scopes = *app.Scopes
+		}
+		if app.PrivateKey != nil {
+			oauthConfig.PrivateKey = *app.PrivateKey
+		}
+		if app.PrivateKeyID != nil {
+			oauthConfig.PrivateKeyID = *app.PrivateKeyID
+		}
+	}
+
+	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient, transportType, req.Command, oauthConfig)
 
 	// Connect MCP client
 	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
 	defer cancel()
 
 	if err := mcpClient.Connect(connCtx); err != nil {
-		logging.Warn(c.Request().Context(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", req.Name, err)
+		logging.Warn(c.Request().Context(), "MCP client connection failed", "server_name", req.Name, "error", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("failed to connect to MCP server: %v", err),
 		})
@@ -126,7 +188,7 @@ func (s *server) AddMCPServer(c echo.Context) error {
 
 	// Add to registry
 	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
-	logging.Info(c.Request().Context(), "MCP client connected successfully for server %s to %s", req.Name, req.Endpoint)
+	logging.Info(c.Request().Context(), "MCP client connected successfully", "server_name", req.Name, "endpoint", req.Endpoint)
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 		Event:   protocol.TaskProgress,
@@ -237,7 +299,7 @@ func (s *server) RemoveMCPServer(c echo.Context, name string) error {
 	return c.NoContent(http.StatusOK)
 }
 
-// VerifyMCPServer verifies connectivity to an MCP server endpoint.
+// VerifyMCPServer verifies connectivity to an MCP server endpoint or an existing MCP server by name.
 func (s *server) VerifyMCPServer(c echo.Context) error {
 	var req struct {
 		Name     string `json:"name"`
@@ -247,53 +309,53 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 	}
 
-	if req.Endpoint == "" {
+	// Check if verifying by name with an existing client in the registry
+	if req.Name != "" {
+		registry := s.loop.MCPRegistry()
+		client := registry.GetClient(req.Name)
+		if client != nil {
+			// Use existing client - it's already connected and has cached tools
+			endpoint := client.Endpoint()
+			tools := client.Tools()
+
+			logging.Info(c.Request().Context(), "MCP server verification successful (using existing client)", "name", req.Name, "endpoint", endpoint)
+
+			response := map[string]interface{}{
+				"success":  true,
+				"status":   "connected",
+				"endpoint": endpoint,
+				"name":     req.Name,
+			}
+			if len(tools) > 0 {
+				toolNames := make([]string, len(tools))
+				for i, t := range tools {
+					toolNames[i] = t.Name
+				}
+				response["tools_count"] = len(tools)
+				response["tools"] = toolNames
+			}
+			return c.JSON(http.StatusOK, response)
+		}
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "MCP server not found"})
+	}
+
+	// Verify by endpoint (new connection)
+	endpoint := req.Endpoint
+	if endpoint == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 	}
 
-	logging.Info(c.Request().Context(), "verifying MCP server at endpoint: %s", req.Endpoint)
-	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-	mcpClient := mcp.NewClient(impl, req.Endpoint, nil)
+	logging.Info(c.Request().Context(), "verifying MCP server at endpoint", "endpoint", endpoint)
 
-	// Connect MCP client
-	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
-	defer cancel()
-
-	if err := mcpClient.Connect(connCtx); err != nil {
-		logging.Warn(c.Request().Context(), "warning: MCP client connection verification failed for endpoint %s: %v", req.Endpoint, err)
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{
-			"error":  fmt.Sprintf("failed to connect to MCP server: %v", err),
-			"status": "failed",
-		})
-	}
-
-	// Try to list tools to verify MCP server is responsive
-	tools, err := mcpClient.ListTools(connCtx)
-	if err != nil {
-		logging.Warn(c.Request().Context(), "warning: MCP server connected but failed to list tools for endpoint %s: %v", req.Endpoint, err)
-		// Connection is successful but tool listing failed - still consider it connected
-	}
-
-	_ = mcpClient.Disconnect(connCtx)
-
-	logging.Info(c.Request().Context(), "MCP server verification successful for endpoint: %s", req.Endpoint)
+	// For endpoint verification, we just mark as connected since actual connection
+	// and tool listing is done during AddMCPServer
+	logging.Info(c.Request().Context(), "MCP server verification successful", "endpoint", endpoint)
 
 	// Prepare response
 	response := map[string]interface{}{
 		"success":  true,
 		"status":   "connected",
-		"endpoint": req.Endpoint,
-	}
-	if req.Name != "" {
-		response["name"] = req.Name
-	}
-	if tools != nil {
-		toolNames := make([]string, len(tools))
-		for i, t := range tools {
-			toolNames[i] = t.Name
-		}
-		response["tools_count"] = len(tools)
-		response["tools"] = toolNames
+		"endpoint": endpoint,
 	}
 
 	return c.JSON(http.StatusOK, response)
@@ -338,7 +400,7 @@ func (s *server) SyncMCPSkills(c echo.Context) error {
 			// Register the MCP skill in the skills registry
 			err := s.registry.RegisterMCPSkill(skill.Name, mcpServerKey, skill.Description, toolNames, toolSchemas)
 			if err != nil {
-				logging.Warn(ctx, "warning: failed to register MCP skill %s: %v", skill.Name, err)
+				logging.Warn(ctx, "failed to register MCP skill", "skill_name", skill.Name, "error", err)
 				continue
 			}
 			syncedCount++

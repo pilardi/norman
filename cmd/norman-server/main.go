@@ -48,6 +48,9 @@ type server struct {
 	workspaces        map[string]*protocol.Workspace
 	startTime         time.Time
 	providerName      string // resolved active provider name
+
+	// oauthAppRegistry manages OAuth applications
+	oauthAppRegistry *OAuthAppRegistry
 }
 
 func main() {

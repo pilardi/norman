@@ -57,22 +57,39 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("--endpoint is required")
 	}
 
+	transportType := cmd.String("transport-type")
+	command := cmd.String("command")
 	authType := cmd.String("auth-type")
 	apiKeyHeader := cmd.String("api-key-header")
 	apiKeyValue := cmd.String("api-key-value")
 	bearerToken := cmd.String("bearer-token")
 	tlsCert := cmd.String("tls-cert")
 	tlsKey := cmd.String("tls-key")
+	oauthAppName := cmd.String("oauth-app-name")
 
 	req := protocol.AddMCPServerJSONRequestBody{
-		Name:         name,
-		Endpoint:     endpoint,
-		AuthType:     nil,
-		ApiKeyHeader: nil,
-		ApiKeyValue:  nil,
-		BearerToken:  nil,
-		TlsCert:      nil,
-		TlsKey:       nil,
+		Name:          name,
+		Endpoint:      endpoint,
+		TransportType: nil,
+		Command:       nil,
+		AuthType:      nil,
+		ApiKeyHeader:  nil,
+		ApiKeyValue:   nil,
+		BearerToken:   nil,
+		TlsCert:       nil,
+		TlsKey:        nil,
+		OauthAppName:  nil,
+	}
+
+	// Set transport type if provided
+	if transportType != "" && transportType != "sse" {
+		transportTypeVal := protocol.AddMCPServerJSONBodyTransportType(transportType)
+		req.TransportType = &transportTypeVal
+	}
+
+	// Set command if provided
+	if command != "" {
+		req.Command = &command
 	}
 
 	// Set auth fields if provided
@@ -94,6 +111,11 @@ func addMCPServer(ctx context.Context, cmd *cli.Command) error {
 	}
 	if tlsKey != "" {
 		req.TlsKey = &tlsKey
+	}
+
+	// Set OAuth app name if provided
+	if oauthAppName != "" {
+		req.OauthAppName = &oauthAppName
 	}
 
 	c, err := client.GetProtocolClient()
