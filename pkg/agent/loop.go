@@ -625,12 +625,17 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; keep incomplete ones so the dispatcher can return an error tool result.
+		// Validate accumulated args; filter out tool calls with invalid or missing names.
 		validCalls := []llm.ToolCall{}
 		for _, tc := range toolCalls {
+			// Skip tool calls with no name or ID
+			if tc.Name == "" && tc.ID == "" {
+				logging.Warn(ctx, "skipping tool call with no name or id", slog.String("tool_call_args", string(tc.Arguments)))
+				continue
+			}
 			var m map[string]interface{}
 			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn(ctx, "incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
+				logging.Warn(ctx, "incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", err))
 				// Keep the tool call with raw arguments so the dispatcher can return an error tool result
 				validCalls = append(validCalls, tc)
 				continue

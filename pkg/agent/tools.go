@@ -93,9 +93,9 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 	case "mcp_call":
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
 	default:
-		// Fall back to raw RunCommand for activated skill tools
-		output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, argsRaw)
-		return output, exitCode, err
+		// Unknown tool - return an error instead of executing JSON as bash command
+		errMsg := fmt.Sprintf("unknown tool: %s", name)
+		return formatToolResult("error", "", errMsg), 1, fmt.Errorf("%s", errMsg)
 	}
 }
 

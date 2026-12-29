@@ -57,16 +57,46 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 
 		rawData := strings.TrimPrefix(line, "data: ")
 
-		// Debug: expose raw SSE data for troubleshooting.
-		logging.Debug(s.ctx, "[llm] SSE raw data", slog.String("provider", s.providerName), slog.String("raw_data", rawData))
-
-		// Try parsing as JSON
+		// Parse as JSON for the main processing and tool call info extraction
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
 			// Do not silently skip — log the full raw data for debugging.
 			logging.Error(s.ctx, "[llm] SSE parse error", slog.String("provider", s.providerName), slog.Any("error", err), slog.String("raw_data", rawData))
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
+
+		// Debug: expose raw SSE data for troubleshooting with tool call info if present.
+		logAttrs := []any{slog.String("provider", s.providerName), slog.String("raw_data", rawData)}
+		if choices, ok := delta["choices"].([]interface{}); ok && len(choices) > 0 {
+			if choice, ok := choices[0].(map[string]interface{}); ok {
+				if deltaMap, ok := choice["delta"].(map[string]interface{}); ok {
+					if tcArr, ok := deltaMap["tool_calls"].([]interface{}); ok && len(tcArr) > 0 {
+						// Extract tool call info for logging
+						var toolCallInfo string
+						for _, tcRaw := range tcArr {
+							if tcMap, ok := tcRaw.(map[string]interface{}); ok {
+								if fnRaw, ok := tcMap["function"].(map[string]interface{}); ok {
+									if name, ok := fnRaw["name"].(string); ok {
+										toolCallInfo = fmt.Sprintf(" tool_call_name=%s", name)
+									}
+									if args, ok := fnRaw["arguments"].(string); ok {
+										preview := args
+										if len(preview) > 50 {
+											preview = preview[:50] + "..."
+										}
+										toolCallInfo += fmt.Sprintf(" tool_call_args_preview=%q", preview)
+									}
+								}
+							}
+						}
+						if toolCallInfo != "" {
+							logAttrs = append(logAttrs, slog.String("tool_call_info", toolCallInfo))
+						}
+					}
+				}
+			}
+		}
+		logging.Debug(s.ctx, "[llm] SSE raw data", logAttrs...)
 
 		// Debug: show actual JSON keys to diagnose parser mismatch.
 		keys := make([]string, 0, len(delta))
@@ -177,14 +207,19 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 								}
 							}
 
-							// Only add tool call if it has arguments or (id and name)
-							// Continuation chunks may only have arguments (no id or name)
-							if argsRaw != "" || id != "" || name != "" {
+							// Only add tool call if it has a valid name or id.
+							// Continuation chunks may only have arguments, but they must have a valid id or name from a previous chunk.
+							// If we have arguments but no id and no name, this is likely a malformed streaming chunk (e.g., URL being streamed as arguments).
+							if name != "" || id != "" {
 								chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
 									ID:        id,
 									Name:      name,
 									Arguments: json.RawMessage(argsRaw),
 								})
+							} else if argsRaw != "" {
+								// If we only have arguments but no id or name, skip this chunk to prevent malformed tool calls
+								// (e.g., LLM streaming URL characters as tool call arguments)
+								continue
 							}
 						}
 					}
