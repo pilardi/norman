@@ -579,6 +579,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.state = StateShowingSessionSwitcher
 			return m, nil
 		}
+
+		// Forward unhandled messages to the focused component
+		if m.chatBox.textInputFocused {
+			_, cmd := m.chatBox.Update(msg)
+			return m, cmd
+		}
+		if m.sessionHistory.focused {
+			_, cmd := m.sessionHistory.Update(msg)
+			return m, cmd
+		}
+		if m.eventPanel.focused {
+			_, cmd := m.eventPanel.Update(msg)
+			return m, cmd
+		}
 	}
 
 	return m, nil
