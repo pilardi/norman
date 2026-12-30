@@ -260,6 +260,15 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		} else {
 			loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
 			logging.Info(context.Background(), "MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+
+			// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+			toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if tools, err := mcpClient.ListTools(toolsCtx); err != nil {
+				logging.Warn(context.Background(), "warning: failed to pre-discover tools for server %s: %v", mcpServer.Name, err)
+			} else {
+				logging.Info(context.Background(), "pre-discovered %d tools for server %s", len(tools), mcpServer.Name)
+			}
+			toolsCancel()
 		}
 		cancel()
 	}
@@ -444,10 +453,22 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 			} else {
 				loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
 				logging.Info(context.Background(), "OAuth-configured MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+
+				// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+				toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				if tools, err := mcpClient.ListTools(toolsCtx); err != nil {
+					logging.Warn(context.Background(), "warning: failed to pre-discover tools for OAuth-configured server %s: %v", mcpServer.Name, err)
+				} else {
+					logging.Info(context.Background(), "pre-discovered %d tools for OAuth-configured server %s", len(tools), mcpServer.Name)
+				}
+				toolsCancel()
 			}
 			cancel()
 		}
 	}
+
+	// Append MCP servers summary to the system prompt to provide the LLM with a complete list of available MCP servers and their tools.
+	srv.loop = srv.loop.WithMCPServersSummary()
 
 	// Store resolved provider name for startup diagnostics.
 	srv.providerName = providerName

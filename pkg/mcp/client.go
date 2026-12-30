@@ -66,18 +66,19 @@ type OAuthConfig struct {
 
 // Client wraps an MCP client session, providing tool discovery and invocation.
 type Client struct {
-	mu            sync.RWMutex
-	endpoint      string
-	transportType TransportType
-	command       string
-	oauthConfig   *OAuthConfig
-	client        *mcp.Client
-	session       *mcp.ClientSession
-	tools         []ToolDef
-	skills        []Skill
-	active        bool
-	httpClient    *http.Client
-	oauthHandler  auth.OAuthHandler
+	mu                 sync.RWMutex
+	endpoint           string
+	transportType      TransportType
+	command            string
+	oauthConfig        *OAuthConfig
+	client             *mcp.Client
+	session            *mcp.ClientSession
+	tools              []ToolDef
+	skills             []Skill
+	active             bool
+	httpClient         *http.Client
+	oauthHandler       auth.OAuthHandler
+	serverInstructions string
 }
 
 // NewClient creates a new MCP client wrapper with the given endpoint URL, optional HTTP client,
@@ -245,6 +246,26 @@ func (c *Client) Skills() []Skill {
 	skills := make([]Skill, len(c.skills))
 	copy(skills, c.skills)
 	return skills
+}
+
+// Description returns the server description or instructions if available,
+// otherwise returns an empty string.
+func (c *Client) Description() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.serverInstructions != "" {
+		// Return only the first line or a short description
+		lines := strings.Split(c.serverInstructions, "\n")
+		if len(lines) > 0 && len(lines[0]) > 0 {
+			// Truncate to a reasonable length if needed
+			desc := lines[0]
+			if len(desc) > 100 {
+				desc = desc[:100] + "..."
+			}
+			return desc
+		}
+	}
+	return ""
 }
 
 // SetCachedSkills sets the cached skill definitions for testing purposes.

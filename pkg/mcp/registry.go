@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -92,4 +93,54 @@ func (r *Registry) ListAllTools() map[string][]ToolDef {
 	}
 
 	return toolsByClient
+}
+
+// GetServersSummary returns a markdown-formatted summary of all registered MCP servers
+// suitable for injection into the LLM's system prompt with progressive disclosure.
+func (r *Registry) GetServersSummary() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if len(r.clients) == 0 {
+		return "No MCP servers are currently configured."
+	}
+
+	var parts []string
+	parts = append(parts, "## Available MCP Servers")
+	parts = append(parts, "")
+
+	for key, client := range r.clients {
+		tools := client.Tools()
+		toolCount := len(tools)
+
+		// Get server description from the client if available, or generate a short one
+		desc := client.Description()
+		if desc == "" {
+			// Generate a short description from the key
+			desc = formatServerDescription(key)
+		}
+
+		toolsStr := "tool"
+		if toolCount != 1 {
+			toolsStr = "tools"
+		}
+		parts = append(parts, fmt.Sprintf("### MCP Server: `%s`: %s (%d %s)", key, desc, toolCount, toolsStr))
+	}
+
+	return strings.Join(parts, "\n")
+}
+
+// formatServerDescription generates a short description from the server key.
+func formatServerDescription(key string) string {
+	// Replace hyphens and underscores with spaces
+	desc := strings.ReplaceAll(key, "-", " ")
+	desc = strings.ReplaceAll(desc, "_", " ")
+	// Simple capitalize first letter of each word
+	words := strings.Split(desc, " ")
+	for i, word := range words {
+		if len(word) > 0 {
+			words[i] = strings.ToUpper(string(word[0])) + strings.ToLower(word[1:])
+		}
+	}
+	return strings.Join(words, " ")
 }
