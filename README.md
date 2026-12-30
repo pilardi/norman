@@ -111,6 +111,27 @@ Commands are also displayed in the textarea placeholder for immediate visibility
 ./dist/norman skills install ./path/to/skill-folder
 ```
 
+**7. Manage files with the `files` command:**
+
+The `files` command allows you to list, upload, and download files to and from a workspace's storage:
+
+```bash
+# List files stored for a workspace
+./dist/norman files list <workspace>
+
+# Upload a file to a workspace
+# --workspace-path specifies the path in the workspace storage
+# --in specifies the source file to upload (use '-' to read from stdin)
+./dist/norman files upload <workspace> --workspace-path <workspace-path> --in <source-file>
+
+# Download a file from a workspace
+# --dest specifies the local file path to save the downloaded file
+# --out prints the file content to stdout
+./dist/norman files download <workspace> <workspace-path> --dest <local-file-path>
+# or to stdout:
+./dist/norman files download <workspace> <workspace-path> --out
+```
+
 **7. Manage MCP servers and skills:**
 ```bash
 # List registered MCP servers

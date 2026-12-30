@@ -63,8 +63,9 @@ test:
 	@echo "Running all tests with coverage..."
 	go test -count=1 -coverpkg=./... ./... -coverprofile=/tmp/_coverage.out
 	@echo ""
-	@go tool cover -func=/tmp/_coverage.out | tail -n +2 | awk '{printf "  %-40s %s\n", $$1, $$3}'
-	@rm -f /tmp/_coverage.out
+	@grep -v '\.gen\.go' /tmp/_coverage.out > /tmp/_coverage_filtered.out || true
+	@go tool cover -func=/tmp/_coverage_filtered.out | tail -n +2 | awk '{printf "  %-40s %s\n", $$1, $$3}'
+	@rm -f /tmp/_coverage.out /tmp/_coverage_filtered.out
 
 test-race:
 	@echo "Running all tests with race detector..."
