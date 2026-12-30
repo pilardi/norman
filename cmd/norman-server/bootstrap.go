@@ -53,8 +53,6 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	}
 
 	// Initialize memory store — path derived from environment, not hardcoded.
-	// The server communicates with the environment via OpenShell; the store
-	// location is now configurable and can be passed in or auto-detected.
 	storeDir := os.Getenv("NORMAN_STORE_DIR")
 	if storeDir == "" {
 		storeDir = filepath.Join(cfg.System.BaseDirPath(), "store") // fallback for local dev
@@ -95,15 +93,14 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 
 	// Create workspace manager — handles sandbox creation with context file
 	// injection, and workspace-scoped file transfer (PullFileFromSandbox /
-	// PushFileToSandbox) via the Workspace interface. It resolves the OpenShell
-	// gateway address and mTLS config internally.
+	// PushFileToSandbox) via the Workspace interface.
 	serverURL := cfg.System.ServerURL
 	if serverURL == "" {
 		serverURL = fmt.Sprintf("http://%s:%d", cfg.System.Host, cfg.System.ServerPort)
 	}
 	wsManager, err := env.NewWorkspaceManager(cfg.System, serverURL)
 	if err != nil {
-		logging.Error(context.Background(), "[server] FATAL: OpenShell gateway connection failed: %v\nServer refusing to start.", err)
+		logging.Error(context.Background(), "[server] FATAL: workspace manager initialization failed: %v\nServer refusing to start.", err)
 		os.Exit(1)
 	}
 
@@ -192,7 +189,7 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	resultsCh := make(chan scheduler.TaskResult, 100) // buffered to avoid blocking
 	sched := scheduler.NewScheduler(resultsCh)
 
-	// Wire OpenShell Exec() into the scheduler's runCommand adapter
+	// Wire runCommand adapter into the scheduler
 	sched.WithRunCommand(wsManager.RunCommandExec)
 
 	// Wire OutputHandler to push WS events for real-time progress updates.
