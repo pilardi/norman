@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 	"github.com/google/uuid"
 	"github.com/norman/norman/pkg/agent"
 	"github.com/norman/norman/pkg/config"
@@ -194,9 +193,7 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	sched := scheduler.NewScheduler(resultsCh)
 
 	// Wire OpenShell Exec() into the scheduler's runCommand adapter
-	sched.WithRunCommand(func(ctx context.Context, provider, workspace string, cmd []string) (*v1.ExecResult, error) {
-		return wsManager.RunCommandExec(ctx, provider, workspace, cmd)
-	})
+	sched.WithRunCommand(wsManager.RunCommandExec)
 
 	// Wire OutputHandler to push WS events for real-time progress updates.
 	sched.WithOutputHandler(func(result string, err error) {
