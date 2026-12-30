@@ -387,6 +387,30 @@ We need a better solution for MCP tool discovery and progressive disclosure:
 
 ---
 
+## Identified Gaps: MCP and OAuth Configuration Persistence
+
+### Gap 5: MCP and OAuth Settings Not Persisted (Lost on Server Restart) ⚠️ INCOMPLETE
+
+**Current State:** 
+- Dynamically added MCP servers (via the `POST /api/mcp/servers` API endpoint) are stored in memory in the `mcp.Registry` and are lost when the server restarts.
+- OAuth applications (managed via the `POST /api/oauth/apps`, `GET /api/oauth/apps`, etc. API endpoints) are stored in memory in the `OAuthAppRegistry` (`cmd/norman-server/oauth.go`) and are lost when the server restarts.
+- While MCP servers can be configured statically in the Norman config file under `system.mcp.servers`, and there is a config structure for it, the dynamic API additions and OAuth app management are not persisted to `config.yaml` or any persistent storage.
+
+**Why this is a problem:**
+- Whenever the server restarts, all dynamically configured MCP servers and OAuth applications are lost, requiring the user or automation to re-add them.
+- This breaks the expected behavior of a configuration-driven server where settings should be persisted in `config.yaml` or a persistent database/storage.
+- It prevents the server from being stateless or easily scalable, as the MCP and OAuth configuration cannot survive process restarts or crashes.
+
+**Required Solution:**
+- MCP server configurations (both static and dynamic) should be persisted in the `config.yaml` file under the `system.mcp.servers` section (or a similar persistent configuration section).
+- OAuth applications should be persisted in the `config.yaml` file under a new `system.oauth.apps` section (or a similar persistent configuration section).
+- On server startup, the configuration should be read from `config.yaml` to recreate the `mcp.Registry` and `OAuthAppRegistry` with the persisted settings.
+- API endpoints for adding/removing MCP servers and OAuth apps should update the `config.yaml` file atomically to ensure persistence.
+
+**Status:** ⚠️ INCOMPLETE - MCP and OAuth configurations are currently stored only in memory and are lost on server restart. Persistence to `config.yaml` or a persistent storage layer needs to be implemented.
+
+---
+
 ## Principles Alignment
 
 - **Simplicity**: The registry pattern is a simple, scalable solution that avoids monolithic changes. It routes tool calls to the correct MCP client based on a key.
