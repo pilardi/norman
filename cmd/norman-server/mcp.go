@@ -72,76 +72,6 @@ func (s *server) AddMCPServer(c echo.Context) error {
 		}
 	}
 
-	// Create base HTTP client with custom transport if authentication is provided
-	var httpClient *http.Client
-	baseTransport := &http.Transport{
-		TLSClientConfig: &tls.Config{},
-	}
-
-	if req.AuthType == "bearer" && req.BearerToken != "" {
-		customTransport := &authTransport{
-			base:      baseTransport,
-			authType:  "Bearer",
-			authValue: req.BearerToken,
-		}
-		httpClient = &http.Client{
-			Transport: customTransport,
-		}
-	} else if req.AuthType == "api_key" && req.APIKeyValue != "" {
-		headerName := req.APIKeyHeader
-		if headerName == "" {
-			headerName = "X-API-Key"
-		}
-		customTransport := &authTransport{
-			base:       baseTransport,
-			authType:   "header",
-			authHeader: headerName,
-			authValue:  req.APIKeyValue,
-		}
-		httpClient = &http.Client{
-			Transport: customTransport,
-		}
-	} else if req.AuthType == "tls_client_cert" && req.TLSCert != "" && req.TLSKey != "" {
-		// Parse TLS cert and key
-		cert, err := tls.X509KeyPair([]byte(req.TLSCert), []byte(req.TLSKey))
-		if err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid TLS cert/key: %v", err)})
-		}
-		baseTransport = &http.Transport{
-			TLSClientConfig: &tls.Config{
-				Certificates:       []tls.Certificate{cert},
-				InsecureSkipVerify: false,
-			},
-		}
-		httpClient = &http.Client{
-			Transport: baseTransport,
-		}
-	} else {
-		// No auth, use nil to let SSEClientTransport use http.DefaultClient
-		httpClient = nil
-	}
-
-	// Initialize MCP client
-	logging.Info(c.Request().Context(), "initializing MCP client for server", "server_name", req.Name, "endpoint", req.Endpoint)
-	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-
-	// Determine transport type from endpoint URL or req.TransportType
-	var transportType mcp.TransportType
-	if req.TransportType != "" {
-		transportType = mcp.TransportType(req.TransportType)
-	} else {
-		// Infer transport type from endpoint URL
-		// SSE endpoints typically contain '/sse', streamable endpoints typically contain '/mcp'
-		if strings.Contains(req.Endpoint, "/sse") {
-			transportType = mcp.TransportSSE
-		} else if strings.Contains(req.Endpoint, "/mcp") || strings.HasSuffix(req.Endpoint, "/mcp") {
-			transportType = mcp.TransportStreamable
-		} else {
-			// Default to SSE if we can't determine
-			transportType = mcp.TransportSSE
-		}
-	}
-
 	// Build OAuth config if OAuth app is specified
 	var oauthConfig *mcp.OAuthConfig
 	if req.AuthType == "oauth" && req.OAuthAppName != "" {
@@ -182,13 +112,9 @@ func (s *server) AddMCPServer(c echo.Context) error {
 		}
 	}
 
-	mcpClient := mcp.NewClient(impl, req.Endpoint, httpClient, transportType, req.Command, oauthConfig)
-
-	// Connect MCP client
-	connCtx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
-	defer cancel()
-
-	if err := mcpClient.Connect(connCtx); err != nil {
+	// Initialize and connect MCP client
+	mcpClient, err := InitMCPClient(c.Request().Context(), req.Name, req.Endpoint, req.TransportType, req.AuthType, req.APIKeyHeader, req.APIKeyValue, req.BearerToken, req.TLSCert, req.TLSKey, req.Command, oauthConfig)
+	if err != nil {
 		logging.Warn(c.Request().Context(), "MCP client connection failed", "server_name", req.Name, "error", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": fmt.Sprintf("failed to connect to MCP server: %v", err),
@@ -198,6 +124,15 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	// Add to registry
 	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
 	logging.Info(c.Request().Context(), "MCP client connected successfully", "server_name", req.Name, "endpoint", req.Endpoint)
+
+	// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+	toolsCtx, toolsCancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+	if tools, listErr := mcpClient.ListTools(toolsCtx); listErr != nil {
+		logging.Warn(c.Request().Context(), "warning: failed to pre-discover tools for server %s: %v", req.Name, listErr)
+	} else {
+		logging.Info(c.Request().Context(), "pre-discovered %d tools for server %s", len(tools), req.Name)
+	}
+	toolsCancel()
 
 	// Persist MCP server to config.yaml
 	mcpServerConfig := config.MCPServerConfig{
@@ -414,6 +349,89 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, response)
+}
+
+// InitMCPClient initializes and connects an MCP client for a given server or skill.
+// It returns the connected mcp.Client and an error if connection fails.
+func InitMCPClient(ctx context.Context, name string, endpoint string, transportTypeStr string, authType string, apiKeyHeader string, apiKeyValue string, bearerToken string, tlsCert string, tlsKey string, command string, oauthConfig *mcp.OAuthConfig) (*mcp.Client, error) {
+	logging.Info(ctx, "initializing MCP client for %s with endpoint: %s", name, endpoint)
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+
+	// Determine transport type from endpoint URL or transportTypeStr
+	transportType := mcp.TransportSSE
+	if transportTypeStr != "" {
+		transportType = mcp.TransportType(transportTypeStr)
+	} else {
+		// Infer transport type from endpoint URL
+		// SSE endpoints typically contain '/sse', streamable endpoints typically contain '/mcp'
+		if strings.Contains(endpoint, "/sse") {
+			transportType = mcp.TransportSSE
+		} else if strings.Contains(endpoint, "/mcp") || strings.HasSuffix(endpoint, "/mcp") {
+			transportType = mcp.TransportStreamable
+		}
+	}
+
+	// Create base HTTP client with custom transport if authentication is provided
+	var httpClient *http.Client
+	baseTransport := &http.Transport{
+		TLSClientConfig: &tls.Config{},
+	}
+
+	if authType == "bearer" && bearerToken != "" {
+		customTransport := &authTransport{
+			base:      baseTransport,
+			authType:  "Bearer",
+			authValue: bearerToken,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if authType == "api_key" && apiKeyValue != "" {
+		headerName := apiKeyHeader
+		if headerName == "" {
+			headerName = "X-API-Key"
+		}
+		customTransport := &authTransport{
+			base:       baseTransport,
+			authType:   "header",
+			authHeader: headerName,
+			authValue:  apiKeyValue,
+		}
+		httpClient = &http.Client{
+			Transport: customTransport,
+		}
+	} else if authType == "tls_client_cert" && tlsCert != "" && tlsKey != "" {
+		// Parse TLS cert and key
+		cert, err := tls.X509KeyPair([]byte(tlsCert), []byte(tlsKey))
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse TLS cert/key for %s: %w", name, err)
+		}
+		baseTransport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				Certificates:       []tls.Certificate{cert},
+				InsecureSkipVerify: false,
+			},
+		}
+		httpClient = &http.Client{
+			Transport: baseTransport,
+		}
+	} else {
+		// No auth, use nil to let SSEClientTransport use http.DefaultClient
+		httpClient = nil
+	}
+
+	mcpClient := mcp.NewClient(impl, endpoint, httpClient, transportType, command, oauthConfig)
+
+	// Connect MCP client
+	connCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	if err := mcpClient.Connect(connCtx); err != nil {
+		return nil, fmt.Errorf("failed to connect to MCP server %s: %w", name, err)
+	}
+
+	logging.Info(ctx, "MCP client connected successfully for %s to %s", name, endpoint)
+	return mcpClient, nil
 }
 
 // SyncMCPSkills syncs skills from all MCP clients to the skills registry.
