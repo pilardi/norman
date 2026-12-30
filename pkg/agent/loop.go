@@ -705,18 +705,18 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
 				if execErr != nil {
-					logging.Error(ctx, "tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+					logging.Error(ctx, "tool failed", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
 					// Check if it's an internal error (e.g., session not found, workspace not found)
 					errMsg := fmt.Sprintf("%v", execErr)
 					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
 						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error(ctx, "internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+						logging.Error(ctx, "internal error during tool", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", execErr))
 						return nil, fmt.Errorf("internal error: %v", execErr)
 					}
 				} else if exitCode != 0 {
-					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
+					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
 				} else {
-					logging.Info(ctx, "tool executed successfully", slog.String("tool_name", tc.Name))
+					logging.Info(ctx, "tool executed successfully", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name))
 				}
 
 				// Post-execution broadcast with result status
