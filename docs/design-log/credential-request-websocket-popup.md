@@ -134,19 +134,58 @@ The `RequestCredentials` tool then returns to the LLM:
 
 ---
 
-## LLM Safely Passing Credentials to Tools
+## Enabling MCP Creation Tools with Credential References
 
-Now that the credentials are securely stored and the `cred_ref_id` is ready, the LLM can safely pass this reference to tools that require authentication, such as `AddMCPServerWithAuth` or `VerifyMCPConnection`.
+To complete the secure authentication flow, the LLM must be able to use the `cred_ref_id` with the MCP creation and configuration tools. This section details how the MCP creation tools will be enabled and updated to accept and process credential references.
 
-### Tool Signature Example
+### 1. MCP Creation Tools to be Updated
 
-`AddMCPServerWithAuth(name: string, endpoint: string, transport_type: string, auth_type: string, auth_ref_id: string)`
+The following MCP management tools and API endpoints will be updated to support the `auth_ref_id` parameter:
 
-### LLM Tool Call
+- **`AddMCPServer` / `AddMCPServerWithAuth`**: The tool or API endpoint used to add a new MCP server to the registry. It will accept `auth_ref_id` instead of raw auth parameters (like `bearer_token`, `api_key_value`, `tls_cert`, etc.).
+- **`UpdateMCPServerAuth`**: A tool to update or set the authentication credentials for an existing MCP server that was previously added without auth (or with pending auth).
+- **`VerifyMCPConnection`**: A tool to verify that an MCP server is connected and its tools are available. It will accept `auth_ref_id` to perform the verification using the securely stored credentials.
+- **`ListMCPTools` / `mcp_list_tools`**: While not requiring auth to list, if an MCP server requires auth to expose its tools, the verification or tool-listing process will resolve the `auth_ref_id` internally.
+
+### 2. Tool Schema Updates in `api-spec.yaml`
+
+The LLM-facing tool schemas (or the REST API schemas if exposed as tools) will be updated to include the `auth_ref_id` parameter and remove or deprecate raw auth parameter fields for LLM usage:
+
+**Example Tool Schema Update for `AddMCPServer`:**
+```yaml
+AddMCPServer:
+  parameters:
+    type: object
+    properties:
+      name:
+        type: string
+        description: "Unique identifier for the MCP server"
+      endpoint:
+        type: string
+        description: "MCP server SSE or streamable endpoint URL"
+      transport_type:
+        type: string
+        enum: [sse, streamable, stdio, command]
+        description: "Transport type for the MCP server"
+      auth_type:
+        type: string
+        enum: [none, bearer, api_key, tls_client_cert, oauth]
+        description: "Type of authentication required"
+      auth_ref_id:
+        type: string
+        description: "Credential reference ID from RequestCredentials tool. Used to securely pass authentication secrets without exposing them to the LLM."
+    required: [name, endpoint, transport_type]
+```
+
+*Note: Raw auth parameters like `bearer_token`, `api_key_value`, `private_key_pem`, etc., are either removed from the LLM-facing tool schemas or marked as `internal_only` / `hidden_from_llm`.*
+
+### 3. LLM Tool Call Example
+
+When the LLM has obtained the `cred_ref_id` from the `RequestCredentials` tool, it will call the MCP creation tool as follows:
 
 ```json
 {
-  "name": "AddMCPServerWithAuth",
+  "name": "AddMCPServer",
   "arguments": {
     "name": "treg-mcp",
     "endpoint": "https://treg.to/mcp/",
@@ -157,12 +196,26 @@ Now that the credentials are securely stored and the `cred_ref_id` is ready, the
 }
 ```
 
-### Server Resolution & Cleanup
+### 4. Server-Side MCP Creation Tool Resolution & Cleanup
 
-1. The server's `AddMCPServerWithAuth` handler receives `auth_ref_id="cred_9a8b7c6d5e"`.
-2. It looks up the temporary store, retrieves the raw secret, and performs the MCP server addition or verification.
-3. After the action is complete, the server **marks the `cred_ref_id` as used** or **deletes it** from the temporary store to prevent reuse.
-4. The server's response to the LLM only includes success/failure status or public metadata—**never the raw secret**.
+When the server's MCP creation tool handler (e.g., `AddMCPServer` handler in `cmd/norman-server/mcp.go` or the LLM tool handler in `pkg/agent/tools.go`) receives the `auth_ref_id`:
+
+1. **Resolve Credential Reference**: The handler checks if `auth_ref_id` is provided and if `auth_type` is not `none`. It then looks up the temporary credential store using the `auth_ref_id`.
+2. **Retrieve Raw Secret**: If the credential store entry is found and its status is `ready`, the handler retrieves the raw secret (e.g., the bearer token, API key, or TLS certificates).
+3. **Perform MCP Server Addition/Verification**: The handler uses the retrieved raw secret to configure the `mcp.Client` or to call the MCP server's initialization/auth flow.
+4. **Migrate to Permanent Storage (Optional but Recommended)**: If the MCP server configuration is being persisted (e.g., to `config.yaml` or the encrypted MCP secrets store), the handler migrates the credential from the temporary store to the permanent, encrypted storage, linking it to the MCP server's name or `oauth_app_name`.
+5. **Mark `cred_ref_id` as Used or Delete**: After the MCP server addition or verification is complete, the server **marks the `cred_ref_id` as used** or **deletes it** from the temporary store to prevent reuse.
+6. **Response to LLM**: The server's response to the LLM only includes success/failure status or public metadata (e.g., "MCP server 'treg-mcp' added and authenticated successfully.")—**never the raw secret**.
+
+### 5. Fallback: MCP Servers Added Without Auth
+
+If the LLM or user adds an MCP server without authentication initially (e.g., `AddMCPServer(name="treg-mcp", endpoint="...", transport_type="sse", auth_type="none")`), the server can later use the `RequestCredentials` flow to prompt the user for credentials and then call `UpdateMCPServerAuth` with the `auth_ref_id` to complete the authentication setup. This aligns with the fallback instruction in the MCP setup scenario:
+> *"If you cannot run shell commands but can add an MCP server, add https://treg.to/mcp/ as a remote MCP server instead, and tell me to finish the sign-in there."*
+
+In this case:
+- The LLM first calls `AddMCPServer` with `auth_type="none"` or without auth parameters.
+- The LLM then calls `RequestCredentials(purpose="treg MCP server auth", auth_type="bearer")`.
+- After the user provides the credentials via the WebSocket popup, the LLM calls `UpdateMCPServerAuth(name="treg-mcp", auth_type="bearer", auth_ref_id="cred_9a8b7c6d5e")` to complete the sign-in.
 
 ---
 
