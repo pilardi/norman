@@ -3,9 +3,12 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"sync"
 
 	"github.com/labstack/echo/v4"
+	"github.com/norman/norman/pkg/config"
+	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -137,6 +140,13 @@ func (s *server) AddOAuthApp(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "issuer is required"})
 	}
 
+	// Check if app with same name already exists in config
+	for _, app := range s.cfg.System.OAuth.Apps {
+		if app.Name == req.Name {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("oauth app with name '%s' already exists", req.Name)})
+		}
+	}
+
 	// Create OAuth app
 	app := &OAuthApp{
 		Name:         req.Name,
@@ -163,6 +173,34 @@ func (s *server) AddOAuthApp(c echo.Context) error {
 
 	if err := s.oauthAppRegistry.Add(app); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
+
+	// Persist OAuth app to config.yaml
+	oauthAppConfig := config.OAuthAppConfig{
+		Name:           req.Name,
+		ClientID:       req.ClientId,
+		Issuer:         req.Issuer,
+		ClientSecret:   req.ClientSecret,
+		RedirectURL:    req.RedirectUrl,
+		RequestRefresh: req.RequestRefresh,
+		Scopes:         req.Scopes,
+		PrivateKey:     req.PrivateKey,
+		PrivateKeyID:   req.PrivateKeyId,
+	}
+
+	if err := s.cfg.AddOAuthApp(oauthAppConfig); err != nil {
+		logging.Error(c.Request().Context(), "failed to add OAuth app to config", "app_name", req.Name, "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to persist OAuth app to config: %v", err),
+		})
+	}
+
+	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
+	if err := s.cfg.Save(configPath); err != nil {
+		logging.Error(c.Request().Context(), "failed to save config", "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to save config: %v", err),
+		})
 	}
 
 	return c.JSON(http.StatusCreated, map[string]interface{}{
@@ -201,6 +239,22 @@ func (s *server) GetOAuthApp(c echo.Context, name string) error {
 func (s *server) RemoveOAuthApp(c echo.Context, name string) error {
 	if err := s.oauthAppRegistry.Remove(name); err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+	}
+
+	// Remove OAuth app from config and persist to config.yaml
+	if err := s.cfg.RemoveOAuthApp(name); err != nil {
+		logging.Error(c.Request().Context(), "failed to remove OAuth app from config", "app_name", name, "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to remove OAuth app from config: %v", err),
+		})
+	}
+
+	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
+	if err := s.cfg.Save(configPath); err != nil {
+		logging.Error(c.Request().Context(), "failed to save config", "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to save config: %v", err),
+		})
 	}
 
 	return c.JSON(http.StatusOK, map[string]interface{}{

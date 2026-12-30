@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
@@ -173,7 +176,81 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		}
 		logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
 		impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, nil, mcp.TransportSSE, "", nil)
+
+		// Determine transport type
+		transportType := mcp.TransportSSE
+		if mcpServer.TransportType != "" {
+			transportType = mcp.TransportType(mcpServer.TransportType)
+		} else {
+			// Infer transport type from endpoint URL
+			if strings.Contains(mcpServer.Endpoint, "/sse") {
+				transportType = mcp.TransportSSE
+			} else if strings.Contains(mcpServer.Endpoint, "/mcp") || strings.HasSuffix(mcpServer.Endpoint, "/mcp") {
+				transportType = mcp.TransportStreamable
+			}
+		}
+
+		// Create base HTTP client with custom transport if authentication is provided
+		var httpClient *http.Client
+		baseTransport := &http.Transport{
+			TLSClientConfig: &tls.Config{},
+		}
+
+		if mcpServer.AuthType == "bearer" && mcpServer.BearerToken != "" {
+			customTransport := &authTransport{
+				base:      baseTransport,
+				authType:  "Bearer",
+				authValue: mcpServer.BearerToken,
+			}
+			httpClient = &http.Client{
+				Transport: customTransport,
+			}
+		} else if mcpServer.AuthType == "api_key" && mcpServer.APIKeyValue != "" {
+			headerName := mcpServer.APIKeyHeader
+			if headerName == "" {
+				headerName = "X-API-Key"
+			}
+			customTransport := &authTransport{
+				base:       baseTransport,
+				authType:   "header",
+				authHeader: headerName,
+				authValue:  mcpServer.APIKeyValue,
+			}
+			httpClient = &http.Client{
+				Transport: customTransport,
+			}
+		} else if mcpServer.AuthType == "tls_client_cert" && mcpServer.TLSCert != "" && mcpServer.TLSKey != "" {
+			// Parse TLS cert and key
+			cert, err := tls.X509KeyPair([]byte(mcpServer.TLSCert), []byte(mcpServer.TLSKey))
+			if err != nil {
+				logging.Warn(context.Background(), "warning: failed to parse TLS cert/key for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
+				continue
+			}
+			baseTransport = &http.Transport{
+				TLSClientConfig: &tls.Config{
+					Certificates:       []tls.Certificate{cert},
+					InsecureSkipVerify: false,
+				},
+			}
+			httpClient = &http.Client{
+				Transport: baseTransport,
+			}
+		} else {
+			// No auth, use nil to let SSEClientTransport use http.DefaultClient
+			httpClient = nil
+		}
+
+		// Build OAuth config if OAuth app is specified
+		var oauthConfig *mcp.OAuthConfig
+		if mcpServer.AuthType == "oauth" && mcpServer.OAuthAppName != "" {
+			// Get OAuth app from registry (will be populated after OAuth apps are loaded)
+			// For now, we'll skip OAuth-configured MCP servers until OAuth apps are loaded
+			logging.Warn(context.Background(), "warning: MCP server %s requires OAuth app '%s' but OAuth apps are not yet loaded", mcpServer.Name, mcpServer.OAuthAppName)
+			// We'll handle OAuth-configured MCP servers after OAuth apps are loaded
+			continue
+		}
+
+		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, httpClient, transportType, mcpServer.Command, oauthConfig)
 
 		// Connect MCP client
 		connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -255,6 +332,121 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 			Description:           entry.Description,
 			InstalledInWorkspaces: []string{},
 		})
+	}
+
+	// Load persisted OAuth apps from config into the OAuth app registry
+	for _, oauthAppConfig := range cfg.System.OAuth.Apps {
+		app := &OAuthApp{
+			Name:         oauthAppConfig.Name,
+			ClientID:     oauthAppConfig.ClientID,
+			Issuer:       oauthAppConfig.Issuer,
+			ClientSecret: oauthAppConfig.ClientSecret,
+		}
+
+		if oauthAppConfig.RedirectURL != nil {
+			app.RedirectURL = oauthAppConfig.RedirectURL
+		}
+		if oauthAppConfig.RequestRefresh != nil {
+			app.RequestRefresh = oauthAppConfig.RequestRefresh
+		}
+		if oauthAppConfig.Scopes != nil {
+			app.Scopes = oauthAppConfig.Scopes
+		}
+		if oauthAppConfig.PrivateKey != nil {
+			app.PrivateKey = oauthAppConfig.PrivateKey
+		}
+		if oauthAppConfig.PrivateKeyID != nil {
+			app.PrivateKeyID = oauthAppConfig.PrivateKeyID
+		}
+
+		if err := srv.oauthAppRegistry.Add(app); err != nil {
+			logging.Warn(context.Background(), "warning: failed to add OAuth app to registry: %v", err)
+		} else {
+			logging.Info(context.Background(), "loaded OAuth app from config: %s", oauthAppConfig.Name)
+		}
+	}
+
+	// Re-initialize MCP clients that require OAuth apps (now that OAuth apps are loaded)
+	for _, mcpServer := range cfg.System.MCP.Servers {
+		if mcpServer.Endpoint == "" {
+			continue
+		}
+		if mcpServer.AuthType == "oauth" && mcpServer.OAuthAppName != "" {
+			// Check if OAuth app exists in registry
+			_, exists := srv.oauthAppRegistry.Get(mcpServer.OAuthAppName)
+			if !exists {
+				logging.Warn(context.Background(), "warning: MCP server %s requires OAuth app '%s' which is not configured", mcpServer.Name, mcpServer.OAuthAppName)
+				continue
+			}
+
+			logging.Info(context.Background(), "initializing OAuth-configured MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
+			impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+
+			// Determine transport type
+			transportType := mcp.TransportSSE
+			if mcpServer.TransportType != "" {
+				transportType = mcp.TransportType(mcpServer.TransportType)
+			} else {
+				// Infer transport type from endpoint URL
+				if strings.Contains(mcpServer.Endpoint, "/sse") {
+					transportType = mcp.TransportSSE
+				} else if strings.Contains(mcpServer.Endpoint, "/mcp") || strings.HasSuffix(mcpServer.Endpoint, "/mcp") {
+					transportType = mcp.TransportStreamable
+				}
+			}
+
+			// Build OAuth config
+			app, _ := srv.oauthAppRegistry.Get(mcpServer.OAuthAppName)
+			oauthConfig := &mcp.OAuthConfig{
+				ClientID:       app.ClientID,
+				ClientSecret:   "", // Client secret is not needed for client credentials flow in the client
+				Issuer:         app.Issuer,
+				RedirectURL:    "",
+				RequestRefresh: false,
+				Scopes:         "",
+				PrivateKey:     "",
+				PrivateKeyID:   "",
+			}
+
+			if app.ClientSecret != nil && *app.ClientSecret != "" {
+				oauthConfig.ClientSecret = *app.ClientSecret
+			}
+			if app.RedirectURL != nil {
+				oauthConfig.RedirectURL = *app.RedirectURL
+			}
+			if app.RequestRefresh != nil {
+				oauthConfig.RequestRefresh = *app.RequestRefresh
+			}
+			if app.Scopes != nil {
+				oauthConfig.Scopes = *app.Scopes
+			}
+			if app.PrivateKey != nil {
+				oauthConfig.PrivateKey = *app.PrivateKey
+			}
+			if app.PrivateKeyID != nil {
+				oauthConfig.PrivateKeyID = *app.PrivateKeyID
+			}
+
+			// Create HTTP client with no custom auth transport for OAuth apps
+			httpClient := &http.Client{
+				Transport: &http.Transport{
+					TLSClientConfig: &tls.Config{},
+				},
+			}
+
+			mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, httpClient, transportType, mcpServer.Command, oauthConfig)
+
+			// Connect MCP client
+			connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+			if err := mcpClient.Connect(connCtx); err != nil {
+				logging.Warn(context.Background(), "warning: OAuth-configured MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
+			} else {
+				loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
+				logging.Info(context.Background(), "OAuth-configured MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+			}
+			cancel()
+		}
 	}
 
 	// Store resolved provider name for startup diagnostics.

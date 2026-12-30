@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
 	mcp_sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/mcp"
 	"github.com/norman/norman/pkg/protocol"
@@ -61,6 +63,13 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	}
 	if req.Endpoint == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
+	}
+
+	// Check if server with same name already exists in config
+	for _, server := range s.cfg.System.MCP.Servers {
+		if server.Name == req.Name {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("mcp server with name '%s' already exists", req.Name)})
+		}
 	}
 
 	// Create base HTTP client with custom transport if authentication is provided
@@ -190,6 +199,36 @@ func (s *server) AddMCPServer(c echo.Context) error {
 	s.loop.MCPRegistry().AddClient(req.Name, mcpClient)
 	logging.Info(c.Request().Context(), "MCP client connected successfully", "server_name", req.Name, "endpoint", req.Endpoint)
 
+	// Persist MCP server to config.yaml
+	mcpServerConfig := config.MCPServerConfig{
+		Name:          req.Name,
+		Endpoint:      req.Endpoint,
+		TransportType: req.TransportType,
+		Command:       req.Command,
+		AuthType:      req.AuthType,
+		APIKeyHeader:  req.APIKeyHeader,
+		APIKeyValue:   req.APIKeyValue,
+		BearerToken:   req.BearerToken,
+		TLSCert:       req.TLSCert,
+		TLSKey:        req.TLSKey,
+		OAuthAppName:  req.OAuthAppName,
+	}
+
+	if err := s.cfg.AddMCPServer(mcpServerConfig); err != nil {
+		logging.Error(c.Request().Context(), "failed to add MCP server to config", "server_name", req.Name, "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to persist MCP server to config: %v", err),
+		})
+	}
+
+	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
+	if err := s.cfg.Save(configPath); err != nil {
+		logging.Error(c.Request().Context(), "failed to save config", "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to save config: %v", err),
+		})
+	}
+
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 		Event:   protocol.TaskProgress,
 		Message: strPtr(fmt.Sprintf("Connected to MCP server '%s' at %s", req.Name, req.Endpoint)),
@@ -289,6 +328,22 @@ func (s *server) RemoveMCPServer(c echo.Context, name string) error {
 
 	registry := s.loop.MCPRegistry()
 	registry.RemoveClient(name)
+
+	// Remove MCP server from config and persist to config.yaml
+	if err := s.cfg.RemoveMCPServer(name); err != nil {
+		logging.Error(c.Request().Context(), "failed to remove MCP server from config", "server_name", name, "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to remove MCP server from config: %v", err),
+		})
+	}
+
+	configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
+	if err := s.cfg.Save(configPath); err != nil {
+		logging.Error(c.Request().Context(), "failed to save config", "error", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to save config: %v", err),
+		})
+	}
 
 	s.wsHub.BroadcastEvent(protocol.WebSocketEvent{
 		Event:   protocol.TaskProgress,
