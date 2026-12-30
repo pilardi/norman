@@ -12,7 +12,6 @@ import (
 
 	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 	"github.com/google/uuid"
-	mcp_sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/norman/norman/pkg/agent"
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/env"
@@ -148,20 +147,12 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	if skillsResult != nil {
 		for _, skillEntry := range skillsResult.Skills {
 			if skillEntry.MCPEndpoint != "" {
-				logging.Info(context.Background(), "initializing MCP client for skill %s with endpoint: %s", skillEntry.Name, skillEntry.MCPEndpoint)
-				impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-				mcpClient := mcp.NewClient(impl, skillEntry.MCPEndpoint, nil, mcp.TransportSSE, "", nil)
-
-				// Connect MCP client
-				connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-
-				if err := mcpClient.Connect(connCtx); err != nil {
+				mcpClient, err := InitMCPClient(context.Background(), skillEntry.Name, skillEntry.MCPEndpoint, "", "", "", "", "", "", "", "", nil)
+				if err != nil {
 					logging.Warn(context.Background(), "warning: MCP client connection failed for skill %s: %v (MCP tools for this skill will not be available)", skillEntry.Name, err)
 				} else {
 					loop.MCPRegistry().AddClient(skillEntry.Name, mcpClient)
-					logging.Info(context.Background(), "MCP client connected successfully for skill %s to %s", skillEntry.Name, skillEntry.MCPEndpoint)
 				}
-				cancel()
 			}
 		}
 	}
@@ -171,20 +162,27 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 		if mcpServer.Endpoint == "" {
 			continue
 		}
-		logging.Info(context.Background(), "initializing MCP client for server %s with endpoint: %s", mcpServer.Name, mcpServer.Endpoint)
-		impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
-		mcpClient := mcp.NewClient(impl, mcpServer.Endpoint, nil, mcp.TransportSSE, "", nil)
+		if mcpServer.AuthType == "oauth" && mcpServer.OAuthAppName != "" {
+			// We'll handle OAuth-configured MCP servers after OAuth apps are loaded
+			continue
+		}
 
-		// Connect MCP client
-		connCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-
-		if err := mcpClient.Connect(connCtx); err != nil {
+		mcpClient, err := InitMCPClient(context.Background(), mcpServer.Name, mcpServer.Endpoint, mcpServer.TransportType, mcpServer.AuthType, mcpServer.APIKeyHeader, mcpServer.APIKeyValue, mcpServer.BearerToken, mcpServer.TLSCert, mcpServer.TLSKey, mcpServer.Command, nil)
+		if err != nil {
 			logging.Warn(context.Background(), "warning: MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
 		} else {
 			loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
 			logging.Info(context.Background(), "MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+
+			// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+			toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if tools, err := mcpClient.ListTools(toolsCtx); err != nil {
+				logging.Warn(context.Background(), "warning: failed to pre-discover tools for server %s: %v", mcpServer.Name, err)
+			} else {
+				logging.Info(context.Background(), "pre-discovered %d tools for server %s", len(tools), mcpServer.Name)
+			}
+			toolsCancel()
 		}
-		cancel()
 	}
 
 	// Initialize logger based on config
@@ -256,6 +254,104 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 			InstalledInWorkspaces: []string{},
 		})
 	}
+
+	// Load persisted OAuth apps from config into the OAuth app registry
+	for _, oauthAppConfig := range cfg.System.OAuth.Apps {
+		app := &OAuthApp{
+			Name:         oauthAppConfig.Name,
+			ClientID:     oauthAppConfig.ClientID,
+			Issuer:       oauthAppConfig.Issuer,
+			ClientSecret: oauthAppConfig.ClientSecret,
+		}
+
+		if oauthAppConfig.RedirectURL != nil {
+			app.RedirectURL = oauthAppConfig.RedirectURL
+		}
+		if oauthAppConfig.RequestRefresh != nil {
+			app.RequestRefresh = oauthAppConfig.RequestRefresh
+		}
+		if oauthAppConfig.Scopes != nil {
+			app.Scopes = oauthAppConfig.Scopes
+		}
+		if oauthAppConfig.PrivateKey != nil {
+			app.PrivateKey = oauthAppConfig.PrivateKey
+		}
+		if oauthAppConfig.PrivateKeyID != nil {
+			app.PrivateKeyID = oauthAppConfig.PrivateKeyID
+		}
+
+		if err := srv.oauthAppRegistry.Add(app); err != nil {
+			logging.Warn(context.Background(), "warning: failed to add OAuth app to registry: %v", err)
+		} else {
+			logging.Info(context.Background(), "loaded OAuth app from config: %s", oauthAppConfig.Name)
+		}
+	}
+
+	// Re-initialize MCP clients that require OAuth apps (now that OAuth apps are loaded)
+	for _, mcpServer := range cfg.System.MCP.Servers {
+		if mcpServer.Endpoint == "" {
+			continue
+		}
+		if mcpServer.AuthType == "oauth" && mcpServer.OAuthAppName != "" {
+			// Check if OAuth app exists in registry
+			app, exists := srv.oauthAppRegistry.Get(mcpServer.OAuthAppName)
+			if !exists {
+				logging.Warn(context.Background(), "warning: MCP server %s requires OAuth app '%s' which is not configured", mcpServer.Name, mcpServer.OAuthAppName)
+				continue
+			}
+
+			// Build OAuth config
+			oauthConfig := &mcp.OAuthConfig{
+				ClientID:       app.ClientID,
+				ClientSecret:   "", // Client secret is not needed for client credentials flow in the client
+				Issuer:         app.Issuer,
+				RedirectURL:    "",
+				RequestRefresh: false,
+				Scopes:         "",
+				PrivateKey:     "",
+				PrivateKeyID:   "",
+			}
+
+			if app.ClientSecret != nil && *app.ClientSecret != "" {
+				oauthConfig.ClientSecret = *app.ClientSecret
+			}
+			if app.RedirectURL != nil {
+				oauthConfig.RedirectURL = *app.RedirectURL
+			}
+			if app.RequestRefresh != nil {
+				oauthConfig.RequestRefresh = *app.RequestRefresh
+			}
+			if app.Scopes != nil {
+				oauthConfig.Scopes = *app.Scopes
+			}
+			if app.PrivateKey != nil {
+				oauthConfig.PrivateKey = *app.PrivateKey
+			}
+			if app.PrivateKeyID != nil {
+				oauthConfig.PrivateKeyID = *app.PrivateKeyID
+			}
+
+			mcpClient, err := InitMCPClient(context.Background(), mcpServer.Name, mcpServer.Endpoint, mcpServer.TransportType, mcpServer.AuthType, mcpServer.APIKeyHeader, mcpServer.APIKeyValue, mcpServer.BearerToken, mcpServer.TLSCert, mcpServer.TLSKey, mcpServer.Command, oauthConfig)
+			if err != nil {
+				logging.Warn(context.Background(), "warning: OAuth-configured MCP client connection failed for server %s: %v (MCP tools for this server will not be available)", mcpServer.Name, err)
+			} else {
+				loop.MCPRegistry().AddClient(mcpServer.Name, mcpClient)
+				logging.Info(context.Background(), "OAuth-configured MCP client connected successfully for server %s to %s", mcpServer.Name, mcpServer.Endpoint)
+
+				// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+				toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				if tools, err := mcpClient.ListTools(toolsCtx); err != nil {
+					logging.Warn(context.Background(), "warning: failed to pre-discover tools for OAuth-configured server %s: %v", mcpServer.Name, err)
+				} else {
+					logging.Info(context.Background(), "pre-discovered %d tools for OAuth-configured server %s", len(tools), mcpServer.Name)
+				}
+				toolsCancel()
+			}
+		}
+	}
+
+	// Append MCP servers summary to the system prompt to provide the LLM with a complete list of available MCP servers and their tools.
+	srv.loop = srv.loop.WithMCPServersSummary()
 
 	// Store resolved provider name for startup diagnostics.
 	srv.providerName = providerName

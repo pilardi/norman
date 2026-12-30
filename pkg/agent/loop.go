@@ -275,6 +275,18 @@ func (l *Loop) WithSystemPrompt(s string) *Loop {
 	return l
 }
 
+// WithMCPServersSummary appends the MCP servers summary to the system prompt.
+// This provides the LLM with a complete list of available MCP servers and their tools.
+func (l *Loop) WithMCPServersSummary() *Loop {
+	if l.mcpRegistry != nil {
+		summary := l.mcpRegistry.GetServersSummary()
+		if summary != "No MCP servers are currently configured." {
+			l.systemPrompt = l.systemPrompt + "\n\n" + summary
+		}
+	}
+	return l
+}
+
 // SendMessage processes a chat message and returns a structured response.
 // This is the only public entry point for processing chat messages in the agent loop.
 // Chat messages do NOT create tasks; they are processed within the session context.
@@ -693,18 +705,18 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 
 				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
 				if execErr != nil {
-					logging.Error(ctx, "tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+					logging.Error(ctx, "tool failed", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
 					// Check if it's an internal error (e.g., session not found, workspace not found)
 					errMsg := fmt.Sprintf("%v", execErr)
 					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
 						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error(ctx, "internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+						logging.Error(ctx, "internal error during tool", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", execErr))
 						return nil, fmt.Errorf("internal error: %v", execErr)
 					}
 				} else if exitCode != 0 {
-					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
+					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
 				} else {
-					logging.Info(ctx, "tool executed successfully", slog.String("tool_name", tc.Name))
+					logging.Info(ctx, "tool executed successfully", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name))
 				}
 
 				// Post-execution broadcast with result status
@@ -1177,38 +1189,48 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 
 	// Remote MCP tools (discoverable at runtime).
 	if l.mcpRegistry != nil {
+		// Get the list of available MCP servers for the LLM reference
+		availableServers := l.mcpRegistry.Keys()
+		var serversDesc string
+		if len(availableServers) > 0 {
+			serversDesc = "Available MCP servers: " + strings.Join(availableServers, ", ")
+		} else {
+			serversDesc = "No MCP servers are configured."
+		}
+
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_list_tools",
-			Description: "List available tools from the connected MCP server.",
+			Description: "List available tools from a specific MCP server. IMPORTANT: You MUST specify either 'server_name' or 'endpoint'. " + serversDesc,
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
 					"server_name": map[string]interface{}{
 						"type":        "string",
-						"description": "Name of the MCP server or skill to query",
+						"description": "Name of the MCP server or skill to query. MUST be one of the available MCP servers.",
 					},
 					"endpoint": map[string]interface{}{
 						"type":        "string",
-						"description": "Optional MCP server endpoint URI (fallback if server_name not provided)",
+						"description": "MCP server endpoint URI (used if server_name is not provided). MUST match a configured MCP server endpoint.",
 					},
 				},
+				"required":             []string{}, // Either server_name or endpoint is required, but at least one must be provided
 				"additionalProperties": false,
 			}),
 		})
 
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_call",
-			Description: "Invoke a tool on the connected MCP server by name with typed arguments. IMPORTANT: Before calling this tool, you MUST first call 'mcp_list_tools' with the same server_name/endpoint to discover the available tools and their parameter schemas. Then use the discovered schema to construct the 'arguments' object for this tool.",
+			Description: "Invoke a tool on a specific MCP server by name with typed arguments. IMPORTANT: Before calling this tool, you MUST first call 'mcp_list_tools' with the same server_name/endpoint to discover the available tools and their parameter schemas. Then use the discovered schema to construct the 'arguments' object for this tool. " + serversDesc,
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
 					"server_name": map[string]interface{}{
 						"type":        "string",
-						"description": "Name of the MCP server or skill to invoke the tool on",
+						"description": "Name of the MCP server or skill to invoke the tool on. MUST be one of the available MCP servers.",
 					},
 					"endpoint": map[string]interface{}{
 						"type":        "string",
-						"description": "Optional MCP server endpoint URI (fallback if server_name not provided)",
+						"description": "MCP server endpoint URI (used if server_name is not provided). MUST match a configured MCP server endpoint.",
 					},
 					"name": map[string]interface{}{
 						"type":        "string",
@@ -1224,37 +1246,10 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 			}),
 		})
 
-		// Dynamically inject discovered MCP tools into the LLM's tool definitions.
-		// After mcp_list_tools is called, the tools are cached in the MCP clients.
-		// We retrieve the cached tools and add them as llm.Tool definitions for the next turn.
-		if l.mcpRegistry != nil {
-			discoveredToolsByClient := l.mcpRegistry.ListAllTools()
-			for _, toolsList := range discoveredToolsByClient {
-				for _, toolDef := range toolsList {
-					var params *api.Schema
-					if toolDef.Parameters != nil {
-						// Convert map[string]any to *api.Schema
-						params = mapToAPISchema(toolDef.Parameters)
-					} else {
-						params = makeSchema(map[string]interface{}{
-							"type": "object",
-							"properties": map[string]interface{}{
-								"args": map[string]interface{}{
-									"type":        "string",
-									"description": "Tool-specific arguments",
-								},
-							},
-							"additionalProperties": false,
-						})
-					}
-					tools = append(tools, llm.Tool{
-						Name:        toolDef.Name,
-						Description: toolDef.Description,
-						Parameters:  params,
-					})
-				}
-			}
-		}
+		// Note: We do not dynamically inject discovered MCP tools into the LLM's tool definitions.
+		// The LLM should only use 'mcp_list_tools' to discover tools for a specific MCP server,
+		// and 'mcp_call' to invoke those tools with the appropriate 'server_name' and 'tool_name' parameters.
+		// This prevents the LLM from trying to call MCP tools directly by name as if they were native tools.
 	}
 
 	if l.activator == nil {
@@ -1393,22 +1388,6 @@ func getString(m map[string]interface{}, key string) string {
 		return v
 	}
 	return ""
-}
-
-// mapToAPISchema converts a raw map[string]any into a typed *api.Schema.
-// This is used to convert MCP tool parameters to LLM tool schemas.
-func mapToAPISchema(m map[string]any) *api.Schema {
-	if m == nil {
-		return nil
-	}
-
-	// Convert map[string]any to map[string]interface{} for reuse with makeSchema
-	mStrAny := make(map[string]interface{})
-	for k, v := range m {
-		mStrAny[k] = v
-	}
-
-	return makeSchema(mStrAny)
 }
 
 // buildMessages assembles conversation messages from session history, raw sources, and skills.

@@ -1258,7 +1258,7 @@ func TestTaskCapDifferentSessionsIndependent(t *testing.T) {
 
 // --- buildTools tests ---
 
-func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
+func TestBuildToolsIncludesMCPListToolsAndMCPCall(t *testing.T) {
 	store, err := memory.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("new store: %v", err)
@@ -1313,30 +1313,12 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 	foundMCPListTools := false
 	foundMCPCall := false
 
-	// Verify that discovered MCP tools are included with schemas
-	foundDiscoveredTool1 := false
-	foundDiscoveredTool2 := false
-
 	for _, tool := range tools {
 		if tool.Name == "mcp_list_tools" {
 			foundMCPListTools = true
 		}
 		if tool.Name == "mcp_call" {
 			foundMCPCall = true
-		}
-		if tool.Name == "discovered_tool_1" {
-			foundDiscoveredTool1 = true
-			// Verify that discovered_tool_1 has parameters schema
-			if tool.Parameters == nil {
-				t.Error("expected 'discovered_tool_1' to have parameters schema")
-			}
-		}
-		if tool.Name == "discovered_tool_2" {
-			foundDiscoveredTool2 = true
-			// Verify that discovered_tool_2 has a default parameters schema
-			if tool.Parameters == nil {
-				t.Error("expected 'discovered_tool_2' to have default parameters schema")
-			}
 		}
 	}
 
@@ -1345,12 +1327,6 @@ func TestBuildToolsIncludesDiscoveredMCPToolsWithSchemas(t *testing.T) {
 	}
 	if !foundMCPCall {
 		t.Error("expected 'mcp_call' tool to be included in buildTools result")
-	}
-	if !foundDiscoveredTool1 {
-		t.Error("expected 'discovered_tool_1' tool to be included in buildTools result")
-	}
-	if !foundDiscoveredTool2 {
-		t.Error("expected 'discovered_tool_2' tool to be included in buildTools result")
 	}
 }
 

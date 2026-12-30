@@ -645,12 +645,12 @@ func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 
 				output, exitCode, execErr := l.dispatchToolCall(ctx, task.SessionId, tc.Name, string(tc.Arguments))
 				if execErr != nil {
-					logging.Error(ctx, "tool failed", slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+					logging.Error(ctx, "tool failed", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
 					// Check if it's an internal error (e.g., session not found, workspace not found)
 					errMsg := fmt.Sprintf("%v", execErr)
 					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
 						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error(ctx, "internal error during tool", slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+						logging.Error(ctx, "internal error during tool", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", execErr))
 						task.Status = protocol.TaskStatusFailed
 						task.Error = fmt.Sprintf("internal error: %v", execErr)
 						// Granular event: turn.failed

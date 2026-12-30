@@ -28,6 +28,7 @@ type SystemConfig struct {
 	Logging    LoggingConfig   `yaml:"logging"`
 	OpenShell  OpenShellConfig `yaml:"openshell"` // OpenShell gateway connection config
 	MCP        MCPConfig       `yaml:"mcp"`       // MCP server configurations
+	OAuth      OAuthConfig     `yaml:"oauth"`     // OAuth application configurations
 
 	// LLM provider configuration.
 	LlmProviders []ProviderConfig `yaml:"llm_providers"`
@@ -187,13 +188,40 @@ type OpenShellConfig struct {
 
 // MCPServerConfig holds configuration for a single MCP server endpoint.
 type MCPServerConfig struct {
-	Name     string `yaml:"name"`     // identifier for the MCP server
-	Endpoint string `yaml:"endpoint"` // MCP server SSE endpoint URL
+	Name          string `yaml:"name"`                     // identifier for the MCP server
+	Endpoint      string `yaml:"endpoint"`                 // MCP server SSE endpoint URL
+	TransportType string `yaml:"transport_type,omitempty"` // transport type: sse, streamable, stdio, command
+	Command       string `yaml:"command,omitempty"`        // Command to execute for stdio/command transports
+	AuthType      string `yaml:"auth_type,omitempty"`      // auth type: none, bearer, api_key, tls_client_cert, oauth
+	APIKeyHeader  string `yaml:"api_key_header,omitempty"` // Header name for API key
+	APIKeyValue   string `yaml:"api_key_value,omitempty"`  // API key value
+	BearerToken   string `yaml:"bearer_token,omitempty"`   // Bearer token for authentication
+	TLSCert       string `yaml:"tls_cert,omitempty"`       // TLS client certificate content (PEM format)
+	TLSKey        string `yaml:"tls_key,omitempty"`        // TLS client private key content (PEM format)
+	OAuthAppName  string `yaml:"oauth_app_name,omitempty"` // Name of the OAuth application to use for this MCP server
 }
 
 // MCPConfig holds MCP server settings.
 type MCPConfig struct {
 	Servers []MCPServerConfig `yaml:"servers"` // list of MCP server configurations
+}
+
+// OAuthAppConfig holds configuration for a single OAuth application.
+type OAuthAppConfig struct {
+	Name           string  `yaml:"name"`                      // identifier for the OAuth application
+	ClientID       string  `yaml:"client_id"`                 // OAuth client ID
+	ClientSecret   *string `yaml:"client_secret,omitempty"`   // OAuth client secret
+	Issuer         string  `yaml:"issuer"`                    // OAuth issuer URL
+	RedirectURL    *string `yaml:"redirect_url,omitempty"`    // OAuth redirect URL
+	RequestRefresh *bool   `yaml:"request_refresh,omitempty"` // Request refresh token
+	Scopes         *string `yaml:"scopes,omitempty"`          // OAuth scopes
+	PrivateKey     *string `yaml:"private_key,omitempty"`     // Private key for JWT Bearer Assertions (RFC 7523)
+	PrivateKeyID   *string `yaml:"private_key_id,omitempty"`  // Optional key ID for JWT header
+}
+
+// OAuthConfig holds OAuth application settings.
+type OAuthConfig struct {
+	Apps []OAuthAppConfig `yaml:"apps"` // list of OAuth application configurations
 }
 
 // DefaultSystemConfig returns a SystemConfig with embedded defaults applied.
@@ -446,4 +474,64 @@ func LoadWorkspaceConfig(path string) (*WorkspaceConfig, error) {
 	}
 
 	return ws, nil
+}
+
+// AddMCPServer adds an MCP server configuration to the system config.
+func (c *Config) AddMCPServer(server MCPServerConfig) error {
+	// Check if server with same name already exists
+	for _, s := range c.System.MCP.Servers {
+		if s.Name == server.Name {
+			return fmt.Errorf("mcp server with name '%s' already exists", server.Name)
+		}
+	}
+	c.System.MCP.Servers = append(c.System.MCP.Servers, server)
+	return nil
+}
+
+// RemoveMCPServer removes an MCP server configuration from the system config.
+func (c *Config) RemoveMCPServer(name string) error {
+	newServers := make([]MCPServerConfig, 0)
+	found := false
+	for _, s := range c.System.MCP.Servers {
+		if s.Name == name {
+			found = true
+			continue
+		}
+		newServers = append(newServers, s)
+	}
+	if !found {
+		return fmt.Errorf("mcp server with name '%s' not found", name)
+	}
+	c.System.MCP.Servers = newServers
+	return nil
+}
+
+// AddOAuthApp adds an OAuth application configuration to the system config.
+func (c *Config) AddOAuthApp(app OAuthAppConfig) error {
+	// Check if app with same name already exists
+	for _, a := range c.System.OAuth.Apps {
+		if a.Name == app.Name {
+			return fmt.Errorf("oauth app with name '%s' already exists", app.Name)
+		}
+	}
+	c.System.OAuth.Apps = append(c.System.OAuth.Apps, app)
+	return nil
+}
+
+// RemoveOAuthApp removes an OAuth application configuration from the system config.
+func (c *Config) RemoveOAuthApp(name string) error {
+	newApps := make([]OAuthAppConfig, 0)
+	found := false
+	for _, a := range c.System.OAuth.Apps {
+		if a.Name == name {
+			found = true
+			continue
+		}
+		newApps = append(newApps, a)
+	}
+	if !found {
+		return fmt.Errorf("oauth app with name '%s' not found", name)
+	}
+	c.System.OAuth.Apps = newApps
+	return nil
 }
