@@ -8,10 +8,13 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
+	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/logging"
 )
 
@@ -120,13 +123,31 @@ func WorkspaceDefinitionFromMap(m map[string]interface{}) *WorkspaceDefinition {
 }
 
 // NewWorkspaceManager creates a new workspace manager bound to an OpenShell client.
-func NewWorkspaceManager(client *Client, serverURL string) *WorkspaceManager {
+// It resolves the OpenShell gateway address and mTLS config internally from the system config.
+func NewWorkspaceManager(cfg *config.SystemConfig, serverURL string) (*WorkspaceManager, error) {
+	// Resolve OpenShell gateway address: env var > metadata.json.
+	openShellAddr := cfg.OpenShell.Address
+	if openShellAddr == "" {
+		openShellAddr = ResolveGatewayAddress()
+	}
+
+	// Load mTLS certificates from the same gateway directory as metadata.json.
+	metadataPath := filepath.Join(os.ExpandEnv("$HOME"), ".config", "openshell", "gateways", "openshell")
+	tlsConfig := ResolveMTLSConfig(metadataPath)
+
+	// Create real OpenShell SDK client with TLS config if available.
+	// If the client fails to connect, return an error.
+	openShellClient, err := NewClientWithTLS(openShellAddr, tlsConfig)
+	if err != nil {
+		return nil, fmt.Errorf("OpenShell gateway connection failed at %s: %w", openShellAddr, err)
+	}
+
 	return &WorkspaceManager{
-		client:      client,
+		client:      openShellClient,
 		serverURL:   serverURL,
 		sessions:    make(map[string]*Session),
 		definitions: make(map[string]*WorkspaceDefinition),
-	}
+	}, nil
 }
 
 // CreateWorkspace creates a persistent OpenShell sandbox for the given workspace name.
@@ -461,6 +482,16 @@ func (m *WorkspaceManager) RunCommand(ctx context.Context, sessionId string, com
 		output.WriteString(string(result.Stderr))
 	}
 	return output.String(), result.ExitCode, nil
+}
+
+// RunCommandExec executes a command inside a sandbox and returns the ExecResult.
+// This is used by the scheduler to run commands in the sandbox.
+func (m *WorkspaceManager) RunCommandExec(ctx context.Context, provider, sandbox string, cmd []string) (*v1.ExecResult, error) {
+	result, err := m.client.RunCommand(ctx, provider, sandbox, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("exec in sandbox %s/%s: %w", provider, sandbox, err)
+	}
+	return result, nil
 }
 
 // GetLogs returns log lines for the session's sandbox.

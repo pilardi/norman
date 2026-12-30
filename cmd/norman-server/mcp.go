@@ -15,6 +15,7 @@ import (
 	"github.com/norman/norman/pkg/logging"
 	"github.com/norman/norman/pkg/mcp"
 	"github.com/norman/norman/pkg/protocol"
+	"github.com/norman/norman/pkg/version"
 )
 
 // AddMCPServerRequest represents the request to add a new MCP server dynamically.
@@ -355,7 +356,7 @@ func (s *server) VerifyMCPServer(c echo.Context) error {
 // It returns the connected mcp.Client and an error if connection fails.
 func InitMCPClient(ctx context.Context, name string, endpoint string, transportTypeStr string, authType string, apiKeyHeader string, apiKeyValue string, bearerToken string, tlsCert string, tlsKey string, command string, oauthConfig *mcp.OAuthConfig) (*mcp.Client, error) {
 	logging.Info(ctx, "initializing MCP client for %s with endpoint: %s", name, endpoint)
-	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: "v1.0.0"}
+	impl := &mcp_sdk.Implementation{Name: "norman-agent", Version: version.Version}
 
 	// Determine transport type from endpoint URL or transportTypeStr
 	transportType := mcp.TransportSSE

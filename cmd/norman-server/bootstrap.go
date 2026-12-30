@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	v1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
 	"github.com/google/uuid"
 	"github.com/norman/norman/pkg/agent"
 	"github.com/norman/norman/pkg/config"
@@ -54,8 +53,6 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	}
 
 	// Initialize memory store — path derived from environment, not hardcoded.
-	// The server communicates with the environment via OpenShell; the store
-	// location is now configurable and can be passed in or auto-detected.
 	storeDir := os.Getenv("NORMAN_STORE_DIR")
 	if storeDir == "" {
 		storeDir = filepath.Join(cfg.System.BaseDirPath(), "store") // fallback for local dev
@@ -94,24 +91,6 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	_ = cfg.System.ServerPort // port is used in main.go after bootstrap returns
 	_ = cfg.System.Host       // host is used in main.go after bootstrap returns
 
-	// Resolve OpenShell gateway address: env var > metadata.json.
-	openShellAddr := cfg.System.OpenShell.Address
-	if openShellAddr == "" {
-		openShellAddr = env.ResolveGatewayAddress()
-	}
-
-	// Load mTLS certificates from the same gateway directory as metadata.json.
-	metadataPath := filepath.Join(os.ExpandEnv("$HOME"), ".config", "openshell", "gateways", "openshell")
-	tlsConfig := env.ResolveMTLSConfig(metadataPath)
-
-	// Create real OpenShell SDK client with TLS config if available.
-	// If the client fails to connect, the server refuses to start (no fake fallback).
-	openShellClient, err := env.NewClientWithTLS(openShellAddr, tlsConfig)
-	if err != nil {
-		logging.Error(context.Background(), "[server] FATAL: OpenShell gateway connection failed at %s: %v\nServer refusing to start.", openShellAddr, err)
-		os.Exit(1)
-	}
-
 	// Create workspace manager — handles sandbox creation with context file
 	// injection, and workspace-scoped file transfer (PullFileFromSandbox /
 	// PushFileToSandbox) via the Workspace interface.
@@ -119,7 +98,11 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	if serverURL == "" {
 		serverURL = fmt.Sprintf("http://%s:%d", cfg.System.Host, cfg.System.ServerPort)
 	}
-	wsManager := env.NewWorkspaceManager(openShellClient, serverURL)
+	wsManager, err := env.NewWorkspaceManager(cfg.System, serverURL)
+	if err != nil {
+		logging.Error(context.Background(), "[server] FATAL: workspace manager initialization failed: %v\nServer refusing to start.", err)
+		os.Exit(1)
+	}
 
 	// Initialize raw sources store for environment snapshots (context injection).
 	rawSourcesDir := os.Getenv("NORMAN_RAW_SOURCES_DIR")
@@ -206,10 +189,8 @@ func bootstrap(logLevel string, logJSON bool, selectedProvider string) *server {
 	resultsCh := make(chan scheduler.TaskResult, 100) // buffered to avoid blocking
 	sched := scheduler.NewScheduler(resultsCh)
 
-	// Wire OpenShell Exec() into the scheduler's runCommand adapter
-	sched.WithRunCommand(func(ctx context.Context, provider, workspace string, cmd []string) (*v1.ExecResult, error) {
-		return openShellClient.RunCommand(ctx, provider, workspace, cmd)
-	})
+	// Wire runCommand adapter into the scheduler
+	sched.WithRunCommand(wsManager.RunCommandExec)
 
 	// Wire OutputHandler to push WS events for real-time progress updates.
 	sched.WithOutputHandler(func(result string, err error) {
