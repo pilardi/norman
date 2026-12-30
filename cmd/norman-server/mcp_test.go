@@ -113,7 +113,9 @@ func TestRemoveMCPServerHandler(t *testing.T) {
 
 	// Add a server to the registry and config
 	s.loop.MCPRegistry().AddClient("test-server", nil)
-	s.cfg.AddMCPServer(config.MCPServerConfig{Name: "test-server"})
+	if err := s.cfg.AddMCPServer(config.MCPServerConfig{Name: "test-server"}); err != nil {
+		t.Fatalf("AddMCPServer error: %v", err)
+	}
 
 	// Test with valid name
 	req := httptest.NewRequest(http.MethodDelete, "/api/mcp/servers/test-server", nil)
