@@ -207,20 +207,11 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 								}
 							}
 
-							// Only add tool call if it has a valid name or id.
-							// Continuation chunks may only have arguments, but they must have a valid id or name from a previous chunk.
-							// If we have arguments but no id and no name, this is likely a malformed streaming chunk (e.g., URL being streamed as arguments).
-							if name != "" || id != "" {
-								chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
-									ID:        id,
-									Name:      name,
-									Arguments: json.RawMessage(argsRaw),
-								})
-							} else if argsRaw != "" {
-								// If we only have arguments but no id or name, skip this chunk to prevent malformed tool calls
-								// (e.g., LLM streaming URL characters as tool call arguments)
-								continue
-							}
+							chunk.ToolCalls = append(chunk.ToolCalls, api.ToolCall{
+								ID:        id,
+								Name:      name,
+								Arguments: json.RawMessage(argsRaw),
+							})
 						}
 					}
 				}
