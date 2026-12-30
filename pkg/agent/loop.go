@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -613,7 +614,6 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		_ = stream.Close()
 
 		responseText := fullText.String()
-		fullOutput.WriteString(responseText)
 
 		// Build final tool calls by concatenating streamed arguments per ID.
 		var toolCalls []llm.ToolCall
@@ -625,23 +625,18 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; keep incomplete ones so the dispatcher can return an error tool result.
+		// Validate accumulated args; filter out tool calls with missing names or IDs.
 		validCalls := []llm.ToolCall{}
 		for _, tc := range toolCalls {
-			var m map[string]interface{}
-			if err := json.Unmarshal(tc.Arguments, &m); err != nil {
-				logging.Warn(ctx, "incomplete tool call arguments", slog.String("tool_call_id", tc.ID), slog.Any("error", err))
-				// Keep the tool call with raw arguments so the dispatcher can return an error tool result
-				validCalls = append(validCalls, tc)
+			// Skip tool calls with no name or ID
+			if tc.Name == "" && tc.ID == "" {
+				logging.Warn(ctx, "skipping tool call with no name or id", slog.String("tool_call_args", string(tc.Arguments)))
 				continue
 			}
 			validCalls = append(validCalls, tc)
 		}
 		if len(validCalls) > 0 {
 			toolCalls = validCalls
-		} else if len(toolCalls) > 0 {
-			// If we accumulated tool calls but all failed validation, fall back to text parsing
-			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
 		}
 
 		// If no tool calls were accumulated or validated, and we have response text, try parsing from text
@@ -667,10 +662,11 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				alreadyTracked := false
 				for _, tu := range toolsUsed {
 					if tu.Name == tc.Name {
-						// Compare arguments
+						// Compare arguments using reflect.DeepEqual to handle uncomparable types like maps and slices
 						argsMatch := true
 						for k, v := range args {
-							if tu.Arguments[k] != v {
+							tuArg, tuArgExists := tu.Arguments[k]
+							if !tuArgExists || !reflect.DeepEqual(tuArg, v) {
 								argsMatch = false
 								break
 							}
@@ -769,6 +765,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		}
 
 		// No tool calls — accumulate final text and return full output
+		fullOutput.WriteString(responseText)
 		break
 	}
 

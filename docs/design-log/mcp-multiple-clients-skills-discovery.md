@@ -359,6 +359,58 @@ After reviewing the MCP OAuth Client Credentials documentation (https://modelcon
 
 ---
 
+## Identified Gaps: MCP Tool Discovery Process
+
+### Gap 4: Incomplete MCP Tool Discovery & Progressive Disclosure (Wasted Server Cycles) ⚠️ INCOMPLETE
+
+**Current State:** 
+The current implementation relies on the LLM calling `mcp_list_tools` with a `server_name` or `endpoint` to discover available tools. However, the discovery process is incomplete and flaky. When the LLM attempts to call `mcp_list_tools` or `mcp_call` with an invalid or non-existent key (e.g., `{"server_name":"default"}` or `{"endpoint":"https://default-mcp-server"}`), the operation fails with:
+
+```
+mcp_list_tools: MCP client not found for key default. Available MCP servers: <list>
+```
+
+This causes the LLM to waste a server cycle on a failed tool call before it can retry with the correct server name or endpoint. The LLM does not have a complete, pre-discovered list of available MCP servers and their tools at the start of the agent loop, leading to trial-and-error tool calls.
+
+**Why this is a problem:**
+- Every time the agent needs to use an MCP tool, it may fail the first time with "MCP client not found" if it guesses the wrong `server_name` or `endpoint`.
+- The `server_name` and `endpoint` parameters in `mcp_list_tools` and `mcp_call` are marked as optional or not strictly required, but the operation fails if the wrong key is provided.
+- This wastes server cycles and increases latency and token usage.
+
+**Required Solution:**
+We need a better solution for MCP tool discovery and progressive disclosure:
+1. **Pre-discovery at startup/session start**: The system should proactively discover and cache all available MCP tools from all configured MCP servers at startup or when a new session is created, rather than relying on the LLM to discover them on-demand via `mcp_list_tools`.
+2. **Provide a complete list of available MCP servers to the LLM**: The LLM should be provided with a complete list of available MCP servers (their names, endpoints, and available tools) in the system prompt or as part of the initial tool definitions, so it doesn't need to guess or trial-and-error with `mcp_list_tools`.
+3. **Rethink the `server_name`/`endpoint` parameter requirements**: Either make these parameters strictly required and validated against the available servers before the tool call is executed, or provide a default discovery mechanism that lists all available servers and their tools without requiring the LLM to specify a specific server first.
+
+**Status:** ⚠️ INCOMPLETE - This is a known limitation of the current progressive disclosure implementation. A better solution for MCP tool discovery and server availability needs to be implemented to eliminate wasted server cycles and trial-and-error tool calls.
+
+---
+
+## Identified Gaps: MCP and OAuth Configuration Persistence
+
+### Gap 5: MCP and OAuth Settings Not Persisted (Lost on Server Restart) ⚠️ INCOMPLETE
+
+**Current State:** 
+- Dynamically added MCP servers (via the `POST /api/mcp/servers` API endpoint) are stored in memory in the `mcp.Registry` and are lost when the server restarts.
+- OAuth applications (managed via the `POST /api/oauth/apps`, `GET /api/oauth/apps`, etc. API endpoints) are stored in memory in the `OAuthAppRegistry` (`cmd/norman-server/oauth.go`) and are lost when the server restarts.
+- While MCP servers can be configured statically in the Norman config file under `system.mcp.servers`, and there is a config structure for it, the dynamic API additions and OAuth app management are not persisted to `config.yaml` or any persistent storage.
+
+**Why this is a problem:**
+- Whenever the server restarts, all dynamically configured MCP servers and OAuth applications are lost, requiring the user or automation to re-add them.
+- This breaks the expected behavior of a configuration-driven server where settings should be persisted in `config.yaml` or a persistent database/storage.
+- It prevents the server from being stateless or easily scalable, as the MCP and OAuth configuration cannot survive process restarts or crashes.
+
+**Required Solution:**
+- MCP server configurations (both static and dynamic) should be persisted in the `config.yaml` file under the `system.mcp.servers` section (or a similar persistent configuration section).
+- OAuth applications should be persisted in the `config.yaml` file under a new `system.oauth.apps` section (or a similar persistent configuration section).
+- On server startup, the configuration should be read from `config.yaml` to recreate the `mcp.Registry` and `OAuthAppRegistry` with the persisted settings.
+- API endpoints for adding/removing MCP servers and OAuth apps should update the `config.yaml` file atomically to ensure persistence.
+
+**Status:** ⚠️ INCOMPLETE - MCP and OAuth configurations are currently stored only in memory and are lost on server restart. Persistence to `config.yaml` or a persistent storage layer needs to be implemented.
+
+---
+
 ## Principles Alignment
 
 - **Simplicity**: The registry pattern is a simple, scalable solution that avoids monolithic changes. It routes tool calls to the correct MCP client based on a key.

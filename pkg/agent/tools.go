@@ -93,9 +93,9 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 	case "mcp_call":
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
 	default:
-		// Fall back to raw RunCommand for activated skill tools
-		output, exitCode, err := l.Ws.RunCommand(ctx, sessionId, argsRaw)
-		return output, exitCode, err
+		// Unknown tool - return an error instead of executing JSON as bash command
+		errMsg := fmt.Sprintf("unknown tool: %s", name)
+		return formatToolResult("error", "", errMsg), 1, fmt.Errorf("%s", errMsg)
 	}
 }
 
@@ -375,7 +375,16 @@ func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw
 
 	client := l.mcpRegistry.GetClient(key)
 	if client == nil {
-		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: MCP client not found for key %s", key).Error()), 1, fmt.Errorf("mcp_list_tools: MCP client not found for key %s", key)
+		// Provide helpful error message listing available MCP clients
+		availableKeys := l.mcpRegistry.Keys()
+		var keysStr string
+		if len(availableKeys) > 0 {
+			keysStr = "Available MCP servers: " + strings.Join(availableKeys, ", ")
+		} else {
+			keysStr = "No MCP clients are configured."
+		}
+		errMsg := fmt.Sprintf("mcp_list_tools: MCP client not found for key %s. %s", key, keysStr)
+		return formatToolResult("error", "", errMsg), 1, fmt.Errorf("%s", errMsg)
 	}
 
 	tools, err := client.ListTools(ctx)
@@ -424,7 +433,16 @@ func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw stri
 
 	client := l.mcpRegistry.GetClient(key)
 	if client == nil {
-		return formatToolResult("error", "", fmt.Errorf("mcp_call: MCP client not found for key %s", key).Error()), 1, fmt.Errorf("mcp_call: MCP client not found for key %s", key)
+		// Provide helpful error message listing available MCP clients
+		availableKeys := l.mcpRegistry.Keys()
+		var keysStr string
+		if len(availableKeys) > 0 {
+			keysStr = "Available MCP servers: " + strings.Join(availableKeys, ", ")
+		} else {
+			keysStr = "No MCP clients are configured."
+		}
+		errMsg := fmt.Sprintf("mcp_call: MCP client not found for key %s. %s", key, keysStr)
+		return formatToolResult("error", "", errMsg), 1, fmt.Errorf("%s", errMsg)
 	}
 
 	// Extract arguments (optional — some tools take no args).
