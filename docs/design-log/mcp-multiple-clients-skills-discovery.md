@@ -206,7 +206,7 @@ Initially, the `SyncMCPSkills` server handler extracted `toolNames` from `skill.
 The `mcp_call` tool's `arguments` parameter was defined as a generic `object`.
 
 **Resolution:** 
-Full tool schemas (not just names) are now fetched and used during tool discovery. The `ListAllTools()` method in `mcp.Registry` returns cached tools with their full parameter schemas (`Parameters` field as `map[string]any`). The `buildTools` function in `pkg/agent/loop.go` dynamically injects these discovered MCP tools with their schemas into the LLM's tool definitions for the next turn, ensuring the LLM has the detailed parameter schemas for target MCP tools.
+Full tool schemas (not just names) are now fetched and used during tool discovery. The `ListAllTools()` method in `mcp.Registry` returns cached tools with their full parameter schemas (`Parameters` field as `map[string]any`). The `mcp_list_tools` and `mcp_call` tool schemas include instructions for the LLM to use `mcp_list_tools` with `server_name` to discover the tools for a specific MCP server, and `mcp_call` with `server_name` and `tool_name` to invoke those tools.
 
 ### Gap 2: Sync Timing vs. Dynamic Discovery (Batch vs. Progressive) ✅ IMPLEMENTED
 
@@ -224,21 +224,25 @@ Initially, the LLM had access to `mcp_list_tools` and `mcp_call` tools. When the
 2. Call `mcp_call` with `server_name`, `name`, and `arguments` to invoke the tool.
 
 **Resolution:** 
-The tool discovery flow has been enhanced so that after `mcp_list_tools` returns the available tools, the system parses the returned tools and their schemas and dynamically injects or updates the LLM's tool definitions for the next turn. After `mcp_list_tools` returns the available tools, they are cached in the MCP clients. The `ListAllTools()` method in `mcp.Registry` retrieves these cached tools, and `buildTools` converts their parameters to LLM tool schemas (`*api.Schema`) and adds them as `llm.Tool` definitions. A new `mapToAPISchema` function handles the conversion from `map[string]any` to `*api.Schema`.
+The tool discovery flow has been enhanced with progressive disclosure. Instead of dynamically injecting discovered MCP tools into the LLM's tool definitions (which caused the LLM to treat them as native tools), the system now provides a high-level list of available MCP servers with their tool counts in the system prompt via `WithMCPServersSummary()`. The LLM uses the progressive disclosure summary and the `mcp_list_tools`/`mcp_call` routing tools to discover and invoke MCP tools.
 
 ---
 
-## Summary of Implemented Work for Progressive Disclosure
+## Summary of Implemented Work for Progressive Disclosure & Configuration Persistence
 
-The following gaps have been addressed to support progressive disclosure for MCP tooling:
+The following gaps have been addressed to support progressive disclosure for MCP tooling and configuration persistence:
 
-1. **Full tool schemas during discovery**: The `ListAllTools()` method in `mcp.Registry` now returns cached tools with their full parameter schemas (`Parameters` field as `map[string]any`), ensuring the LLM has detailed parameter descriptions, required fields, and data types.
+1. **Pre-discovery at startup**: The system now proactively discovers and caches all available MCP tools from all configured MCP servers at startup via `ListTools(ctx)` in `bootstrap.go`.
 
-2. **Dynamic MCP tool schema injection into LLM definitions**: The `buildTools` function in `pkg/agent/loop.go` dynamically injects discovered MCP tools with their schemas into the LLM's tool definitions for the next turn, rather than just returning the tools as a text result from `mcp_list_tools`.
+2. **Progressive disclosure in system prompt**: The `GetServersSummary()` method in `pkg/mcp/registry.go` and `WithMCPServersSummary()` method in `pkg/agent/loop.go` provide a high-level list of available MCP servers with their descriptions and tool counts, preventing prompt clogging.
 
 3. **Dynamic skill discovery at task execution time**: The `resolveSkills` phase in `pkg/agent/tasks.go` dynamically queries the `MCPRegistry.ListAllSkills(ctx)` to discover available tools and skills at the start of the task execution loop, reducing reliance on the pre-run `mcp sync` command.
 
-4. **Tool schema discovery flow integration**: `mcp_list_tools` results are now used to dynamically update the LLM's tool definitions for the next turn via the `ListAllTools()` and `buildTools` integration, with the `mapToAPISchema` function converting MCP tool parameters to LLM tool schemas.
+4. **Tool routing via `mcp_list_tools`/`mcp_call`**: The LLM is instructed by the tool schemas to use `mcp_list_tools` with `server_name` to discover tools for a specific MCP server, and `mcp_call` with `server_name` and `tool_name` to invoke those tools. Dynamic injection of discovered MCP tools into LLM's tool definitions was removed to prevent the LLM from calling them as native tools.
+
+5. **Tool invocation ID logging**: All tool outcome logs now include the tool invocation ID (`tool_invocation_id`) for proper tracking.
+
+6. **MCP and OAuth configuration persistence**: MCP server configurations and OAuth applications are now persisted in `config.yaml` under `system.mcp.servers` and `system.oauth.apps` sections, and are recreated on server startup via the bootstrap process.
 
 ---
 
@@ -359,55 +363,77 @@ After reviewing the MCP OAuth Client Credentials documentation (https://modelcon
 
 ---
 
-## Identified Gaps: MCP Tool Discovery Process
+## Implemented Gaps: MCP Tool Discovery & Progressive Disclosure
 
-### Gap 4: Incomplete MCP Tool Discovery & Progressive Disclosure (Wasted Server Cycles) ⚠️ INCOMPLETE
+### Gap 4: Incomplete MCP Tool Discovery & Progressive Disclosure (Wasted Server Cycles) ✅ IMPLEMENTED
 
-**Current State:** 
-The current implementation relies on the LLM calling `mcp_list_tools` with a `server_name` or `endpoint` to discover available tools. However, the discovery process is incomplete and flaky. When the LLM attempts to call `mcp_list_tools` or `mcp_call` with an invalid or non-existent key (e.g., `{"server_name":"default"}` or `{"endpoint":"https://default-mcp-server"}`), the operation fails with:
+**Current State & Resolution:** 
+The progressive disclosure implementation has been fully implemented to eliminate wasted server cycles and trial-and-error tool calls:
 
-```
-mcp_list_tools: MCP client not found for key default. Available MCP servers: <list>
-```
+1. **Pre-discovery at startup/session start**: The system now proactively discovers and caches all available MCP tools from all configured MCP servers at startup. In `cmd/norman-server/bootstrap.go`, after `mcpClient.Connect(connCtx)` for non-OAuth and OAuth-configured MCP clients, the system calls `ListTools(ctx)` with a 10-second timeout to pre-discover and cache tools:
+   ```go
+   // Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+   toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+   if tools, err := mcpClient.ListTools(toolsCtx); err != nil {
+       logging.Warn(context.Background(), "warning: failed to pre-discover tools for server %s: %v", mcpServer.Name, err)
+   } else {
+       logging.Info(context.Background(), "pre-discovered %d tools for server %s", len(tools), mcpServer.Name)
+   }
+   toolsCancel()
+   ```
 
-This causes the LLM to waste a server cycle on a failed tool call before it can retry with the correct server name or endpoint. The LLM does not have a complete, pre-discovered list of available MCP servers and their tools at the start of the agent loop, leading to trial-and-error tool calls.
+2. **Progressive disclosure in system prompt**: Instead of clogging the prompt with all tool descriptions, the system now provides a high-level list of available MCP servers with progressive disclosure. The `GetServersSummary()` method in `pkg/mcp/registry.go` generates a markdown-formatted summary:
+   ```
+   ## Available MCP Servers
+   
+   ### MCP Server: `youtube-transcript`: Youtube Transcript (4 tools)
+   ```
+   The `WithMCPServersSummary()` method in `pkg/agent/loop.go` appends this summary to the system prompt, providing the LLM with a complete list of available MCP servers and their tool counts without overwhelming the prompt.
 
-**Why this is a problem:**
-- Every time the agent needs to use an MCP tool, it may fail the first time with "MCP client not found" if it guesses the wrong `server_name` or `endpoint`.
-- The `server_name` and `endpoint` parameters in `mcp_list_tools` and `mcp_call` are marked as optional or not strictly required, but the operation fails if the wrong key is provided.
-- This wastes server cycles and increases latency and token usage.
+3. **Rethought `server_name`/`endpoint` parameter requirements**: The LLM is now instructed by the `mcp_list_tools` and `mcp_call` tool schemas to:
+   - Use `mcp_list_tools` with `server_name` to discover the tools for a specific MCP server
+   - Use `mcp_call` with `server_name` and `tool_name` to invoke those tools
+   
+   The dynamic injection of discovered MCP tools into the LLM's tool definitions was **removed** to prevent the LLM from calling MCP tools as native tools. The LLM must now use the progressive disclosure summary and the `mcp_list_tools`/`mcp_call` routing tools to discover and invoke MCP tools.
 
-**Required Solution:**
-We need a better solution for MCP tool discovery and progressive disclosure:
-1. **Pre-discovery at startup/session start**: The system should proactively discover and cache all available MCP tools from all configured MCP servers at startup or when a new session is created, rather than relying on the LLM to discover them on-demand via `mcp_list_tools`.
-2. **Provide a complete list of available MCP servers to the LLM**: The LLM should be provided with a complete list of available MCP servers (their names, endpoints, and available tools) in the system prompt or as part of the initial tool definitions, so it doesn't need to guess or trial-and-error with `mcp_list_tools`.
-3. **Rethink the `server_name`/`endpoint` parameter requirements**: Either make these parameters strictly required and validated against the available servers before the tool call is executed, or provide a default discovery mechanism that lists all available servers and their tools without requiring the LLM to specify a specific server first.
+4. **Tool invocation ID logging**: All tool outcome logs now include the tool invocation ID (`tool_invocation_id`) for proper tracking:
+   ```
+   time=2026-12-30T09:50:10.524-05:00 level=INFO msg="tool executed successfully" tool_invocation_id=<id> request_id=070cbe6e session_id=a51a9263 tool_name=mcp_call
+   ```
 
-**Status:** ⚠️ INCOMPLETE - This is a known limitation of the current progressive disclosure implementation. A better solution for MCP tool discovery and server availability needs to be implemented to eliminate wasted server cycles and trial-and-error tool calls.
+**Status:** ✅ IMPLEMENTED - Pre-discovery at startup, progressive disclosure in system prompt, and rethought tool routing parameters have been implemented to eliminate wasted server cycles and trial-and-error tool calls.
 
 ---
 
-## Identified Gaps: MCP and OAuth Configuration Persistence
+## Implemented Gaps: MCP and OAuth Configuration Persistence
 
-### Gap 5: MCP and OAuth Settings Not Persisted (Lost on Server Restart) ⚠️ INCOMPLETE
+### Gap 5: MCP and OAuth Settings Not Persisted (Lost on Server Restart) ✅ IMPLEMENTED
 
-**Current State:** 
-- Dynamically added MCP servers (via the `POST /api/mcp/servers` API endpoint) are stored in memory in the `mcp.Registry` and are lost when the server restarts.
-- OAuth applications (managed via the `POST /api/oauth/apps`, `GET /api/oauth/apps`, etc. API endpoints) are stored in memory in the `OAuthAppRegistry` (`cmd/norman-server/oauth.go`) and are lost when the server restarts.
-- While MCP servers can be configured statically in the Norman config file under `system.mcp.servers`, and there is a config structure for it, the dynamic API additions and OAuth app management are not persisted to `config.yaml` or any persistent storage.
+**Current State & Resolution:** 
+- Dynamically added MCP servers (via the `POST /api/mcp/servers` API endpoint) are now persisted in the `config.yaml` file under the `system.mcp.servers` section. The `RemoveMCPServer` handler in `cmd/norman-server/mcp.go` updates the `config.yaml` file atomically:
+  ```go
+  // Remove MCP server from config and persist to config.yaml
+  if err := s.cfg.RemoveMCPServer(name); err != nil {
+      logging.Error(c.Request().Context(), "failed to remove MCP server from config", "server_name", name, "error", err)
+      return c.JSON(http.StatusInternalServerError, map[string]string{
+          "error": fmt.Sprintf("failed to remove MCP server from config: %v", err),
+      })
+  }
 
-**Why this is a problem:**
-- Whenever the server restarts, all dynamically configured MCP servers and OAuth applications are lost, requiring the user or automation to re-add them.
-- This breaks the expected behavior of a configuration-driven server where settings should be persisted in `config.yaml` or a persistent database/storage.
-- It prevents the server from being stateless or easily scalable, as the MCP and OAuth configuration cannot survive process restarts or crashes.
+  configPath := filepath.Join(s.cfg.System.BaseDirPath(), "config.yaml")
+  if err := s.cfg.Save(configPath); err != nil {
+      logging.Error(c.Request().Context(), "failed to save config", "error", err)
+      return c.JSON(http.StatusInternalServerError, map[string]string{
+          "error": fmt.Sprintf("failed to save config: %v", err),
+      })
+  }
+  ```
 
-**Required Solution:**
-- MCP server configurations (both static and dynamic) should be persisted in the `config.yaml` file under the `system.mcp.servers` section (or a similar persistent configuration section).
-- OAuth applications should be persisted in the `config.yaml` file under a new `system.oauth.apps` section (or a similar persistent configuration section).
-- On server startup, the configuration should be read from `config.yaml` to recreate the `mcp.Registry` and `OAuthAppRegistry` with the persisted settings.
-- API endpoints for adding/removing MCP servers and OAuth apps should update the `config.yaml` file atomically to ensure persistence.
+- OAuth applications are managed centrally at the Norman server level via the `OAuthAppRegistry` and are persisted in the `config.yaml` file under the `system.oauth.apps` section. MCP servers reference these OAuth apps by name (`oauth_app_name`) instead of having inline OAuth fields.
 
-**Status:** ⚠️ INCOMPLETE - MCP and OAuth configurations are currently stored only in memory and are lost on server restart. Persistence to `config.yaml` or a persistent storage layer needs to be implemented.
+- During bootstrap (`cmd/norman-server/bootstrap.go`), Norman iterates over the `system.mcp.servers` configuration from `config.yaml`, creates `mcp.Client` instances, connects them, and adds them to the registry. It also initializes the `OAuthAppRegistry` with persisted OAuth applications.
+
+**Status:** ✅ IMPLEMENTED - MCP server configurations and OAuth applications are now persisted in `config.yaml` and recreated on server startup via the bootstrap process.
 
 ---
 
