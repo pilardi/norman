@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -661,10 +662,11 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				alreadyTracked := false
 				for _, tu := range toolsUsed {
 					if tu.Name == tc.Name {
-						// Compare arguments
+						// Compare arguments using reflect.DeepEqual to handle uncomparable types like maps and slices
 						argsMatch := true
 						for k, v := range args {
-							if tu.Arguments[k] != v {
+							tuArg, tuArgExists := tu.Arguments[k]
+							if !tuArgExists || !reflect.DeepEqual(tuArg, v) {
 								argsMatch = false
 								break
 							}
