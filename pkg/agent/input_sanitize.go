@@ -12,7 +12,7 @@ var (
 	bearerTokenPattern = regexp.MustCompile(`(?i)(?:--bearer-token\s+|--token\s+|Bearer\s+)([a-zA-Z0-9_\-\.+/=]+)`)
 	jwtPattern         = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 	githubTokenPattern = regexp.MustCompile(`ghp_[a-zA-Z0-9]{36}`)
-	slackTokenPattern  = regexp.MustCompile(`xox[baprs]-[0-9a-zA-Z]{10,48}`)
+	slackTokenPattern  = regexp.MustCompile(`xox[baprs]-[0-9]+-[0-9]+-[a-zA-Z0-9]+`)
 	openaiKeyPattern   = regexp.MustCompile(`sk-[a-zA-Z0-9]{32,}`)
 	awsKeyPattern      = regexp.MustCompile(`AKIA[0-9A-Z]{16}`)
 )
