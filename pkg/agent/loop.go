@@ -201,6 +201,11 @@ func (l *Loop) MCPRegistry() *mcp.Registry {
 	return l.mcpRegistry
 }
 
+// CredentialStore returns the temporary credential store for secure credential collection.
+func (l *Loop) CredentialStore() *credentialstore.Store {
+	return l.credStore
+}
+
 // WithResultsChannel injects a scheduler results channel into the loop for notification delivery.
 func (l *Loop) WithResultsChannel(ch chan scheduler.TaskResult) *Loop {
 	l.resultsCh = ch
