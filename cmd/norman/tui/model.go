@@ -25,6 +25,7 @@ const (
 	StateLoadingSessions
 	StateWaitingForPermission
 	StateShowingSessionSwitcher
+	StateWaitingForCredential
 )
 
 // wsMsgCheckMsg triggers checking the wsMsg channel for pending WebSocket events.
@@ -62,6 +63,7 @@ type Model struct {
 	helpOverlay     helpOverlay
 	sessionSwitcher sessionSwitcher
 	permissionModal *permissionModal
+	credentialModal *credentialModal
 	previewModal    *PreviewModal
 
 	// Index of the last previewed assistant message in sessionHistory.messages (or -1 if not set)
@@ -264,6 +266,39 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// Handle credential request events by showing the credential modal
+		if msg.Event == "credential_request" && m.isSessionScoped(msg) {
+			m.state = StateWaitingForCredential
+
+			// Extract credential request details from the event data
+			credRefID := ""
+			purpose := "Credential request"
+			authType := "unknown"
+			timeoutSeconds := 300 // Default 5 minutes
+
+			if msg.Data != nil {
+				if refID, ok := msg.Data["cred_ref_id"].(string); ok {
+					credRefID = refID
+				}
+				if p, ok := msg.Data["purpose"].(string); ok {
+					purpose = p
+				}
+				if at, ok := msg.Data["auth_type"].(string); ok {
+					authType = at
+				}
+				if ts, ok := msg.Data["timeout_seconds"].(float64); ok {
+					timeoutSeconds = int(ts)
+				}
+			}
+
+			if credRefID == "" {
+				// Fallback to message if cred_ref_id is not in data
+				credRefID = msg.Message
+			}
+
+			m.credentialModal = newCredentialModal(credRefID, purpose, authType, timeoutSeconds, m.windowWidth, m.windowHeight)
+		}
+
 		// Handle permission request events by showing the modal
 		if (msg.Event == "ask_user" || msg.Event == "request_permission") && m.isSessionScoped(msg) {
 			m.state = StateWaitingForPermission
@@ -385,6 +420,32 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			pm, cmd := m.permissionModal.Update(msg)
 			if pmModal, ok := pm.(*permissionModal); ok {
 				m.permissionModal = pmModal
+			}
+			return m, cmd
+		}
+
+		// Phase 3: credential modal response
+		if m.state == StateWaitingForCredential && m.credentialModal != nil {
+			switch msg.String() {
+			case "esc", "q":
+				// Cancel the credential request - send 'cancelled' to the server
+				credRefID := m.credentialModal.credRefID
+				m.credentialModal = nil
+				m.state = StateIdle
+				return m, sendCredentialResponseCmd(m, "", true, credRefID)
+			case "enter":
+				// Submit the credential response via WebSocket
+				secret := m.credentialModal.GetResponse()
+				credRefID := m.credentialModal.credRefID
+				m.credentialModal = nil
+				m.state = StateIdle
+
+				// Send the credential response to the server via the WebSocket connection
+				return m, sendCredentialResponseCmd(m, secret, false, credRefID)
+			}
+			cm, cmd := m.credentialModal.Update(msg)
+			if cmModal, ok := cm.(*credentialModal); ok {
+				m.credentialModal = cmModal
 			}
 			return m, cmd
 		}
@@ -783,6 +844,11 @@ func (m *Model) View() tea.View {
 	// Phase 3: permission modal on top (takes full width)
 	if m.state == StateWaitingForPermission && m.permissionModal != nil {
 		out = m.permissionModal.RenderString() + "\n"
+	}
+
+	// Phase 3: credential modal on top (takes full width)
+	if m.state == StateWaitingForCredential && m.credentialModal != nil {
+		out = m.credentialModal.RenderString() + "\n"
 	}
 
 	// Phase 3: preview modal on top (takes full width)

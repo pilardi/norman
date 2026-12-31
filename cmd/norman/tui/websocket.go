@@ -252,3 +252,31 @@ func sendUserResponseCmd(model *Model, response string) tea.Cmd {
 		return nil
 	}
 }
+
+// sendCredentialResponseCmd returns a tea.Cmd that sends a credential response via the WebSocket connection.
+// If isCancelled is true, it sends a cancellation event without the secret.
+func sendCredentialResponseCmd(model *Model, secret string, isCancelled bool, credRefID string) tea.Cmd {
+	return func() tea.Msg {
+		if model.wsConn != nil {
+			var responseEvent map[string]interface{}
+			if isCancelled {
+				responseEvent = map[string]interface{}{
+					"event":       "credential_response",
+					"cred_ref_id": credRefID,
+					"cancelled":   true,
+				}
+			} else {
+				responseEvent = map[string]interface{}{
+					"event":       "credential_response",
+					"cred_ref_id": credRefID,
+					"secret":      secret,
+				}
+			}
+			data, err := json.Marshal(responseEvent)
+			if err == nil {
+				_ = model.wsConn.WriteMessage(websocket.TextMessage, data)
+			}
+		}
+		return nil
+	}
+}
