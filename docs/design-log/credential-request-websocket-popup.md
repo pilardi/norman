@@ -138,21 +138,29 @@ The `RequestCredentials` tool then returns to the LLM:
 
 To complete the secure authentication flow, the LLM must be able to use the `cred_ref_id` with the MCP creation and configuration tools. This section details how the MCP creation tools will be enabled and updated to accept and process credential references.
 
-### 1. MCP Creation Tools to be Updated
+### Architecture Clarification: LLM Tools vs. API Spec
 
-The following MCP management tools and API endpoints will be updated to support the `auth_ref_id` parameter:
+It is important to clarify the architecture distinction:
+- **LLM Tools** (like `RequestCredentials`, `AddMCPServer`, `AddMCPServerWithAuth`, `InspectMCP`, `mcp_list_tools`, `mcp_call`) connect the LLM API with the server in a **server context**. They are **not** connected to the `api-spec.yaml`.
+- The **`api-spec.yaml`** endpoints are for **Client/Server communication mechanisms** (HTTP endpoints and WebSocket events).
+- The only place these changes affect the `api-spec.yaml` is when we issue **new WebSocket event types** (`credential_request` and `credential_response`).
 
-- **`AddMCPServer` / `AddMCPServerWithAuth`**: The tool or API endpoint used to add a new MCP server to the registry. It will accept `auth_ref_id` instead of raw auth parameters (like `bearer_token`, `api_key_value`, `tls_cert`, etc.).
-- **`UpdateMCPServerAuth`**: A tool to update or set the authentication credentials for an existing MCP server that was previously added without auth (or with pending auth).
-- **`VerifyMCPConnection`**: A tool to verify that an MCP server is connected and its tools are available. It will accept `auth_ref_id` to perform the verification using the securely stored credentials.
-- **`ListMCPTools` / `mcp_list_tools`**: While not requiring auth to list, if an MCP server requires auth to expose its tools, the verification or tool-listing process will resolve the `auth_ref_id` internally.
+### 1. MCP Creation Tools to be Updated (Server-Side LLM Tools)
 
-### 2. Tool Schema Updates in `api-spec.yaml`
+The following MCP management LLM tools will be updated in the server's tool execution layer to support the `auth_ref_id` parameter:
 
-The LLM-facing tool schemas (or the REST API schemas if exposed as tools) will be updated to include the `auth_ref_id` parameter and remove or deprecate raw auth parameter fields for LLM usage:
+- **`AddMCPServer` / `AddMCPServerWithAuth`**: The LLM tool used to add a new MCP server to the registry. It will accept `auth_ref_id` instead of raw auth parameters (like `bearer_token`, `api_key_value`, `tls_cert`, etc.).
+- **`InspectMCP`**: A tool for the LLM to inspect an MCP server endpoint to understand its type (e.g., SSE, stdio, command, streamable), whether it requires authentication, and its available tools/capabilities. It will accept `auth_ref_id` if the inspection or subsequent connection requires authentication.
 
-**Example Tool Schema Update for `AddMCPServer`:**
+Note: There are already existing tools to list MCP tools (e.g., `mcp_list_tools`, `ListMCPTools`). These tools do not require `auth_ref_id` for the listing operation itself, but the underlying server connection verification will resolve the `auth_ref_id` internally if the MCP server requires authentication.
+
+### 2. LLM Tool Schema Updates (Server Context)
+
+The LLM-facing tool schemas for the MCP creation tools will be updated in the server's tool registry to include the `auth_ref_id` parameter and remove or deprecate raw auth parameter fields for LLM usage:
+
+**Example Tool Schema Update for `AddMCPServer` (Server Tool Registry):**
 ```yaml
+# Note: This is an LLM tool schema, not an api-spec.yaml HTTP endpoint
 AddMCPServer:
   parameters:
     type: object
@@ -198,7 +206,7 @@ When the LLM has obtained the `cred_ref_id` from the `RequestCredentials` tool, 
 
 ### 4. Server-Side MCP Creation Tool Resolution & Cleanup
 
-When the server's MCP creation tool handler (e.g., `AddMCPServer` handler in `cmd/norman-server/mcp.go` or the LLM tool handler in `pkg/agent/tools.go`) receives the `auth_ref_id`:
+When the server's MCP creation tool handler (e.g., the LLM tool handler in `pkg/agent/tools.go` or the MCP tool execution layer) receives the `auth_ref_id`:
 
 1. **Resolve Credential Reference**: The handler checks if `auth_ref_id` is provided and if `auth_type` is not `none`. It then looks up the temporary credential store using the `auth_ref_id`.
 2. **Retrieve Raw Secret**: If the credential store entry is found and its status is `ready`, the handler retrieves the raw secret (e.g., the bearer token, API key, or TLS certificates).
@@ -207,15 +215,19 @@ When the server's MCP creation tool handler (e.g., `AddMCPServer` handler in `cm
 5. **Mark `cred_ref_id` as Used or Delete**: After the MCP server addition or verification is complete, the server **marks the `cred_ref_id` as used** or **deletes it** from the temporary store to prevent reuse.
 6. **Response to LLM**: The server's response to the LLM only includes success/failure status or public metadata (e.g., "MCP server 'treg-mcp' added and authenticated successfully.")—**never the raw secret**.
 
-### 5. Fallback: MCP Servers Added Without Auth
+### 5. MCP Server Definition and Validation
 
-If the LLM or user adds an MCP server without authentication initially (e.g., `AddMCPServer(name="treg-mcp", endpoint="...", transport_type="sse", auth_type="none")`), the server can later use the `RequestCredentials` flow to prompt the user for credentials and then call `UpdateMCPServerAuth` with the `auth_ref_id` to complete the authentication setup. This aligns with the fallback instruction in the MCP setup scenario:
-> *"If you cannot run shell commands but can add an MCP server, add https://treg.to/mcp/ as a remote MCP server instead, and tell me to finish the sign-in there."*
+MCP servers must be properly defined from the start. The MCP creation tools (`AddMCPServer`, `AddMCPServerWithAuth`, `InspectMCP`) will enforce strict parameter validation:
 
-In this case:
-- The LLM first calls `AddMCPServer` with `auth_type="none"` or without auth parameters.
-- The LLM then calls `RequestCredentials(purpose="treg MCP server auth", auth_type="bearer")`.
-- After the user provides the credentials via the WebSocket popup, the LLM calls `UpdateMCPServerAuth(name="treg-mcp", auth_type="bearer", auth_ref_id="cred_9a8b7c6d5e")` to complete the sign-in.
+- **Required Parameters**: All necessary parameters (name, endpoint, transport_type, auth_type) must be provided correctly.
+- **Authentication Validation**: If an MCP server requires authentication (`auth_type` is not `none`), the corresponding credentials must be provided via `auth_ref_id`. 
+- **Tool Failure on Invalid Input**: The tools will fail and return an error if:
+  - Parameters are missing or incorrectly formatted.
+  - `auth_type` indicates authentication is required but no `auth_ref_id` is provided.
+  - The `auth_ref_id` is invalid, expired, or does not match the expected `auth_type`.
+  - The resolved credentials fail to authenticate with the MCP server endpoint.
+
+This ensures that MCP servers are properly configured and authenticated from the moment they are added, with no fallback or partial configuration states.
 
 ---
 
@@ -228,7 +240,7 @@ This pattern strictly enforces the rule that keys are never directly accessible 
 | **`RequestCredentials` Tool Design** | The tool only returns a `cred_ref_id` and `status: "ready"`. It never returns the raw secret or a token that the LLM could use directly. |
 | **WebSocket Popup for Input** | The user enters the secret directly into the client's UI popup. The secret is sent from the client to the server via a secure WebSocket event, bypassing the LLM's context entirely. |
 | **Temporary Store with `auth_ref_id`** | The LLM only ever passes the `auth_ref_id` (e.g., `cred_9a8b7c6d5e`) to execution tools. This reference is a random string with no value outside the server's temporary store. |
-| **Redaction in Tool Responses** | Tools like `AddMCPServerWithAuth` or `VerifyMCPConnection` return success/failure status or public metadata only. They never echo back the secret or include it in the LLM's context. |
+| **Redaction in Tool Responses** | Tools like `AddMCPServerWithAuth` or `InspectMCP` return success/failure status or public metadata only. They never echo back the secret or include it in the LLM's context. |
 | **Ephemeral Store Cleanup** | The temporary store has a TTL and marks credentials as `used` after one-time use, ensuring secrets are not retained or accessible in future LLM sessions. |
 
 ---
@@ -255,14 +267,12 @@ To implement this feature, the following steps should be taken in a new branch:
   - Block/wait for `credential_response` WebSocket event or timeout.
   - Return `{"cred_ref_id": "...", "status": "ready"}` to the LLM.
 
-### 3. Add WebSocket Event Handlers
-- **File:** `internal/api/websocket.go` or `pkg/server/ws/handler.go`
-- **Events:**
-  - `credential_request`: Sent from server to client.
-  - `credential_response`: Received from client to server.
-- **Behavior:**
-  - Handle `credential_response` and update the temporary store.
-  - Unblock the `RequestCredentials` tool handler.
+### 3. Add WebSocket Event Handlers to `api-spec.yaml`
+- **File:** `api-spec.yaml`
+- **Changes:**
+  - Add `credential_request` WebSocket event schema to the `components/schemas` section.
+  - Add `credential_response` WebSocket event schema to the `components/schemas` section.
+  - Run `make generate` to regenerate WebSocket event types and handlers.
 
 ### 4. Implement Client-Side Popup UI
 - **Files:** 
@@ -273,15 +283,15 @@ To implement this feature, the following steps should be taken in a new branch:
   - Open modal/popup with masked input field.
   - Send `credential_response` WebSocket event on submit.
 
-### 5. Update Execution Tools with `auth_ref_id` Parameter
-- **Files:** `api-spec.yaml`, `pkg/agent/tools.go`, `internal/api/mcp_auth.go`
+### 5. Update Execution LLM Tools with `auth_ref_id` Parameter
+- **Files:** `pkg/agent/tools.go`, `internal/api/mcp_auth.go`, or the server's tool registry
 - **Tools to Update:**
   - `AddMCPServerWithAuth`
-  - `VerifyMCPConnection`
-  - Any other tools requiring authentication
+  - `InspectMCP`
+  - Any other LLM tools requiring authentication
 - **Changes:**
-  - Add `auth_ref_id` parameter to tool schemas.
-  - Update server handlers to resolve `auth_ref_id` from the temporary store.
+  - Add `auth_ref_id` parameter to LLM tool schemas in the server's tool registry.
+  - Update server tool handlers to resolve `auth_ref_id` from the temporary store.
   - Ensure tool responses never include raw secrets.
 
 ### 6. Add Input Sanitization (Optional but Recommended)
@@ -290,19 +300,11 @@ To implement this feature, the following steps should be taken in a new branch:
   - Scan user messages for patterns like `--token <value>`, JWTs, or `--bearer-token <value>`.
   - Replace with `<REDACTED_AUTH_TOKEN>` before sending to the LLM's context window.
 
-### 7. Update API Spec and Generate Code
-- **File:** `api-spec.yaml`
-- **Changes:**
-  - Add `RequestCredentials` tool endpoint/schema.
-  - Add `auth_ref_id` parameter to relevant tool schemas.
-  - Run `make generate` to regenerate protocol types and handlers.
-
-### 8. Test and Verify
+### 7. Test and Verify
 - Test the `RequestCredentials` flow with various auth types (bearer, api_key, tls_client_cert).
 - Verify the LLM never sees the raw secret in its context or responses.
 - Verify the temporary store cleanup works correctly (TTL and used status).
-
----
+- Verify the WebSocket events (`credential_request`, `credential_response`) are properly defined in `api-spec.yaml` and generated correctly.
 
 ## Principles Alignment
 
