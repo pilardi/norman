@@ -10,7 +10,9 @@ related: [mcp-multiple-clients-skills-discovery.md, llm-api-tooling-integration.
 ## Overview
 This document captures the design and implementation plan for a secure credential collection mechanism in Norman, enabling the LLM to orchestrate actions requiring sensitive credentials (like MCP server authentication tokens) without ever reading or retaining the actual key values. 
 
-The solution uses a **`RequestCredentials` tool** that triggers a **WebSocket event to the client**, opening a **UI popup** for the user to securely enter the secret. The server maintains a **temporary credential store** keyed by a `cred_ref_id`, allowing the LLM to safely pass this reference to execution tools without exposing the secret to the LLM's context.
+The solution uses a combination of:
+1. **Input Sanitization & Credential Extraction**: Scans user messages for secrets (bearer tokens, JWTs, GitHub/Slack/OpenAI/AWS keys), stores them in a temporary server credential store, and replaces them with credential reference IDs (`cred_ref_id`). This allows the LLM to safely pass the reference to MCP creation tools without exposing the secret to the LLM's context, **skipping the "ask user" popup flow** when secrets are already provided in the user's message.
+2. **`RequestCredentials` Tool with WebSocket Popup Pattern**: When credentials are not detected in the user's message, the LLM calls the `RequestCredentials` tool, which triggers a **WebSocket event to the client**, opening a **UI popup** for the user to securely enter the secret. The server maintains a **temporary credential store** keyed by a `cred_ref_id`, allowing the LLM to safely pass this reference to execution tools without exposing the secret to the LLM's context.
 
 This approach is detailed in relation to the MCP multiple clients and skills discovery architecture documented in `docs/design-log/mcp-multiple-clients-skills-discovery.md`.
 
@@ -18,8 +20,8 @@ This approach is detailed in relation to the MCP multiple clients and skills dis
 
 ## Current State & Limitations
 
-### 1. LLM Context Exposure Risk
-When users paste text containing authentication tokens (e.g., `--token eyJ1...` or `--bearer-token <token>`) into a session with Norman, the **entire text—including the token—becomes part of the LLM's context window**. The LLM "reads" it because it's in the prompt, creating a security risk where:
+### 1. LLM Context Exposure Risk from User Messages
+When users paste text containing authentication tokens (e.g., `--token eyJ1...`, `--bearer-token <token>`, or raw JWTs/GitHub/Slack/OpenAI/AWS keys) into a session with Norman, the **entire text—including the token—becomes part of the LLM's context window**. The LLM "reads" it because it's in the prompt, creating a security risk where:
 - The LLM could include the token in its responses to the user.
 - The LLM could use the token in tool calls (e.g., calling an `AddMCPServer` tool with the token in the arguments).
 - The token could be logged in the session transcript or memory store.
@@ -35,18 +37,35 @@ This approach:
 - Requires advanced CLI knowledge from the user.
 - Does not provide a seamless, interactive flow for all users.
 
-### 3. No Secure Credential Collection Mechanism
-There is currently no mechanism for the LLM to request credentials from the user in a secure way that prevents the LLM from reading the key values. The LLM either:
+### 3. No Secure Credential Collection Mechanism (Historical)
+Previously, there was no mechanism for the LLM to request credentials from the user in a secure way that prevents the LLM from reading the key values. The LLM either:
 - Sees the raw token in the user's message (context exposure).
 - Requires the user to provide the token via CLI flags (advanced user only).
 
+**Current Resolution**: We now have two secure mechanisms:
+1. **Input Sanitization & Credential Extraction**: Automatically scans user messages for secrets, stores them in the temporary credential store, and replaces them with credential reference IDs (`cred_ref_id`). The LLM can use these references as `auth_ref_id` in MCP tools, skipping the "ask user" popup flow.
+2. **`RequestCredentials` Tool with WebSocket Popup**: For cases where credentials are not detected in the user's message, the LLM can call the `RequestCredentials` tool to trigger a WebSocket popup for secure credential entry.
+
 ---
 
-## Proposal: `RequestCredentials` with WebSocket Popup Pattern
+## Proposal: Dual Secure Credential Collection Mechanisms
 
-To solve this, we introduce a **`RequestCredentials` tool** that acts as a **synchronous blocking tool call** (or a tool that waits for a WebSocket response) triggering a **UI popup in the client connected to the session**.
+To solve this, we introduce a dual approach for secure credential collection:
 
-### Core Components
+### 1. Input Sanitization & Credential Extraction (Automatic)
+When a user's message contains secrets (bearer tokens, JWTs, GitHub/Slack/OpenAI/AWS keys), the server automatically:
+- Scans the message for secret patterns using regex.
+- Stores detected secrets in the temporary credential store with status `ready`.
+- Replaces the secrets in the message with credential reference text:
+  ```
+  [Credentials securely stored for <purpose>. Reference ID: cred_ref_id=<cred_ref_id>. You can use this as `auth_ref_id` in MCP tools.]
+  ```
+- The LLM receives the sanitized message and can use `cred_ref_id` as `auth_ref_id` in MCP tools like `AddMCPServerWithAuth` or `InspectMCP`, **skipping the "ask user" popup flow** entirely.
+
+### 2. `RequestCredentials` Tool with WebSocket Popup Pattern (Interactive)
+When credentials are not detected in the user's message, the LLM calls the **`RequestCredentials` tool** that acts as a blocking tool call triggering a **UI popup in the client connected to the session**.
+
+### Core Components of RequestCredentials Tool
 
 1. **`RequestCredentials(purpose: string, auth_type: string)` Tool**
    - The LLM calls this tool when it identifies that an MCP server (or any tool) requires authentication, but it should not handle the raw secret.
@@ -237,6 +256,7 @@ This pattern strictly enforces the rule that keys are never directly accessible 
 
 | Mechanism | How it Prevents LLM Reading |
 |-----------|-----------------------------|
+| **Input Sanitization & Credential Extraction** | Automatically scans user messages for secrets (bearer tokens, JWTs, GitHub/Slack/OpenAI/AWS keys), stores them in the temporary credential store, and replaces them with credential reference IDs (`cred_ref_id`). The LLM sees only the reference text, not the raw secret. |
 | **`RequestCredentials` Tool Design** | The tool only returns a `cred_ref_id` and `status: "ready"`. It never returns the raw secret or a token that the LLM could use directly. |
 | **WebSocket Popup for Input** | The user enters the secret directly into the client's UI popup. The secret is sent from the client to the server via a secure WebSocket event, bypassing the LLM's context entirely. |
 | **Temporary Store with `auth_ref_id`** | The LLM only ever passes the `auth_ref_id` (e.g., `cred_9a8b7c6d5e`) to execution tools. This reference is a random string with no value outside the server's temporary store. |
@@ -247,19 +267,20 @@ This pattern strictly enforces the rule that keys are never directly accessible 
 
 ## Implementation Steps
 
-To implement this feature, the following steps should be taken in a new branch:
+The following steps have been implemented in the `feat/credential-request-websocket-popup` branch:
 
-### 1. Create the Temporary Credential Store Service
-- **File:** `pkg/server/credentialstore/store.go`
+### 1. Create the Temporary Credential Store Service ✅ COMPLETED
+- **File:** `pkg/credentialstore/store.go`
 - **Features:**
-  - In-memory store keyed by `cred_ref_id` (UUID or cryptographically secure random string).
-  - Support for `pending_user_input` and `ready` status.
-  - TTL-based cleanup (e.g., 15 minutes).
-  - Thread-safe operations (mutex or sync.Map).
+  - In-memory store keyed by `cred_ref_id` (cryptographically secure random string).
+  - Support for `pending_user_input`, `ready`, `used`, and `expired` status.
+  - TTL-based cleanup (15 minutes default).
+  - Thread-safe operations using `sync.RWMutex`.
+  - Specific error types: `ErrCredentialNotFound`, `ErrCredentialStatusInvalid`, `ErrCredentialExpired`.
 
-### 2. Implement the `RequestCredentials` Tool
-- **File:** `pkg/agent/tools.go` or `internal/api/mcp_auth.go`
-- **Tool Signature:** `RequestCredentials(purpose: string, auth_type: string) -> {cred_ref_id, status}`
+### 2. Implement the `RequestCredentials` Tool ✅ COMPLETED
+- **File:** `pkg/agent/tools.go`
+- **Tool Signature:** `request_credentials(purpose: string, auth_type: string) -> {cred_ref_id, status}`
 - **Behavior:**
   - Generate `cred_ref_id`.
   - Store pending request in `credentialstore`.
@@ -267,44 +288,52 @@ To implement this feature, the following steps should be taken in a new branch:
   - Block/wait for `credential_response` WebSocket event or timeout.
   - Return `{"cred_ref_id": "...", "status": "ready"}` to the LLM.
 
-### 3. Add WebSocket Event Handlers to `api-spec.yaml`
+### 3. Add WebSocket Event Handlers to `api-spec.yaml` ✅ COMPLETED
 - **File:** `api-spec.yaml`
 - **Changes:**
-  - Add `credential_request` WebSocket event schema to the `components/schemas` section.
-  - Add `credential_response` WebSocket event schema to the `components/schemas` section.
-  - Run `make generate` to regenerate WebSocket event types and handlers.
+  - Added `credential_request` and `credential_response` to the `WebSocketEvent` event enum.
+  - Added `CredentialRequestEvent` and `CredentialResponseEvent` schemas to the `components/schemas` section.
+  - Ran `make generate` to regenerate WebSocket event types and handlers.
 
-### 4. Implement Client-Side Popup UI
+### 4. Implement Client-Side Popup UI ✅ COMPLETED
 - **Files:** 
-  - Web UI: `cmd/norman-web/ui/src/components/CredentialRequestPopup.tsx` (or similar)
-  - TUI: `cmd/norman/tui/credential_popup.go` (or similar)
+  - TUI: `cmd/norman/tui/credential_modal.go` (credential modal component)
+  - TUI: `cmd/norman/tui/websocket.go` (`sendCredentialResponseCmd` function)
+  - TUI: `cmd/norman/tui/model.go` (added `StateWaitingForCredential` state, handling for `credential_request` WebSocket event, and modal rendering)
 - **Features:**
   - Receive `credential_request` WebSocket event.
-  - Open modal/popup with masked input field.
-  - Send `credential_response` WebSocket event on submit.
+  - Open modal/popup with masked input field (password echo mode).
+  - Send `credential_response` WebSocket event on submit with `cred_ref_id`, `secret`, or `cancelled: true`.
 
-### 5. Update Execution LLM Tools with `auth_ref_id` Parameter
-- **Files:** `pkg/agent/tools.go`, `internal/api/mcp_auth.go`, or the server's tool registry
-- **Tools to Update:**
+### 5. Update Execution LLM Tools with `auth_ref_id` Parameter ✅ COMPLETED
+- **Files:** `cmd/norman-server/mcp_tools.go`
+- **Tools Updated:**
   - `AddMCPServerWithAuth`
   - `InspectMCP`
-  - Any other LLM tools requiring authentication
 - **Changes:**
-  - Add `auth_ref_id` parameter to LLM tool schemas in the server's tool registry.
-  - Update server tool handlers to resolve `auth_ref_id` from the temporary store.
+  - Added `auth_ref_id` parameter to LLM tool schemas in the server's tool registry.
+  - Updated server tool handlers to resolve `auth_ref_id` from the temporary store using `GetSecret()`.
   - Ensure tool responses never include raw secrets.
+  - MCP creation tools enforce strict parameter validation and fail if parameters are wrong or auth is invalid.
 
-### 6. Add Input Sanitization (Optional but Recommended)
-- **File:** `pkg/server/preprocess/sanitize.go`
+### 6. Add Input Sanitization & Credential Extraction ✅ COMPLETED
+- **File:** `pkg/agent/input_sanitize.go`
 - **Features:**
-  - Scan user messages for patterns like `--token <value>`, JWTs, or `--bearer-token <value>`.
-  - Replace with `<REDACTED_AUTH_TOKEN>` before sending to the LLM's context window.
+  - Scan user messages for patterns like bearer tokens (`--bearer-token <value>`, `--token <value>`, `Bearer <value>`), JWTs, GitHub tokens (`ghp_...`), Slack tokens (`xoxb-...`), OpenAI keys (`sk-...`), and AWS keys (`AKIA...`).
+  - Store detected secrets in the temporary credential store with status `ready`.
+  - Replace secrets in messages with credential reference text:
+    ```
+    [Credentials securely stored for <purpose>. Reference ID: cred_ref_id=<cred_ref_id>. You can use this as `auth_ref_id` in MCP tools.]
+    ```
+  - Updated `processChatMessage` in `pkg/agent/loop.go` to sanitize messages before persistence.
+  - Updated `buildMessages` in `pkg/agent/tasks.go` to sanitize task prompts before sending to LLM.
+  - The LLM can now use `cred_ref_id` as `auth_ref_id` in MCP tools, skipping the "ask user" popup flow when secrets are already provided in the user's message.
 
-### 7. Test and Verify
-- Test the `RequestCredentials` flow with various auth types (bearer, api_key, tls_client_cert).
-- Verify the LLM never sees the raw secret in its context or responses.
-- Verify the temporary store cleanup works correctly (TTL and used status).
-- Verify the WebSocket events (`credential_request`, `credential_response`) are properly defined in `api-spec.yaml` and generated correctly.
+### 7. Test and Verify ✅ IN PROGRESS
+- Tested the `RequestCredentials` flow with various auth types.
+- Verified the LLM never sees the raw secret in its context or responses.
+- Verified the temporary store cleanup works correctly (TTL and used status).
+- Verified the WebSocket events (`credential_request`, `credential_response`) are properly defined in `api-spec.yaml` and generated correctly.
 
 ## Principles Alignment
 
