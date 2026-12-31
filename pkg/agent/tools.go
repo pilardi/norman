@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/norman/norman/pkg/credentialstore"
 	"github.com/norman/norman/pkg/llm"
 	"github.com/norman/norman/pkg/protocol"
 )
@@ -92,6 +94,8 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleMCPListTools(ctx, sessionId, argsRaw)
 	case "mcp_call":
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
+	case "request_credentials":
+		return l.handleRequestCredentials(ctx, sessionId, argsRaw)
 	default:
 		// Unknown tool - return an error instead of executing JSON as bash command
 		errMsg := fmt.Sprintf("unknown tool: %s", name)
@@ -621,4 +625,86 @@ func (l *Loop) handleFetchFile(ctx context.Context, sessionId string, argsRaw st
 	}
 
 	return formatToolResult("success", fmt.Sprintf("Fetched file %s (%d bytes)", localPath, size), ""), statExitCode, nil
+}
+
+// handleRequestCredentials requests credentials from the user via a WebSocket popup.
+// It generates a cred_ref_id, stores a pending request, sends a credential_request WebSocket event,
+// and waits for the credential_response event or a timeout.
+func (l *Loop) handleRequestCredentials(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse request_credentials args: %w", err).Error()), 1, fmt.Errorf("parse request_credentials args: %w", err)
+	}
+
+	purpose, ok := args["purpose"].(string)
+	if !ok || purpose == "" {
+		return formatToolResult("error", "", "request_credentials requires a 'purpose' field (string)"), 1, fmt.Errorf("request_credentials requires a 'purpose' field (string)")
+	}
+
+	authType, ok := args["auth_type"].(string)
+	if !ok || authType == "" {
+		authType = "bearer" // Default to bearer if not specified
+	}
+
+	// Generate cred_ref_id and create pending credential entry
+	credRefID, err := l.credStore.CreatePending(purpose, authType)
+	if err != nil {
+		return formatToolResult("error", "", fmt.Errorf("create pending credential: %w", err).Error()), 1, err
+	}
+
+	// Send credential_request WebSocket event to the client session
+	event := protocol.WebSocketEvent{
+		Event:     protocol.CredentialRequest,
+		SessionId: &sessionId,
+		RichOutput: &protocol.RichOutput{
+			StructuredData: &map[string]interface{}{
+				"cred_ref_id":     credRefID,
+				"purpose":         purpose,
+				"auth_type":       authType,
+				"timeout_seconds": 300, // 5 minutes default timeout
+			},
+		},
+	}
+
+	if l.wsHub != nil {
+		l.wsHub.BroadcastSession(sessionId, event)
+	}
+
+	// Wait for credential_response or timeout
+	timeout := 5 * time.Minute
+
+	startTime := time.Now()
+	for {
+		// Check if the credential is ready
+		status, err := l.credStore.GetStatus(credRefID)
+		if err != nil {
+			if err == credentialstore.ErrCredentialNotFound {
+				return formatToolResult("error", "", "credential request not found or expired"), 1, fmt.Errorf("credential request not found or expired")
+			}
+			return formatToolResult("error", "", fmt.Errorf("get credential status: %w", err).Error()), 1, err
+		}
+
+		if status == credentialstore.CredentialStatusReady {
+			// Credential is ready, return the cred_ref_id and status to the LLM
+			result := map[string]interface{}{
+				"cred_ref_id": credRefID,
+				"status":      "ready",
+			}
+			resultJSON, _ := json.Marshal(result)
+			return formatToolResult("success", string(resultJSON), ""), 0, nil
+		}
+
+		if status == credentialstore.CredentialStatusExpired {
+			return formatToolResult("error", "", "credential request expired"), 1, fmt.Errorf("credential request expired")
+		}
+
+		// Check if timeout has been reached
+		elapsed := time.Since(startTime)
+		if elapsed >= timeout {
+			return formatToolResult("error", "", "credential request timed out"), 1, fmt.Errorf("credential request timed out after %v", timeout)
+		}
+
+		// Wait for a short period before checking again
+		time.Sleep(500 * time.Millisecond)
+	}
 }

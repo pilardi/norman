@@ -14,6 +14,7 @@ import (
 
 	"github.com/norman/norman/pkg/budget"
 	"github.com/norman/norman/pkg/config"
+	"github.com/norman/norman/pkg/credentialstore"
 	"github.com/norman/norman/pkg/env"
 	"github.com/norman/norman/pkg/llm"
 	"github.com/norman/norman/pkg/llm/api"
@@ -46,6 +47,7 @@ type Loop struct {
 	debug         bool                      // if true, log detailed message contents before sending to LLM
 	processing    bool                      // whether the loop is currently processing (for graceful shutdown)
 	guardrails    Guardrails                // security guardrails for tool execution
+	credStore     *credentialstore.Store    // temporary credential store for secure credential collection
 }
 
 // WorkspaceConfig returns the merged (system + workspace overrides) config for a given workspace.
@@ -181,6 +183,7 @@ func New(cfg *config.Config, store *memory.Store, rawSources *memory.RawSources,
 		budget:        nil, // disabled by default; set via SetBudget()
 		providerCache: make(map[string]*llm.ClientAdapter),
 		guardrails:    NewGuardrails(),
+		credStore:     credentialstore.NewStore(15 * time.Minute),
 	}
 }
 
