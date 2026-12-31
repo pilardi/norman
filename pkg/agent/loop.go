@@ -327,10 +327,14 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 // processChatMessage processes a chat message using the LLM without creating a task.
 // It loads session history, builds messages, calls the LLM, and returns the response.
 func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
+	// Sanitize user message: scan for secrets, store them in the credential store,
+	// and replace them with credential reference IDs so the LLM can use them as auth_ref_id.
+	sanitizedMsg, _ := SanitizeUserMessage(message, l.credStore)
+
 	// Persist user message to session history
 	userTurn := map[string]interface{}{
 		"role":    "user",
-		"content": message,
+		"content": sanitizedMsg,
 	}
 	// Add provider from LLM client's ProviderMetadata
 	if l.llmClient != nil {
@@ -344,7 +348,7 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 	}
 
 	// Build conversation messages from session history + raw sources + skills
-	messages, _, _ := l.buildChatMessages(sessionID, message)
+	messages, _, _ := l.buildChatMessages(sessionID, sanitizedMsg)
 
 	// Resolve model/temperature/max_tokens — use workspace defaults.
 	model := l.Model(workspaceID)

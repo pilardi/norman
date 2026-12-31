@@ -991,9 +991,12 @@ func (l *Loop) buildMessages(task *Task) ([]llm.Message, int, int) {
 	}
 
 	// 4. Current user message (the task prompt)
+	// Sanitize task prompt: scan for secrets, store them in the credential store,
+	// and replace them with credential reference IDs so the LLM can use them as auth_ref_id.
+	sanitizedPrompt, _ := SanitizeUserMessage(task.Prompt, l.credStore)
 	messages = append(messages, llm.Message{
 		Role:    "user",
-		Content: task.Prompt,
+		Content: sanitizedPrompt,
 	})
 
 	return messages, budget.CountTokensFromTurns(nil), 0 // tokens estimated by caller if needed
