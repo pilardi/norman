@@ -133,10 +133,10 @@ func (l *Loop) ActivateSkill(ctx context.Context, name string, session *env.Sess
 	return nil
 }
 
-// resolveWorkspace resolves a workspace ID from a session ID.
+// ResolveWorkspace resolves a workspace ID from a session ID.
 // Reads workspace_id directly from the session's persisted data.
 // If not set (empty string), returns "" — no fallback derivation needed.
-func (l *Loop) resolveWorkspace(sessionID string) string {
+func (l *Loop) ResolveWorkspace(sessionID string) string {
 	if l.store != nil {
 		data, err := l.store.LoadSession(sessionID)
 		if err == nil {
@@ -300,7 +300,7 @@ func (l *Loop) WithMCPServersSummary() *Loop {
 // Chat messages do NOT create tasks; they are processed within the session context.
 func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, model *string, temperature *float64, maxTokens *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurns *int) (*AgentResponse, error) {
 	// Resolve workspace from session ID.
-	workspaceID := l.resolveWorkspace(sessionID)
+	workspaceID := l.ResolveWorkspace(sessionID)
 
 	// If the session has no workspace_id, fail immediately with a clear error.
 	if workspaceID == "" {
@@ -329,7 +329,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID string, message string
 func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspaceID string, message string, providerName *string, toolChoice *string, tools *[]string, excludeTools *[]string, skills *[]string, excludeSkills *[]string, modelOverride *string, temperatureOverride *float64, maxTokensOverride *int, stopSequences *[]string, presencePenalty *float32, frequencyPenalty *float32, maxTurnsOverride *int) (*AgentResponse, error) {
 	// Sanitize user message: scan for secrets, store them in the credential store,
 	// and replace them with credential reference IDs so the LLM can use them as auth_ref_id.
-	sanitizedMsg, _ := SanitizeUserMessage(message, l.credStore)
+	sanitizedMsg, _ := SanitizeUserMessage(ctx, message, l.credStore, workspaceID)
 
 	// Persist user message to session history
 	userTurn := map[string]interface{}{
@@ -1262,6 +1262,95 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 		// The LLM should only use 'mcp_list_tools' to discover tools for a specific MCP server,
 		// and 'mcp_call' to invoke those tools with the appropriate 'server_name' and 'tool_name' parameters.
 		// This prevents the LLM from trying to call MCP tools directly by name as if they were native tools.
+
+		// MCP management tools (discoverable at runtime).
+		tools = append(tools, llm.Tool{
+			Name:        "add_mcp_server",
+			Description: "Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication. You can get credentials from the user using 'request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"name": map[string]interface{}{
+						"type":        "string",
+						"description": "Name for the MCP server (e.g., 'my-mcp-server')",
+					},
+					"endpoint": map[string]interface{}{
+						"type":        "string",
+						"description": "MCP server endpoint URI (e.g., 'http://localhost:3001/sse')",
+					},
+					"transport_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
+					},
+					"command": map[string]interface{}{
+						"type":        "string",
+						"description": "Command to execute for stdio transport. Required if transport_type is 'stdio' or 'command'.",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
+					},
+					"auth_ref_id": map[string]interface{}{
+						"type":        "string",
+						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Required if auth_type is not 'none'.",
+					},
+					"oauth_app_name": map[string]interface{}{
+						"type":        "string",
+						"description": "OAuth app name to use for OAuth authentication. Required if auth_type is 'oauth'.",
+					},
+				},
+				"required":             []string{"name", "endpoint"},
+				"additionalProperties": false,
+			}),
+		})
+
+		tools = append(tools, llm.Tool{
+			Name:        "inspect_mcp",
+			Description: "Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides and whether it needs authentication. If authentication is required, you can get credentials from the user using 'request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"endpoint": map[string]interface{}{
+						"type":        "string",
+						"description": "MCP server endpoint URI to inspect (e.g., 'http://localhost:3001/sse')",
+					},
+					"transport_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication to test (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
+					},
+					"auth_ref_id": map[string]interface{}{
+						"type":        "string",
+						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Optional, only if auth_type requires credentials.",
+					},
+				},
+				"required":             []string{"endpoint"},
+				"additionalProperties": false,
+			}),
+		})
+
+		tools = append(tools, llm.Tool{
+			Name:        "request_credentials",
+			Description: "Request credentials from the user when an MCP server requires authentication. Returns a credential reference ID that can be used with 'add_mcp_server' or 'inspect_mcp'.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"purpose": map[string]interface{}{
+						"type":        "string",
+						"description": "Description of what the credentials are for (e.g., 'YouTube API access', 'GitHub MCP server authentication')",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication required (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth')",
+					},
+				},
+				"required":             []string{"purpose", "auth_type"},
+				"additionalProperties": false,
+			}),
+		})
 	}
 
 	if l.activator == nil {

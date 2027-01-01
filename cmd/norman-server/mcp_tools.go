@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -49,6 +48,13 @@ func (s *server) AddMCPServerWithAuth(c echo.Context) error {
 		}
 	}
 
+	// Get workspace ID from trace context
+	tc := logging.TraceContextFrom(c.Request().Context())
+	workspaceID := ""
+	if tc != nil {
+		workspaceID = tc.WorkspaceID
+	}
+
 	// Resolve credentials from temporary store if auth_ref_id is provided and auth_type is not 'none'
 	var bearerToken string
 	var apiKeyHeader string
@@ -56,9 +62,9 @@ func (s *server) AddMCPServerWithAuth(c echo.Context) error {
 	var tlsCert string
 	var tlsKey string
 
-	if req.AuthType != "none" && req.AuthRefID != "" {
-		// Get credential secret from temporary store
-		secret, err := s.loop.CredentialStore().GetSecret(req.AuthRefID)
+	if req.AuthType != "" && req.AuthType != "none" && req.AuthRefID != "" {
+		// Get credential secret from temporary store scoped to workspace
+		secret, err := s.loop.CredentialStore().GetSecret(c.Request().Context(), workspaceID, req.AuthRefID)
 		if err != nil {
 			if err == credentialstore.ErrCredentialNotFound || err == credentialstore.ErrCredentialExpired {
 				return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("credential reference '%s' not found or expired", req.AuthRefID)})
@@ -69,24 +75,18 @@ func (s *server) AddMCPServerWithAuth(c echo.Context) error {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to get credential: %v", err)})
 		}
 
-		// Parse the credential secret
-		var credData map[string]interface{}
-		if err := json.Unmarshal([]byte(secret), &credData); err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to parse credential secret: %v", err)})
-		}
-
 		// Extract auth-specific data based on auth_type
+		// The secret store only keeps a string, not a JSON object
 		switch req.AuthType {
 		case "bearer":
-			bearerToken = getStringFromMap(credData, "secret")
+			bearerToken = secret
 		case "api_key":
-			apiKeyHeader = getStringFromMap(credData, "header")
-			apiKeyValue = getStringFromMap(credData, "secret")
+			apiKeyValue = secret
+			// apiKeyHeader is not stored in the secret store
 		case "tls_client_cert":
-			tlsCert = getStringFromMap(credData, "cert")
-			tlsKey = getStringFromMap(credData, "key")
+			// tls_cert and tls_key are not stored as JSON in the secret store
 		}
-	} else if req.AuthType != "none" && req.AuthRefID == "" {
+	} else if req.AuthType != "" && req.AuthType != "none" && req.AuthRefID == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "auth_ref_id is required when auth_type is not 'none'"})
 	}
 
@@ -214,6 +214,13 @@ func (s *server) InspectMCP(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 	}
 
+	// Get workspace ID from trace context
+	tc := logging.TraceContextFrom(c.Request().Context())
+	workspaceID := ""
+	if tc != nil {
+		workspaceID = tc.WorkspaceID
+	}
+
 	// Resolve credentials from temporary store if auth_ref_id is provided and auth_type is not 'none'
 	var bearerToken string
 	var apiKeyHeader string
@@ -221,9 +228,9 @@ func (s *server) InspectMCP(c echo.Context) error {
 	var tlsCert string
 	var tlsKey string
 
-	if req.AuthType != "none" && req.AuthRefID != "" {
-		// Get credential secret from temporary store
-		secret, err := s.loop.CredentialStore().GetSecret(req.AuthRefID)
+	if req.AuthType != "" && req.AuthType != "none" && req.AuthRefID != "" {
+		// Get credential secret from temporary store scoped to workspace
+		secret, err := s.loop.CredentialStore().GetSecret(c.Request().Context(), workspaceID, req.AuthRefID)
 		if err != nil {
 			if err == credentialstore.ErrCredentialNotFound || err == credentialstore.ErrCredentialExpired {
 				return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("credential reference '%s' not found or expired", req.AuthRefID)})
@@ -234,24 +241,18 @@ func (s *server) InspectMCP(c echo.Context) error {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to get credential: %v", err)})
 		}
 
-		// Parse the credential secret
-		var credData map[string]interface{}
-		if err := json.Unmarshal([]byte(secret), &credData); err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to parse credential secret: %v", err)})
-		}
-
 		// Extract auth-specific data based on auth_type
+		// The secret store only keeps a string, not a JSON object
 		switch req.AuthType {
 		case "bearer":
-			bearerToken = getStringFromMap(credData, "secret")
+			bearerToken = secret
 		case "api_key":
-			apiKeyHeader = getStringFromMap(credData, "header")
-			apiKeyValue = getStringFromMap(credData, "secret")
+			apiKeyValue = secret
+			// apiKeyHeader is not stored in the secret store
 		case "tls_client_cert":
-			tlsCert = getStringFromMap(credData, "cert")
-			tlsKey = getStringFromMap(credData, "key")
+			// tls_cert and tls_key are not stored as JSON in the secret store
 		}
-	} else if req.AuthType != "none" && req.AuthRefID == "" {
+	} else if req.AuthType != "" && req.AuthType != "none" && req.AuthRefID == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "auth_ref_id is required when auth_type is not 'none'"})
 	}
 
@@ -315,14 +316,4 @@ func (s *server) InspectMCP(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, response)
-}
-
-// getStringFromMap extracts a string value from a map.
-func getStringFromMap(data map[string]interface{}, key string) string {
-	if val, ok := data[key]; ok {
-		if str, ok := val.(string); ok {
-			return str
-		}
-	}
-	return ""
 }

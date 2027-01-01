@@ -1,16 +1,19 @@
 package agent
 
 import (
+	"context"
+	"log/slog"
 	"regexp"
 
 	"github.com/norman/norman/pkg/credentialstore"
+	"github.com/norman/norman/pkg/logging"
 )
 
 var (
 	// Patterns to detect secrets in user messages
 	// Matches --bearer-token <value>, --token <value>, or Bearer <value>
 	bearerTokenPattern = regexp.MustCompile(`(?i)(?:--bearer-token\s+|--token\s+|Bearer\s+)([a-zA-Z0-9_\-\.+/=]+)`)
-	jwtPattern         = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+	jwtPattern         = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?`)
 	githubTokenPattern = regexp.MustCompile(`ghp_[a-zA-Z0-9]{36}`)
 	slackTokenPattern  = regexp.MustCompile(`xox[baprs]-[0-9]+-[0-9]+-[a-zA-Z0-9]+`)
 	openaiKeyPattern   = regexp.MustCompile(`sk-[a-zA-Z0-9]{32,}`)
@@ -36,7 +39,9 @@ var secretPatterns = []secretPattern{
 
 // SanitizeUserMessage scans the user message for secrets, stores them in the credential store,
 // and returns a sanitized message with references to the stored credentials.
-func SanitizeUserMessage(msg string, credStore *credentialstore.Store) (string, []string) {
+func SanitizeUserMessage(ctx context.Context, msg string, credStore *credentialstore.Store, workspaceID string) (string, []string) {
+	logging.Debug(ctx, "SanitizeUserMessage: starting secret scan")
+
 	credRefIDs := []string{}
 	sanitizedMsg := msg
 
@@ -47,6 +52,8 @@ func SanitizeUserMessage(msg string, credStore *credentialstore.Store) (string, 
 			if matches == nil {
 				continue
 			}
+
+			logging.Debug(ctx, "SanitizeUserMessage: found matches for pattern", slog.String("pattern_name", sp.name), slog.Int("match_count", len(matches)))
 
 			// matches is a list of indices: [fullMatchStart, fullMatchEnd, captureGroup1Start, captureGroup1End, ...]
 			// Process matches in reverse order to avoid index shifting issues
@@ -59,13 +66,15 @@ func SanitizeUserMessage(msg string, credStore *credentialstore.Store) (string, 
 
 				secret := sanitizedMsg[secretStart:secretEnd]
 
-				credRefID, err := credStore.CreatePending(sp.purpose, sp.authType)
+				credRefID, err := credStore.CreatePending(ctx, workspaceID, sp.purpose, sp.authType)
 				if err != nil {
+					logging.Error(ctx, "SanitizeUserMessage: failed to create pending credential", slog.String("pattern", sp.name), slog.Any("error", err))
 					continue
 				}
 
-				err = credStore.SetSecret(credRefID, secret)
+				err = credStore.SetSecret(ctx, workspaceID, credRefID, secret)
 				if err != nil {
+					logging.Error(ctx, "SanitizeUserMessage: failed to set secret", slog.String("cred_ref_id", credRefID), slog.Any("error", err))
 					continue
 				}
 
@@ -81,19 +90,23 @@ func SanitizeUserMessage(msg string, credStore *credentialstore.Store) (string, 
 				continue
 			}
 
+			logging.Debug(ctx, "SanitizeUserMessage: found matches for pattern", slog.String("pattern_name", sp.name), slog.Int("match_count", len(matches)))
+
 			// Process matches in reverse order to avoid index shifting issues
 			for i := len(matches) - 1; i >= 0; i-- {
 				match := matches[i]
 				start, end := match[0], match[1]
 				secret := sanitizedMsg[start:end]
 
-				credRefID, err := credStore.CreatePending(sp.purpose, sp.authType)
+				credRefID, err := credStore.CreatePending(ctx, workspaceID, sp.purpose, sp.authType)
 				if err != nil {
+					logging.Error(ctx, "SanitizeUserMessage: failed to create pending credential", slog.String("pattern", sp.name), slog.Any("error", err))
 					continue
 				}
 
-				err = credStore.SetSecret(credRefID, secret)
+				err = credStore.SetSecret(ctx, workspaceID, credRefID, secret)
 				if err != nil {
+					logging.Error(ctx, "SanitizeUserMessage: failed to set secret", slog.String("cred_ref_id", credRefID), slog.Any("error", err))
 					continue
 				}
 
@@ -104,6 +117,8 @@ func SanitizeUserMessage(msg string, credStore *credentialstore.Store) (string, 
 			}
 		}
 	}
+
+	logging.Debug(ctx, "SanitizeUserMessage: completed secret scan", slog.Int("secret_count", len(credRefIDs)))
 
 	return sanitizedMsg, credRefIDs
 }

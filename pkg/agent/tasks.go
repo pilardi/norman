@@ -324,7 +324,7 @@ func (l *Loop) execute(ctx context.Context, task *Task) {
 // It builds context from session history + raw sources + skills, calls the LLM,
 func (l *Loop) executeWithLLM(ctx context.Context, task *Task) ([]byte, error) {
 	// Build conversation messages from session history + raw sources + skills
-	messages, _, _ := l.buildMessages(task)
+	messages, _, _ := l.buildMessages(ctx, task)
 
 	// Ensure the session is in the WorkspaceManager's session map.
 	_, err := l.Ws.LoadSession(ctx, task.Workspace, task.SessionId)
@@ -894,7 +894,7 @@ func hasMarkdown(s string) bool {
 	}
 	return false
 }
-func (l *Loop) buildMessages(task *Task) ([]llm.Message, int, int) {
+func (l *Loop) buildMessages(ctx context.Context, task *Task) ([]llm.Message, int, int) {
 	var messages []llm.Message
 
 	// 0. System prompt (agent identity/facts — immutable at runtime)
@@ -993,7 +993,7 @@ func (l *Loop) buildMessages(task *Task) ([]llm.Message, int, int) {
 	// 4. Current user message (the task prompt)
 	// Sanitize task prompt: scan for secrets, store them in the credential store,
 	// and replace them with credential reference IDs so the LLM can use them as auth_ref_id.
-	sanitizedPrompt, _ := SanitizeUserMessage(task.Prompt, l.credStore)
+	sanitizedPrompt, _ := SanitizeUserMessage(ctx, task.Prompt, l.credStore, task.Workspace)
 	messages = append(messages, llm.Message{
 		Role:    "user",
 		Content: sanitizedPrompt,

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ func TestSanitizeUserMessage_BearerToken(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "Authentication required: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -21,7 +22,7 @@ func TestSanitizeUserMessage_BearerToken(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -46,7 +47,7 @@ func TestSanitizeUserMessage_TokenFlag(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "Please use this token: --token ghp_abcdefghijklmnopqrstuvwxyz1234567890"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -55,7 +56,7 @@ func TestSanitizeUserMessage_TokenFlag(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -74,7 +75,7 @@ func TestSanitizeUserMessage_GitHubToken(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "My GitHub token is ghp_1234567890abcdefghijklmnopqrstuvwx12"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -83,7 +84,7 @@ func TestSanitizeUserMessage_GitHubToken(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -105,7 +106,7 @@ func TestSanitizeUserMessage_JWT(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "Here is a JWT: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -114,7 +115,7 @@ func TestSanitizeUserMessage_JWT(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -133,7 +134,7 @@ func TestSanitizeUserMessage_OpenAIKey(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "My OpenAI key is sk-1234567890abcdefghijklmnopqrstuvwx1234567890"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -142,7 +143,7 @@ func TestSanitizeUserMessage_OpenAIKey(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -161,7 +162,7 @@ func TestSanitizeUserMessage_SlackToken(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "My Slack token is xoxb-123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 1 {
 		t.Fatalf("Expected 1 credential reference ID, got %d", len(credRefIDs))
@@ -170,7 +171,7 @@ func TestSanitizeUserMessage_SlackToken(t *testing.T) {
 	credRefID := credRefIDs[0]
 
 	// Check that the secret is stored and ready
-	secret, err := store.GetSecret(credRefID)
+	secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -189,7 +190,7 @@ func TestSanitizeUserMessage_NoSecrets(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "This is a normal message without any secrets or tokens."
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 0 {
 		t.Fatalf("Expected 0 credential reference IDs, got %d", len(credRefIDs))
@@ -204,7 +205,7 @@ func TestSanitizeUserMessage_MultipleSecrets(t *testing.T) {
 	store := credentialstore.NewStore(15 * time.Minute)
 
 	msg := "First token: ghp_1234567890abcdefghijklmnopqrstuvwx12 and second: sk-1234567890abcdefghijklmnopqrstuvwx1234567890"
-	sanitizedMsg, credRefIDs := SanitizeUserMessage(msg, store)
+	sanitizedMsg, credRefIDs := SanitizeUserMessage(context.Background(), msg, store, "ws-test")
 
 	if len(credRefIDs) != 2 {
 		t.Fatalf("Expected 2 credential reference IDs, got %d", len(credRefIDs))
@@ -212,7 +213,7 @@ func TestSanitizeUserMessage_MultipleSecrets(t *testing.T) {
 
 	// Check that both secrets are stored and ready
 	for _, credRefID := range credRefIDs {
-		secret, err := store.GetSecret(credRefID)
+		secret, err := store.GetSecret(context.Background(), "ws-test", credRefID)
 		if err != nil {
 			t.Fatalf("GetSecret failed for credRefID %s: %v", credRefID, err)
 		}

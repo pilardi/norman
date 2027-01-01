@@ -641,6 +641,29 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// Phase 3: forward unhandled messages to the active modal
+		if m.state == StateWaitingForPermission && m.permissionModal != nil {
+			pm, cmd := m.permissionModal.Update(msg)
+			if pmModal, ok := pm.(*permissionModal); ok {
+				m.permissionModal = pmModal
+			}
+			return m, cmd
+		}
+		if m.state == StateWaitingForCredential && m.credentialModal != nil {
+			cm, cmd := m.credentialModal.Update(msg)
+			if cmModal, ok := cm.(*credentialModal); ok {
+				m.credentialModal = cmModal
+			}
+			return m, cmd
+		}
+		if m.previewModal != nil && m.previewModal.IsShowing() {
+			pm, cmd := m.previewModal.Update(msg)
+			if pmModal, ok := pm.(*PreviewModal); ok {
+				m.previewModal = pmModal
+			}
+			return m, cmd
+		}
+
 		// Forward unhandled messages to the focused component
 		if m.chatBox.textInputFocused {
 			_, cmd := m.chatBox.Update(msg)

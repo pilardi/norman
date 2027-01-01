@@ -10,8 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/credentialstore"
 	"github.com/norman/norman/pkg/llm"
+	"github.com/norman/norman/pkg/logging"
+	"github.com/norman/norman/pkg/mcp"
 	"github.com/norman/norman/pkg/protocol"
 )
 
@@ -96,6 +99,10 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
 	case "request_credentials":
 		return l.handleRequestCredentials(ctx, sessionId, argsRaw)
+	case "add_mcp_server":
+		return l.handleAddMCPServer(ctx, sessionId, argsRaw)
+	case "inspect_mcp":
+		return l.handleInspectMCP(ctx, sessionId, argsRaw)
 	default:
 		// Unknown tool - return an error instead of executing JSON as bash command
 		errMsg := fmt.Sprintf("unknown tool: %s", name)
@@ -646,8 +653,11 @@ func (l *Loop) handleRequestCredentials(ctx context.Context, sessionId string, a
 		authType = "bearer" // Default to bearer if not specified
 	}
 
-	// Generate cred_ref_id and create pending credential entry
-	credRefID, err := l.credStore.CreatePending(purpose, authType)
+	// Resolve workspace from session ID
+	workspaceID := l.ResolveWorkspace(sessionId)
+
+	// Generate cred_ref_id and create pending credential entry scoped to workspace
+	credRefID, err := l.credStore.CreatePending(ctx, workspaceID, purpose, authType)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("create pending credential: %w", err).Error()), 1, err
 	}
@@ -676,7 +686,7 @@ func (l *Loop) handleRequestCredentials(ctx context.Context, sessionId string, a
 	startTime := time.Now()
 	for {
 		// Check if the credential is ready
-		status, err := l.credStore.GetStatus(credRefID)
+		status, err := l.credStore.GetStatus(ctx, workspaceID, credRefID)
 		if err != nil {
 			if err == credentialstore.ErrCredentialNotFound {
 				return formatToolResult("error", "", "credential request not found or expired"), 1, fmt.Errorf("credential request not found or expired")
@@ -707,4 +717,260 @@ func (l *Loop) handleRequestCredentials(ctx context.Context, sessionId string, a
 		// Wait for a short period before checking again
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// handleAddMCPServer dynamically registers a new MCP server endpoint. Optionally, it can use credentials from the temporary store for MCP servers that require authentication.
+func (l *Loop) handleAddMCPServer(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse add_mcp_server args: %w", err).Error()), 1, fmt.Errorf("parse add_mcp_server args: %w", err)
+	}
+
+	name, ok := args["name"].(string)
+	if !ok || name == "" {
+		return formatToolResult("error", "", "add_mcp_server requires a 'name' field (string)"), 1, fmt.Errorf("add_mcp_server requires a 'name' field (string)")
+	}
+
+	endpoint, ok := args["endpoint"].(string)
+	if !ok || endpoint == "" {
+		return formatToolResult("error", "", "add_mcp_server requires an 'endpoint' field (string)"), 1, fmt.Errorf("add_mcp_server requires an 'endpoint' field (string)")
+	}
+
+	transportType, _ := args["transport_type"].(string)
+	command, _ := args["command"].(string)
+	authType, _ := args["auth_type"].(string)
+	authRefID, _ := args["auth_ref_id"].(string)
+	oauthAppName, _ := args["oauth_app_name"].(string)
+
+	// Resolve workspace from session ID
+	workspaceID := l.ResolveWorkspace(sessionId)
+
+	// Check if server with same name already exists in config
+	for _, server := range l.config.System.MCP.Servers {
+		if server.Name == name {
+			return formatToolResult("error", "", fmt.Sprintf("mcp server with name '%s' already exists", name)), 1, fmt.Errorf("mcp server with name '%s' already exists", name)
+		}
+	}
+
+	// Resolve credentials from temporary store if auth_ref_id is provided and auth_type is not 'none'
+	var bearerToken string
+	var apiKeyHeader string
+	var apiKeyValue string
+	var tlsCert string
+	var tlsKey string
+
+	if authType != "" && authType != "none" && authRefID != "" {
+		// Get credential secret from temporary store scoped to workspace
+		secret, err := l.credStore.GetSecret(ctx, workspaceID, authRefID)
+		if err != nil {
+			if err == credentialstore.ErrCredentialNotFound || err == credentialstore.ErrCredentialExpired {
+				return formatToolResult("error", "", fmt.Sprintf("credential reference '%s' not found or expired", authRefID)), 1, fmt.Errorf("credential reference '%s' not found or expired", authRefID)
+			}
+			if err == credentialstore.ErrCredentialStatusInvalid {
+				return formatToolResult("error", "", fmt.Sprintf("credential reference '%s' is not ready", authRefID)), 1, fmt.Errorf("credential reference '%s' is not ready", authRefID)
+			}
+			return formatToolResult("error", "", fmt.Sprintf("failed to get credential: %v", err)), 1, fmt.Errorf("failed to get credential: %v", err)
+		}
+
+		// Extract auth-specific data based on auth_type
+		// The secret store only keeps a string, not a JSON object
+		switch authType {
+		case "bearer":
+			bearerToken = secret
+		case "api_key":
+			apiKeyValue = secret
+			// apiKeyHeader is not stored in the secret store
+		case "tls_client_cert":
+			// tls_cert and tls_key are not stored as JSON in the secret store
+		}
+	} else if authType != "" && authType != "none" && authRefID == "" {
+		return formatToolResult("error", "", "auth_ref_id is required when auth_type is not 'none'"), 1, fmt.Errorf("auth_ref_id is required when auth_type is not 'none'")
+	}
+
+	// Build OAuth config if OAuth app is specified
+	var oauthConfig *mcp.OAuthConfig
+	if authType == "oauth" {
+		// For now, we don't support OAuth app registry lookup in the LLM tool handlers.
+		// OAuth configuration should be done via the HTTP API or pre-configured in config.yaml.
+		// We pass nil for oauthConfig, and the MCP client will handle OAuth if configured elsewhere.
+		oauthConfig = nil
+	}
+
+	// Initialize and connect MCP client
+	mcpClient, err := mcp.InitMCPClient(ctx, name, endpoint, transportType, authType, apiKeyHeader, apiKeyValue, bearerToken, tlsCert, tlsKey, command, oauthConfig)
+	if err != nil {
+		logging.Warn(ctx, "MCP client connection failed", "server_name", name, "error", err)
+		return formatToolResult("error", "", fmt.Sprintf("failed to connect to MCP server: %v", err)), 1, fmt.Errorf("failed to connect to MCP server: %v", err)
+	}
+
+	// Add to registry
+	l.mcpRegistry.AddClient(name, mcpClient)
+	logging.Info(ctx, "MCP client connected successfully", "server_name", name, "endpoint", endpoint)
+
+	// Pre-discover and cache tools from the MCP server to avoid wasted server cycles
+	toolsCtx, toolsCancel := context.WithTimeout(ctx, 10*time.Second)
+	if tools, listErr := mcpClient.ListTools(toolsCtx); listErr != nil {
+		logging.Warn(ctx, "warning: failed to pre-discover tools for server %s: %v", name, listErr)
+	} else {
+		logging.Info(ctx, "pre-discovered %d tools for server %s", len(tools), name)
+	}
+	toolsCancel()
+
+	// Persist MCP server to config.yaml
+	mcpServerConfig := config.MCPServerConfig{
+		Name:          name,
+		Endpoint:      endpoint,
+		TransportType: transportType,
+		Command:       command,
+		AuthType:      authType,
+		APIKeyHeader:  apiKeyHeader,
+		APIKeyValue:   apiKeyValue,
+		BearerToken:   bearerToken,
+		TLSCert:       tlsCert,
+		TLSKey:        tlsKey,
+		OAuthAppName:  oauthAppName,
+	}
+
+	if err := l.config.AddMCPServer(mcpServerConfig); err != nil {
+		logging.Error(ctx, "failed to add MCP server to config", "server_name", name, "error", err)
+		return formatToolResult("error", "", fmt.Sprintf("failed to persist MCP server to config: %v", err)), 1, fmt.Errorf("failed to persist MCP server to config: %v", err)
+	}
+
+	configPath := filepath.Join(l.config.System.BaseDirPath(), "config.yaml")
+	if err := l.config.Save(configPath); err != nil {
+		logging.Error(ctx, "failed to save config", "error", err)
+		return formatToolResult("error", "", fmt.Sprintf("failed to save config: %v", err)), 1, fmt.Errorf("failed to save config: %v", err)
+	}
+
+	// Broadcast event
+	if l.wsHub != nil {
+		l.wsHub.BroadcastEvent(protocol.WebSocketEvent{
+			Event:   protocol.TaskProgress,
+			Message: strPtr(fmt.Sprintf("Connected to MCP server '%s' at %s", name, endpoint)),
+			Step:    intPtr(0),
+		})
+	}
+
+	result := map[string]interface{}{
+		"success":  true,
+		"name":     name,
+		"endpoint": endpoint,
+	}
+	resultJSON, _ := json.Marshal(result)
+	return formatToolResult("success", string(resultJSON), ""), 0, nil
+}
+
+// handleInspectMCP inspects an MCP server endpoint to understand its type, authentication requirements, and available tools.
+func (l *Loop) handleInspectMCP(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
+		return formatToolResult("error", "", fmt.Errorf("parse inspect_mcp args: %w", err).Error()), 1, fmt.Errorf("parse inspect_mcp args: %w", err)
+	}
+
+	endpoint, ok := args["endpoint"].(string)
+	if !ok || endpoint == "" {
+		return formatToolResult("error", "", "inspect_mcp requires an 'endpoint' field (string)"), 1, fmt.Errorf("inspect_mcp requires an 'endpoint' field (string)")
+	}
+
+	transportType, _ := args["transport_type"].(string)
+	authType, _ := args["auth_type"].(string)
+	authRefID, _ := args["auth_ref_id"].(string)
+
+	// Resolve workspace from session ID
+	workspaceID := l.ResolveWorkspace(sessionId)
+
+	// Resolve credentials from temporary store if auth_ref_id is provided and auth_type is not 'none'
+	var bearerToken string
+	var apiKeyHeader string
+	var apiKeyValue string
+	var tlsCert string
+	var tlsKey string
+
+	if authType != "" && authType != "none" && authRefID != "" {
+		// Get credential secret from temporary store scoped to workspace
+		secret, err := l.credStore.GetSecret(ctx, workspaceID, authRefID)
+		if err != nil {
+			if err == credentialstore.ErrCredentialNotFound || err == credentialstore.ErrCredentialExpired {
+				return formatToolResult("error", "", fmt.Sprintf("credential reference '%s' not found or expired", authRefID)), 1, fmt.Errorf("credential reference '%s' not found or expired", authRefID)
+			}
+			if err == credentialstore.ErrCredentialStatusInvalid {
+				return formatToolResult("error", "", fmt.Sprintf("credential reference '%s' is not ready", authRefID)), 1, fmt.Errorf("credential reference '%s' is not ready", authRefID)
+			}
+			return formatToolResult("error", "", fmt.Sprintf("failed to get credential: %v", err)), 1, fmt.Errorf("failed to get credential: %v", err)
+		}
+
+		// Extract auth-specific data based on auth_type
+		// The secret store only keeps a string, not a JSON object
+		switch authType {
+		case "bearer":
+			bearerToken = secret
+		case "api_key":
+			apiKeyValue = secret
+			// apiKeyHeader is not stored in the secret store
+		case "tls_client_cert":
+			// tls_cert and tls_key are not stored as JSON in the secret store
+		}
+	} else if authType != "" && authType != "none" && authRefID == "" {
+		return formatToolResult("error", "", "auth_ref_id is required when auth_type is not 'none'"), 1, fmt.Errorf("auth_ref_id is required when auth_type is not 'none'")
+	}
+
+	// Determine transport type from endpoint URL or transportTypeStr
+	mcpTransportType := mcp.TransportSSE
+	if transportType != "" {
+		mcpTransportType = mcp.TransportType(transportType)
+	} else {
+		// Infer transport type from endpoint URL
+		if strings.Contains(endpoint, "/sse") {
+			mcpTransportType = mcp.TransportSSE
+		} else if strings.Contains(endpoint, "/mcp") || strings.HasSuffix(endpoint, "/mcp") {
+			mcpTransportType = mcp.TransportStreamable
+		}
+	}
+
+	// Create a temporary MCP client for inspection
+	logging.Info(ctx, "inspecting MCP server at endpoint", "endpoint", endpoint)
+
+	// Initialize and connect MCP client for inspection
+	mcpClient, err := mcp.InitMCPClient(ctx, "inspect-"+endpoint, endpoint, transportType, authType, apiKeyHeader, apiKeyValue, bearerToken, tlsCert, tlsKey, "", nil)
+	if err != nil {
+		logging.Warn(ctx, "MCP inspection failed", "endpoint", endpoint, "error", err)
+		return formatToolResult("error", "", fmt.Sprintf("failed to inspect MCP server: %v", err)), 1, fmt.Errorf("failed to inspect MCP server: %v", err)
+	}
+
+	// List tools to get details
+	tools, err := mcpClient.ListTools(ctx)
+	toolsCount := 0
+	toolsDetails := make([]map[string]any, 0)
+
+	if err == nil && tools != nil {
+		toolsCount = len(tools)
+		toolsDetails = make([]map[string]any, len(tools))
+		for i, t := range tools {
+			toolDetail := map[string]any{
+				"name": t.Name,
+			}
+			if t.Description != "" {
+				toolDetail["description"] = t.Description
+			}
+			if t.Parameters != nil {
+				toolDetail["parameters"] = t.Parameters
+			}
+			toolsDetails[i] = toolDetail
+		}
+	}
+
+	result := map[string]any{
+		"success":     true,
+		"endpoint":    endpoint,
+		"transport":   string(mcpTransportType),
+		"auth_type":   authType,
+		"tools_count": toolsCount,
+	}
+
+	if toolsCount > 0 {
+		result["tools"] = toolsDetails
+	}
+
+	resultJSON, _ := json.Marshal(result)
+	return formatToolResult("success", string(resultJSON), ""), 0, nil
 }
