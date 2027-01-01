@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	mcp_sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/norman/norman/pkg/config"
 	"github.com/norman/norman/pkg/credentialstore"
 	"github.com/norman/norman/pkg/llm"
@@ -357,6 +359,8 @@ func (l *Loop) handleFindFiles(ctx context.Context, sessionId string, argsRaw st
 
 // handleMCPListTools lists available tools from the connected MCP server.
 func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	logging.Debug(ctx, "mcp_list_tools: starting tool listing", slog.String("args", argsRaw))
+
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_list_tools args: %w", err).Error()), 1, fmt.Errorf("parse mcp_list_tools args: %w", err)
@@ -398,6 +402,7 @@ func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw
 		return formatToolResult("error", "", errMsg), 1, fmt.Errorf("%s", errMsg)
 	}
 
+	logging.Debug(ctx, "mcp_list_tools: listing tools for server", slog.String("server", key))
 	tools, err := client.ListTools(ctx)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_list_tools: %w", err).Error()), 1, err
@@ -405,11 +410,14 @@ func (l *Loop) handleMCPListTools(ctx context.Context, sessionId string, argsRaw
 
 	// Format as JSON for structured return.
 	result, _ := json.Marshal(tools)
+	logging.Debug(ctx, "mcp_list_tools: tool listing completed", slog.String("server", key), slog.Int("tool_count", len(tools)))
 	return formatToolResult("success", string(result), ""), 0, nil
 }
 
 // handleMCPCall invokes a tool on the connected MCP server by name with typed arguments.
 func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+	logging.Debug(ctx, "mcp_call: starting tool invocation", slog.String("args", argsRaw))
+
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
 		return formatToolResult("error", "", fmt.Errorf("parse mcp_call args: %w", err).Error()), 1, fmt.Errorf("parse mcp_call args: %w", err)
@@ -465,14 +473,36 @@ func (l *Loop) handleMCPCall(ctx context.Context, sessionId string, argsRaw stri
 		}
 	}
 
+	logging.Debug(ctx, "mcp_call: invoking tool", slog.String("server", key), slog.String("tool", name))
 	result, err := client.CallTool(ctx, name, toolArgs)
 	if err != nil {
 		return formatToolResult("error", "", fmt.Errorf("mcp_call %q: %w", name, err).Error()), 1, err
 	}
 
-	// Format result as JSON.
-	output, _ := json.Marshal(result)
-	return formatToolResult("success", string(output), ""), 0, nil
+	// Extract result content: prefer StructuredContent, fallback to Content text.
+	var output string
+	if result.StructuredContent != nil {
+		outputBytes, err := json.Marshal(result.StructuredContent)
+		if err == nil {
+			output = string(outputBytes)
+		}
+	}
+
+	if output == "" && len(result.Content) > 0 {
+		for _, content := range result.Content {
+			if tc, ok := content.(*mcp_sdk.TextContent); ok {
+				output = tc.Text
+				break
+			}
+		}
+	}
+
+	if output == "" {
+		output = "No content returned"
+	}
+
+	logging.Debug(ctx, "mcp_call: tool invocation completed", slog.String("server", key), slog.String("tool", name))
+	return formatToolResult("success", output, ""), 0, nil
 }
 
 // shellEscape wraps a string for safe inclusion in a single-quoted shell argument.
