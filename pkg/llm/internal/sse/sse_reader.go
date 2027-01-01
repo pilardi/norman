@@ -65,46 +65,6 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
 
-		// Debug: expose raw SSE data for troubleshooting with tool call info if present.
-		logAttrs := []any{slog.String("provider", s.providerName), slog.String("raw_data", rawData)}
-		if choices, ok := delta["choices"].([]interface{}); ok && len(choices) > 0 {
-			if choice, ok := choices[0].(map[string]interface{}); ok {
-				if deltaMap, ok := choice["delta"].(map[string]interface{}); ok {
-					if tcArr, ok := deltaMap["tool_calls"].([]interface{}); ok && len(tcArr) > 0 {
-						// Extract tool call info for logging
-						var toolCallInfo string
-						for _, tcRaw := range tcArr {
-							if tcMap, ok := tcRaw.(map[string]interface{}); ok {
-								if fnRaw, ok := tcMap["function"].(map[string]interface{}); ok {
-									if name, ok := fnRaw["name"].(string); ok {
-										toolCallInfo = fmt.Sprintf(" tool_call_name=%s", name)
-									}
-									if args, ok := fnRaw["arguments"].(string); ok {
-										preview := args
-										if len(preview) > 50 {
-											preview = preview[:50] + "..."
-										}
-										toolCallInfo += fmt.Sprintf(" tool_call_args_preview=%q", preview)
-									}
-								}
-							}
-						}
-						if toolCallInfo != "" {
-							logAttrs = append(logAttrs, slog.String("tool_call_info", toolCallInfo))
-						}
-					}
-				}
-			}
-		}
-		logging.Debug(s.ctx, "[llm] SSE raw data", logAttrs...)
-
-		// Debug: show actual JSON keys to diagnose parser mismatch.
-		keys := make([]string, 0, len(delta))
-		for k := range delta {
-			keys = append(keys, k)
-		}
-		logging.Debug(s.ctx, "[llm] SSE delta keys", slog.String("provider", s.providerName), slog.Any("keys", keys))
-
 		chunk := api.Chunk{}
 
 		// Check if it's the final chunk with choices: [] and usage/timings
