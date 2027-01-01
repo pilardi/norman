@@ -451,22 +451,12 @@ func (s *llamacppStreamReader) Next() (api.Chunk, error) {
 
 		rawData := strings.TrimPrefix(line, "data: ")
 
-		// Debug: expose raw SSE data for troubleshooting.
-		logging.Debug(s.ctx, "[llm] SSE raw data", slog.String("provider", s.providerName), slog.String("raw_data", rawData))
-
 		// Try parsing as JSON
 		var delta map[string]interface{}
 		if err := json.Unmarshal([]byte(rawData), &delta); err != nil {
 			logging.Error(s.ctx, "[llm] SSE parse error", slog.String("provider", s.providerName), slog.Any("error", err), slog.String("raw_data", rawData))
 			return api.Chunk{}, fmt.Errorf("SSE parse error: %w", err)
 		}
-
-		// Debug: show actual JSON keys to diagnose parser mismatch.
-		keys := make([]string, 0, len(delta))
-		for k := range delta {
-			keys = append(keys, k)
-		}
-		logging.Debug(s.ctx, "[llm] SSE delta keys", slog.String("provider", s.providerName), slog.Any("keys", keys))
 
 		chunk := api.Chunk{}
 
