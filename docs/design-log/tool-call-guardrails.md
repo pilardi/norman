@@ -204,20 +204,23 @@ if req.EnableParallelToolCalls != nil {
 }
 ```
 
-## Implementation Steps
+## Implementation Status
 
-### Phase 1: Configuration and Detection Utilities
+### Phase 1: Configuration and Detection Utilities ✅ COMPLETED
 
-1. Create `pkg/agent/guardrails.go` with `ToolCallGuardrails` struct and default configuration
-2. Implement `isStateMutatingTool()` function for tool name pattern matching
-3. Add `parallel_tool_calls` support to `pkg/llm/client.go` request body construction
+1. Created `pkg/agent/guardrails.go` with `Guardrails` struct and default configuration
+2. Implemented `IsDestructiveCommand()` and `IsCriticalFile()` methods for security guardrails
+3. Added `EnableParallelToolCalls *bool` field to `CompletionRequest` in `pkg/llm/api/types.go`
+4. Added `parallel_tool_calls` support to `pkg/llm/client.go` request body construction (defaults to `false`)
 
-### Phase 2: Tool Call Validation and Capping
+### Phase 2: Tool Call Validation and Capping ✅ COMPLETED
 
-1. Implement `validateAndCapToolCalls()` function in `pkg/agent/loop.go`
-2. Add logic to cap tool calls to `MaxToolCallsPerTurn`
-3. Add logic to enforce `MaxStateMutatingToolCallsPerTurn`
-4. Generate synthetic tool responses for capped/skipped tool calls
+1. Implemented `ValidateAndCapToolCalls()` function in `pkg/agent/guardrails.go`
+2. Added logic to cap tool calls to `MaxToolCallsPerTurn` (default 5)
+3. Added logic to enforce `MaxStateMutatingToolCallsPerTurn` (default 1)
+4. Implemented `GenerateSyntheticToolResponse()` for generating synthetic tool responses
+5. Integrated guardrail validation into `pkg/agent/loop.go` after JSON validation
+6. Synthetic tool responses are added to messages for capped/skipped tool calls
 
 ### Phase 3: Duplicate Call Detection
 
