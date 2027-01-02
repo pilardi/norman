@@ -261,7 +261,11 @@ func messagesToJSON(msgs []Message) []map[string]any {
 			msgMap["name"] = m.Name
 		}
 		if m.ID != "" {
-			msgMap["id"] = m.ID
+			if m.Role == "tool" {
+				msgMap["tool_call_id"] = m.ID
+			} else {
+				msgMap["id"] = m.ID
+			}
 		}
 
 		if len(m.ToolCalls) > 0 {

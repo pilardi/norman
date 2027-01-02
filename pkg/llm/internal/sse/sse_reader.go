@@ -236,7 +236,7 @@ func (s *sseStreamReader) Next() (api.Chunk, error) {
 			}
 		}
 
-		logging.Debug(s.ctx, "[llm] SSE parsed", slog.String("provider", s.providerName), slog.String("delta", chunk.Delta), slog.String("finish_reason", chunk.FinishReason), slog.Int("tool_calls_count", len(chunk.ToolCalls)), slog.String("reasoning_content", chunk.ReasoningContent))
+		logging.Debug(s.ctx, "[llm] SSE parsed", slog.String("provider", s.providerName), slog.String("delta", chunk.Delta), slog.String("finish_reason", chunk.FinishReason), slog.Int("tool_calls_count", len(chunk.ToolCalls)), slog.String("reasoning_content", chunk.ReasoningContent), slog.String("raw_line", line))
 
 		return chunk, nil
 	}
