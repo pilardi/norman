@@ -54,15 +54,16 @@ type Tool struct {
 
 // CompletionRequest is the universal request shape for all providers.
 type CompletionRequest struct {
-	Messages         []Message
-	Tools            []Tool
-	Model            string
-	Temperature      float64
-	MaxTokens        int
-	StopSequences    []string
-	PresencePenalty  float32
-	FrequencyPenalty float32
-	ToolChoice       string // "none", "auto", "required", or specific tool object
+	Messages                []Message
+	Tools                   []Tool
+	Model                   string
+	Temperature             float64
+	MaxTokens               int
+	StopSequences           []string
+	PresencePenalty         float32
+	FrequencyPenalty        float32
+	ToolChoice              string // "none", "auto", "required", or specific tool object
+	EnableParallelToolCalls *bool  // Controls parallel_tool_calls in the request
 }
 
 // CompletionResponse is the universal response shape.

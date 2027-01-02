@@ -222,6 +222,12 @@ func buildRequestBody(req CompletionRequest) map[string]interface{} {
 		} else {
 			body["tool_choice"] = req.ToolChoice
 		}
+		// Set parallel_tool_calls: default to false for stability with local models
+		if req.EnableParallelToolCalls != nil {
+			body["parallel_tool_calls"] = *req.EnableParallelToolCalls
+		} else {
+			body["parallel_tool_calls"] = false
+		}
 	}
 
 	return body
