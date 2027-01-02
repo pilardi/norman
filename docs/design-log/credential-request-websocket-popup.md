@@ -278,9 +278,9 @@ The following steps have been implemented in the `feat/credential-request-websoc
   - Thread-safe operations using `sync.RWMutex`.
   - Specific error types: `ErrCredentialNotFound`, `ErrCredentialStatusInvalid`, `ErrCredentialExpired`.
 
-### 2. Implement the `RequestCredentials` Tool ✅ COMPLETED
+### 2. Implement the `RequestMcpCredentials` Tool ✅ COMPLETED
 - **File:** `pkg/agent/tools.go`
-- **Tool Signature:** `request_credentials(purpose: string, auth_type: string) -> {cred_ref_id, status}`
+- **Tool Signature:** `request_mcp_credentials(purpose: string, auth_type: string) -> {cred_ref_id, status}`
 - **Behavior:**
   - Generate `cred_ref_id`.
   - Store pending request in `credentialstore`.

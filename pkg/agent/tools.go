@@ -99,8 +99,8 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleMCPListTools(ctx, sessionId, argsRaw)
 	case "mcp_call":
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
-	case "request_credentials":
-		return l.handleRequestCredentials(ctx, sessionId, argsRaw)
+	case "request_mcp_credentials":
+		return l.handleRequestMcpCredentials(ctx, sessionId, argsRaw)
 	case "add_mcp_server":
 		return l.handleAddMCPServer(ctx, sessionId, argsRaw)
 	case "inspect_mcp":
@@ -664,18 +664,18 @@ func (l *Loop) handleFetchFile(ctx context.Context, sessionId string, argsRaw st
 	return formatToolResult("success", fmt.Sprintf("Fetched file %s (%d bytes)", localPath, size), ""), statExitCode, nil
 }
 
-// handleRequestCredentials requests credentials from the user via a WebSocket popup.
+// handleRequestMcpCredentials requests MCP credentials from the user via a WebSocket popup.
 // It generates a cred_ref_id, stores a pending request, sends a credential_request WebSocket event,
 // and waits for the credential_response event or a timeout.
-func (l *Loop) handleRequestCredentials(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
+func (l *Loop) handleRequestMcpCredentials(ctx context.Context, sessionId string, argsRaw string) (string, int, error) {
 	var args map[string]interface{}
 	if err := json.Unmarshal([]byte(argsRaw), &args); err != nil {
-		return formatToolResult("error", "", fmt.Errorf("parse request_credentials args: %w", err).Error()), 1, fmt.Errorf("parse request_credentials args: %w", err)
+		return formatToolResult("error", "", fmt.Errorf("parse request_mcp_credentials args: %w", err).Error()), 1, fmt.Errorf("parse request_mcp_credentials args: %w", err)
 	}
 
 	purpose, ok := args["purpose"].(string)
 	if !ok || purpose == "" {
-		return formatToolResult("error", "", "request_credentials requires a 'purpose' field (string)"), 1, fmt.Errorf("request_credentials requires a 'purpose' field (string)")
+		return formatToolResult("error", "", "request_mcp_credentials requires a 'purpose' field (string)"), 1, fmt.Errorf("request_mcp_credentials requires a 'purpose' field (string)")
 	}
 
 	authType, ok := args["auth_type"].(string)

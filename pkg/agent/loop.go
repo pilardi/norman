@@ -1266,7 +1266,7 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 		// MCP management tools (discoverable at runtime).
 		tools = append(tools, llm.Tool{
 			Name:        "add_mcp_server",
-			Description: "Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication. You can get credentials from the user using 'request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Description: "Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication. You can get credentials from the user using 'request_mcp_credentials' and use the returned credential reference ID as auth_ref_id.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -1306,7 +1306,7 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 
 		tools = append(tools, llm.Tool{
 			Name:        "inspect_mcp",
-			Description: "Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides and whether it needs authentication. If authentication is required, you can get credentials from the user using 'request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Description: "Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides and whether it needs authentication. If authentication is required, you can get credentials from the user using 'request_mcp_credentials' and use the returned credential reference ID as auth_ref_id.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
@@ -1333,8 +1333,8 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 		})
 
 		tools = append(tools, llm.Tool{
-			Name:        "request_credentials",
-			Description: "Request credentials from the user when an MCP server requires authentication. Returns a credential reference ID that can be used with 'add_mcp_server' or 'inspect_mcp'.",
+			Name:        "request_mcp_credentials",
+			Description: "Request MCP credentials from the user when an MCP server requires authentication. Returns a credential reference ID that can be used with 'add_mcp_server' or 'inspect_mcp'.",
 			Parameters: makeSchema(map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
