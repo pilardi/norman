@@ -134,9 +134,9 @@ func Debug(ctx context.Context, msg string, args ...any) {
 		attr := traceContextAttrs(tc)
 		// Append original args
 		attr = append(attr, args...)
-		Logger.Debug(msg, attr...)
+		Logger.Log(ctx, slog.LevelDebug, msg, attr...)
 	} else {
-		Logger.Debug(msg, args...)
+		Logger.Log(ctx, slog.LevelDebug, msg, args...)
 	}
 }
 
@@ -149,9 +149,9 @@ func Info(ctx context.Context, msg string, args ...any) {
 	if tc := TraceContextFrom(ctx); tc != nil {
 		attr := traceContextAttrs(tc)
 		attr = append(attr, args...)
-		Logger.Info(msg, attr...)
+		Logger.Log(ctx, slog.LevelInfo, msg, attr...)
 	} else {
-		Logger.Info(msg, args...)
+		Logger.Log(ctx, slog.LevelInfo, msg, args...)
 	}
 }
 
@@ -164,9 +164,9 @@ func Warn(ctx context.Context, msg string, args ...any) {
 	if tc := TraceContextFrom(ctx); tc != nil {
 		attr := traceContextAttrs(tc)
 		attr = append(attr, args...)
-		Logger.Warn(msg, attr...)
+		Logger.Log(ctx, slog.LevelWarn, msg, attr...)
 	} else {
-		Logger.Warn(msg, args...)
+		Logger.Log(ctx, slog.LevelWarn, msg, args...)
 	}
 }
 
@@ -179,8 +179,8 @@ func Error(ctx context.Context, msg string, args ...any) {
 	if tc := TraceContextFrom(ctx); tc != nil {
 		attr := traceContextAttrs(tc)
 		attr = append(attr, args...)
-		Logger.Error(msg, attr...)
+		Logger.Log(ctx, slog.LevelError, msg, attr...)
 	} else {
-		Logger.Error(msg, args...)
+		Logger.Log(ctx, slog.LevelError, msg, args...)
 	}
 }
