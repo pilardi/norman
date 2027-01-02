@@ -183,3 +183,16 @@ func ValidateAndCapToolCalls(ctx context.Context, toolCalls []llm.ToolCall, guar
 
 	return guardedToolCalls, syntheticResponses
 }
+
+// IsDuplicateCall checks if a tool call is a duplicate of the last tool call
+func (g *Guardrails) IsDuplicateCall(sig ToolCallSignature, consecutiveCounts map[ToolCallSignature]int, lastSig *ToolCallSignature) (*ToolCallSignature, int, bool) {
+	if lastSig != nil && *lastSig == sig {
+		consecutiveCounts[sig]++
+		if consecutiveCounts[sig] >= g.MaxConsecutiveDuplicateCalls {
+			return &sig, consecutiveCounts[sig], true
+		}
+	} else {
+		consecutiveCounts[sig] = 1
+	}
+	return &sig, consecutiveCounts[sig], false
+}

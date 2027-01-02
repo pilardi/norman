@@ -48,6 +48,9 @@ type Loop struct {
 	processing    bool                      // whether the loop is currently processing (for graceful shutdown)
 	guardrails    Guardrails                // security guardrails for tool execution
 	credStore     *credentialstore.Store    // temporary credential store for secure credential collection
+	// Duplicate call tracking state
+	consecutiveDuplicateCalls map[ToolCallSignature]int
+	lastToolCallSignature     *ToolCallSignature
 }
 
 // WorkspaceConfig returns the merged (system + workspace overrides) config for a given workspace.
@@ -725,6 +728,24 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 						Arguments: args,
 					})
 				}
+
+				// Duplicate call detection
+				sig := ToolCallSignature{
+					ToolName:  tc.Name,
+					Arguments: string(tc.Arguments),
+				}
+				_, count, isDuplicate := l.guardrails.IsDuplicateCall(sig, l.consecutiveDuplicateCalls, l.lastToolCallSignature)
+				if isDuplicate {
+					logging.Warn(ctx, "duplicate tool call detected", slog.String("tool_name", tc.Name), slog.Int("consecutive_count", count))
+					// Generate synthetic response for duplicate call violation
+					synthResp := GenerateSyntheticToolResponse(tc, fmt.Sprintf("duplicate tool call detected (same tool and arguments called %d times consecutively). Please change approach or abort.", count))
+					messages = append(messages, synthResp)
+					// Update last signature to this duplicate
+					l.lastToolCallSignature = &sig
+					continue
+				}
+				// Update last signature for non-duplicate calls
+				l.lastToolCallSignature = &sig
 
 				// Pre-execution broadcast with tool detail
 				l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
