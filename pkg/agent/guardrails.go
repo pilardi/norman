@@ -2,10 +2,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
 
+	"github.com/norman/norman/pkg/llm"
 	"github.com/norman/norman/pkg/logging"
 )
 
@@ -115,4 +117,69 @@ func (g *Guardrails) IsCriticalFile(path string) bool {
 		}
 	}
 	return false
+}
+
+// ToolCallSignature represents a tool call for duplicate detection
+type ToolCallSignature struct {
+	ToolName  string
+	Arguments string // Canonicalized JSON string of arguments
+}
+
+// GenerateSyntheticToolResponse creates a synthetic tool response for capped/skipped tool calls
+func GenerateSyntheticToolResponse(tc llm.ToolCall, reason string) llm.Message {
+	content := fmt.Sprintf("Skipped: %s. Re-issue only the remaining calls needed.", reason)
+	return llm.Message{
+		Role:    "tool",
+		Name:    tc.Name,
+		ID:      tc.ID,
+		Content: content,
+	}
+}
+
+// ValidateAndCapToolCalls applies guardrails to tool calls and returns capped tool calls and synthetic responses
+func ValidateAndCapToolCalls(ctx context.Context, toolCalls []llm.ToolCall, guardrails *Guardrails, toolsUsed []ToolUsage) ([]llm.ToolCall, []llm.Message) {
+	if len(toolCalls) == 0 {
+		return toolCalls, nil
+	}
+
+	guardedToolCalls := make([]llm.ToolCall, 0)
+	syntheticResponses := make([]llm.Message, 0)
+
+	// Count state-mutating tool calls
+	stateMutatingCount := 0
+
+	for _, tc := range toolCalls {
+		// Check if tool is state-mutating
+		isMutating := false
+		for _, pattern := range guardrails.StateMutatingToolPatterns {
+			matched, err := regexp.MatchString(pattern, tc.Name)
+			if err != nil {
+				logging.Warn(ctx, "invalid regex pattern in state-mutating tool patterns", slog.String("pattern", pattern))
+				continue
+			}
+			if matched {
+				isMutating = true
+				break
+			}
+		}
+
+		// Check per-turn tool call limit
+		if len(guardedToolCalls) >= guardrails.MaxToolCallsPerTurn {
+			syntheticResponses = append(syntheticResponses, GenerateSyntheticToolResponse(tc, fmt.Sprintf("exceeded max %d tool calls per turn", guardrails.MaxToolCallsPerTurn)))
+			continue
+		}
+
+		// Check state-mutating tool call limit
+		if isMutating {
+			if stateMutatingCount >= guardrails.MaxStateMutatingToolCallsPerTurn {
+				syntheticResponses = append(syntheticResponses, GenerateSyntheticToolResponse(tc, fmt.Sprintf("exceeded max %d state-mutating tool call per turn", guardrails.MaxStateMutatingToolCallsPerTurn)))
+				continue
+			}
+			stateMutatingCount++
+		}
+
+		guardedToolCalls = append(guardedToolCalls, tc)
+	}
+
+	return guardedToolCalls, syntheticResponses
 }

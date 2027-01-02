@@ -675,6 +675,13 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
 		}
 
+		// Apply guardrails: cap tool calls and generate synthetic responses for exceeded limits
+		guardedToolCalls, syntheticResponses := ValidateAndCapToolCalls(ctx, toolCalls, &l.guardrails, toolsUsed)
+
+		if len(guardedToolCalls) > 0 {
+			toolCalls = guardedToolCalls
+		}
+
 		if len(toolCalls) > 0 {
 			// Add assistant response to messages for next turn with tool_calls
 			messages = append(messages, llm.Message{
@@ -682,6 +689,9 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				Content:   responseText,
 				ToolCalls: toolCalls,
 			})
+
+			// Add synthetic tool responses for capped/skipped tool calls
+			messages = append(messages, syntheticResponses...)
 
 			// Execute tool calls in the workspace
 			// Track tools used, but only add to toolsUsed if not already present
