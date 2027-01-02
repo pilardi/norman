@@ -48,6 +48,9 @@ type Loop struct {
 	processing    bool                      // whether the loop is currently processing (for graceful shutdown)
 	guardrails    Guardrails                // security guardrails for tool execution
 	credStore     *credentialstore.Store    // temporary credential store for secure credential collection
+	// Duplicate call tracking state
+	consecutiveDuplicateCalls map[ToolCallSignature]int
+	lastToolCallSignature     *ToolCallSignature
 }
 
 // WorkspaceConfig returns the merged (system + workspace overrides) config for a given workspace.
@@ -173,17 +176,18 @@ type WSHubPublisher interface {
 // OpenShell interaction — the loop no longer knows about OpenShell internals.
 func New(cfg *config.Config, store *memory.Store, rawSources *memory.RawSources, activator *skills.Activator, wsHub WSHubPublisher, ws env.Workspace) *Loop {
 	return &Loop{
-		tasks:         make(map[string]*Task),
-		store:         store,
-		rawSources:    rawSources,
-		activator:     activator,
-		config:        cfg,
-		Ws:            ws,
-		wsHub:         wsHub,
-		budget:        nil, // disabled by default; set via SetBudget()
-		providerCache: make(map[string]*llm.ClientAdapter),
-		guardrails:    NewGuardrails(),
-		credStore:     credentialstore.NewStore(15 * time.Minute),
+		tasks:                     make(map[string]*Task),
+		store:                     store,
+		rawSources:                rawSources,
+		activator:                 activator,
+		config:                    cfg,
+		Ws:                        ws,
+		wsHub:                     wsHub,
+		budget:                    nil, // disabled by default; set via SetBudget()
+		providerCache:             make(map[string]*llm.ClientAdapter),
+		guardrails:                NewGuardrails(),
+		credStore:                 credentialstore.NewStore(15 * time.Minute),
+		consecutiveDuplicateCalls: make(map[ToolCallSignature]int),
 	}
 }
 
@@ -550,6 +554,10 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 		callsByID := make(map[string]*llm.ToolCallAccum)
 		var currentID string // persistent across chunks (not reset per iteration)
 
+		// Track consecutive empty chunks to detect stalled generation
+		consecutiveEmptyChunks := 0
+		maxConsecutiveEmptyChunks := 100 // Threshold for stalled generation
+
 		for !done {
 			// Check for context cancellation to support interruption
 			select {
@@ -587,6 +595,20 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 				tokenUsage.PredictPerTokenMS = chunk.Usage.PredictPerTokenMS
 				tokenUsage.PromptPerSecond = chunk.Usage.PromptPerSecond
 				tokenUsage.PredictPerSecond = chunk.Usage.PredictPerSecond
+			}
+
+			// Check for stalled generation: consecutive empty chunks
+			// A chunk is considered empty if Delta == "", ReasoningContent == "", no ToolCalls, and no Usage, and not [done]
+			isEmptyChunk := chunk.Delta == "" && chunk.ReasoningContent == "" && len(chunk.ToolCalls) == 0 && chunk.Usage == nil && chunk.FinishReason != "[done]"
+			if isEmptyChunk {
+				consecutiveEmptyChunks++
+				if consecutiveEmptyChunks >= maxConsecutiveEmptyChunks {
+					logging.Warn(ctx, "stalled generation detected: consecutive empty chunks", slog.Int("consecutive_empty_chunks", consecutiveEmptyChunks))
+					_ = stream.Close()
+					return nil, fmt.Errorf("streaming stalled: received %d consecutive empty chunks without payload progress", consecutiveEmptyChunks)
+				}
+			} else {
+				consecutiveEmptyChunks = 0 // Reset counter on meaningful chunk
 			}
 
 			// Only stop reading at the [DONE] sentinel.
@@ -649,13 +671,29 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; filter out tool calls with missing names or IDs.
+		// Validate accumulated args; filter out tool calls with missing names, IDs, or invalid JSON arguments.
 		validCalls := []llm.ToolCall{}
+		invalidToolResponses := []llm.Message{}
 		for _, tc := range toolCalls {
 			// Skip tool calls with no name or ID
 			if tc.Name == "" && tc.ID == "" {
 				logging.Warn(ctx, "skipping tool call with no name or id", slog.String("tool_call_args", string(tc.Arguments)))
 				continue
+			}
+			// Validate that accumulated arguments form a valid JSON object
+			if len(tc.Arguments) > 0 {
+				if !json.Valid(tc.Arguments) {
+					logging.Warn(ctx, "tool call has invalid JSON arguments", slog.String("tool_call_id", tc.ID), slog.String("tool_call_name", tc.Name), slog.String("tool_call_args", string(tc.Arguments)))
+					// Generate error response for the LLM to acknowledge invalid arguments
+					errResp := llm.Message{
+						Role:    "tool",
+						Name:    tc.Name,
+						ID:      tc.ID,
+						Content: fmt.Sprintf("Invalid JSON arguments for tool '%s': %s. Please provide valid JSON arguments.", tc.Name, string(tc.Arguments)),
+					}
+					invalidToolResponses = append(invalidToolResponses, errResp)
+					continue
+				}
 			}
 			validCalls = append(validCalls, tc)
 		}
@@ -668,127 +706,181 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			toolCalls = llm.ParseToolCalls(llm.Message{Role: "assistant", Content: responseText})
 		}
 
-		if len(toolCalls) > 0 {
-			// Add assistant response to messages for next turn with tool_calls
-			messages = append(messages, llm.Message{
-				Role:      "assistant",
-				Content:   responseText,
-				ToolCalls: toolCalls,
-			})
+		// Apply guardrails: cap tool calls and generate synthetic responses for exceeded limits
+		guardedToolCalls, syntheticResponses := ValidateAndCapToolCalls(ctx, toolCalls, &l.guardrails, toolsUsed)
 
-			// Execute tool calls in the workspace
-			// Track tools used, but only add to toolsUsed if not already present
-			for _, tc := range toolCalls {
-				// Track tool usage for this turn
-				args := tc.ParseArguments()
+		if len(guardedToolCalls) > 0 {
+			toolCalls = guardedToolCalls
+		}
 
-				// Check if this tool invocation is already tracked
-				alreadyTracked := false
-				for _, tu := range toolsUsed {
-					if tu.Name == tc.Name {
-						// Compare arguments using reflect.DeepEqual to handle uncomparable types like maps and slices
-						argsMatch := true
-						for k, v := range args {
-							tuArg, tuArgExists := tu.Arguments[k]
-							if !tuArgExists || !reflect.DeepEqual(tuArg, v) {
-								argsMatch = false
-								break
-							}
-						}
-						if argsMatch {
-							alreadyTracked = true
-							break
-						}
-					}
-				}
+		hasToolCalls := len(toolCalls) > 0
+		hasSyntheticResponses := len(syntheticResponses) > 0
+		hasInvalidToolResponses := len(invalidToolResponses) > 0
 
-				if !alreadyTracked {
-					toolsUsed = append(toolsUsed, ToolUsage{
-						Name:      tc.Name,
-						Arguments: args,
-					})
-				}
-
-				// Pre-execution broadcast with tool detail
-				l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
-					Event:   protocol.AgentStep,
-					Message: strPtr(fmt.Sprintf("Executing tool: %s (args: %.60s...)", tc.Name, string(tc.Arguments))),
-				})
-
-				output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
-				if execErr != nil {
-					logging.Error(ctx, "tool failed", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
-					// Check if it's an internal error (e.g., session not found, workspace not found)
-					errMsg := fmt.Sprintf("%v", execErr)
-					if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
-						strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
-						logging.Error(ctx, "internal error during tool", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", execErr))
-						return nil, fmt.Errorf("internal error: %v", execErr)
-					}
-				} else if exitCode != 0 {
-					logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
-				} else {
-					logging.Info(ctx, "tool executed successfully", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name))
-				}
-
-				// Post-execution broadcast with result status
-				status := "success"
-				if execErr != nil || exitCode != 0 {
-					status = "failed"
-				}
-				l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
-					Event:   protocol.AgentStep,
-					Message: strPtr(fmt.Sprintf("Tool '%s' completed: %s (exit %d)", tc.Name, status, exitCode)),
-				})
-
-				// Add tool result as a message in the conversation
+		if hasToolCalls || hasSyntheticResponses || hasInvalidToolResponses {
+			// Add assistant response to messages for next turn with tool_calls (if any)
+			if hasToolCalls {
 				messages = append(messages, llm.Message{
-					Role:    "tool",
-					Name:    tc.Name,
-					ID:      tc.ID,
-					Content: output,
+					Role:      "assistant",
+					Content:   responseText,
+					ToolCalls: toolCalls,
 				})
-
-				// Collect tool call and response for final assistant turn
-				toolCall := map[string]interface{}{
-					"id":   tc.ID,
-					"type": "function",
-					"function": map[string]interface{}{
-						"name":      tc.Name,
-						"arguments": string(tc.Arguments),
-					},
-				}
-				toolResponse := map[string]interface{}{
-					"role":      "tool",
-					"content":   output,
-					"arguments": string(tc.Arguments),
-				}
-				if tc.Name != "" {
-					toolResponse["name"] = tc.Name
-				}
-				if tc.ID != "" {
-					toolResponse["id"] = tc.ID
-				}
-				// Add provider from LLM client's ProviderMetadata
-				if l.llmClient != nil {
-					providerInfo := l.llmClient.ProviderInfo()
-					if providerInfo.Name != "" {
-						toolResponse["provider"] = providerInfo.Name
-					}
-				}
-				toolRounds = append(toolRounds, map[string]interface{}{
-					"call":     toolCall,
-					"response": toolResponse,
+			} else if responseText != "" {
+				// If no tool calls but we have response text, add it as assistant message
+				messages = append(messages, llm.Message{
+					Role:    "assistant",
+					Content: responseText,
 				})
 			}
 
-			// Keepalive heartbeat between turns — prevents idle-timeout deletion
-			l.Ws.UpdateActivity(ctx, workspaceID)
+			// Add synthetic tool responses for capped/skipped tool calls
+			messages = append(messages, syntheticResponses...)
 
-			continue // Loop back for another turn
+			// Add error responses for tool calls with invalid JSON arguments
+			messages = append(messages, invalidToolResponses...)
+
+			// Execute tool calls in the workspace (only for valid tool calls)
+			if hasToolCalls {
+
+				// Add synthetic tool responses for capped/skipped tool calls
+				messages = append(messages, syntheticResponses...)
+
+				// Execute tool calls in the workspace
+				// Track tools used, but only add to toolsUsed if not already present
+				for _, tc := range toolCalls {
+					// Track tool usage for this turn
+					args := tc.ParseArguments()
+
+					// Check if this tool invocation is already tracked
+					alreadyTracked := false
+					for _, tu := range toolsUsed {
+						if tu.Name == tc.Name {
+							// Compare arguments using reflect.DeepEqual to handle uncomparable types like maps and slices
+							argsMatch := true
+							for k, v := range args {
+								tuArg, tuArgExists := tu.Arguments[k]
+								if !tuArgExists || !reflect.DeepEqual(tuArg, v) {
+									argsMatch = false
+									break
+								}
+							}
+							if argsMatch {
+								alreadyTracked = true
+								break
+							}
+						}
+					}
+
+					if !alreadyTracked {
+						toolsUsed = append(toolsUsed, ToolUsage{
+							Name:      tc.Name,
+							Arguments: args,
+						})
+					}
+
+					// Duplicate call detection
+					sig := ToolCallSignature{
+						ToolName:  tc.Name,
+						Arguments: string(tc.Arguments),
+					}
+					_, count, isDuplicate := l.guardrails.IsDuplicateCall(sig, l.consecutiveDuplicateCalls, l.lastToolCallSignature)
+					if isDuplicate {
+						logging.Warn(ctx, "duplicate tool call detected", slog.String("tool_name", tc.Name), slog.Int("consecutive_count", count))
+						// Generate synthetic response for duplicate call violation
+						synthResp := GenerateSyntheticToolResponse(tc, fmt.Sprintf("duplicate tool call detected (same tool and arguments called %d times consecutively). Please change approach or abort.", count))
+						messages = append(messages, synthResp)
+						// Update last signature to this duplicate
+						l.lastToolCallSignature = &sig
+						continue
+					}
+					// Update last signature for non-duplicate calls
+					l.lastToolCallSignature = &sig
+
+					// Pre-execution broadcast with tool detail
+					l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
+						Event:   protocol.AgentStep,
+						Message: strPtr(fmt.Sprintf("Executing tool: %s (args: %.60s...)", tc.Name, string(tc.Arguments))),
+					})
+
+					output, exitCode, execErr := l.dispatchToolCall(ctx, sessionID, tc.Name, string(tc.Arguments))
+					if execErr != nil {
+						logging.Error(ctx, "tool failed", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode), slog.Any("error", execErr))
+						// Check if it's an internal error (e.g., session not found, workspace not found)
+						errMsg := fmt.Sprintf("%v", execErr)
+						if strings.Contains(errMsg, "session") && strings.Contains(errMsg, "not found") ||
+							strings.Contains(errMsg, "workspace") && strings.Contains(errMsg, "not found") {
+							logging.Error(ctx, "internal error during tool", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Any("error", execErr))
+							return nil, fmt.Errorf("internal error: %v", execErr)
+						}
+					} else if exitCode != 0 {
+						logging.Warn(ctx, "tool returned non-zero exit code", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name), slog.Int("exit_code", exitCode))
+					} else {
+						logging.Info(ctx, "tool executed successfully", slog.String("tool_invocation_id", tc.ID), slog.String("tool_name", tc.Name))
+					}
+
+					// Post-execution broadcast with result status
+					status := "success"
+					if execErr != nil || exitCode != 0 {
+						status = "failed"
+					}
+					l.wsHub.BroadcastSession(sessionID, protocol.WebSocketEvent{
+						Event:   protocol.AgentStep,
+						Message: strPtr(fmt.Sprintf("Tool '%s' completed: %s (exit %d)", tc.Name, status, exitCode)),
+					})
+
+					// Add tool result as a message in the conversation
+					messages = append(messages, llm.Message{
+						Role:    "tool",
+						Name:    tc.Name,
+						ID:      tc.ID,
+						Content: output,
+					})
+
+					// Collect tool call and response for final assistant turn
+					toolCall := map[string]interface{}{
+						"id":   tc.ID,
+						"type": "function",
+						"function": map[string]interface{}{
+							"name":      tc.Name,
+							"arguments": string(tc.Arguments),
+						},
+					}
+					toolResponse := map[string]interface{}{
+						"role":      "tool",
+						"content":   output,
+						"arguments": string(tc.Arguments),
+					}
+					if tc.Name != "" {
+						toolResponse["name"] = tc.Name
+					}
+					if tc.ID != "" {
+						toolResponse["id"] = tc.ID
+					}
+					// Add provider from LLM client's ProviderMetadata
+					if l.llmClient != nil {
+						providerInfo := l.llmClient.ProviderInfo()
+						if providerInfo.Name != "" {
+							toolResponse["provider"] = providerInfo.Name
+						}
+					}
+					toolRounds = append(toolRounds, map[string]interface{}{
+						"call":     toolCall,
+						"response": toolResponse,
+					})
+				}
+
+				// Keepalive heartbeat between turns — prevents idle-timeout deletion
+				l.Ws.UpdateActivity(ctx, workspaceID)
+
+				continue // Loop back for another turn
+			} else {
+				// No valid tool calls, but we have synthetic or invalid tool responses
+				// Continue the loop to let the LLM process these responses
+				continue
+			}
 		}
 
-		// No tool calls — accumulate final text and return full output
+		// No tool calls, no synthetic responses, no invalid tool responses — accumulate final text and return full output
 		fullOutput.WriteString(responseText)
 		break
 	}
@@ -965,9 +1057,36 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 							})
 						}
 					}
+
+					// Load tool_responses for assistant messages and append them as tool messages
+					if toolResponsesRaw, ok := t["tool_responses"].([]interface{}); ok && len(toolResponsesRaw) > 0 {
+						for _, trRaw := range toolResponsesRaw {
+							trMap, ok := trRaw.(map[string]interface{})
+							if !ok {
+								continue
+							}
+							// Extract tool response details
+							respContent, _ := trMap["content"].(string)
+							respName, _ := trMap["name"].(string)
+							respID, _ := trMap["id"].(string)
+
+							// Append tool response message
+							toolMsg := llm.Message{
+								Role:    "tool",
+								Content: respContent,
+							}
+							if respName != "" {
+								toolMsg.Name = respName
+							}
+							if respID != "" {
+								toolMsg.ID = respID
+							}
+							messages = append(messages, toolMsg)
+						}
+					}
 				}
 
-				// Load name and id for tool messages
+				// Load name and id for tool messages (legacy separate tool turns)
 				if role == "tool" {
 					if name, ok := t["name"].(string); ok && name != "" {
 						msg.Name = name

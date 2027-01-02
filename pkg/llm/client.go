@@ -222,6 +222,12 @@ func buildRequestBody(req CompletionRequest) map[string]interface{} {
 		} else {
 			body["tool_choice"] = req.ToolChoice
 		}
+		// Set parallel_tool_calls: default to false for stability with local models
+		if req.EnableParallelToolCalls != nil {
+			body["parallel_tool_calls"] = *req.EnableParallelToolCalls
+		} else {
+			body["parallel_tool_calls"] = false
+		}
 	}
 
 	return body
@@ -261,7 +267,11 @@ func messagesToJSON(msgs []Message) []map[string]any {
 			msgMap["name"] = m.Name
 		}
 		if m.ID != "" {
-			msgMap["id"] = m.ID
+			if m.Role == "tool" {
+				msgMap["tool_call_id"] = m.ID
+			} else {
+				msgMap["id"] = m.ID
+			}
 		}
 
 		if len(m.ToolCalls) > 0 {

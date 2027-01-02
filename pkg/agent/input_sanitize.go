@@ -124,5 +124,5 @@ func SanitizeUserMessage(ctx context.Context, msg string, credStore *credentials
 }
 
 func formatCredentialReference(credRefID, purpose string) string {
-	return "[Credentials securely stored for " + purpose + ". Reference ID: cred_ref_id=" + credRefID + ". You can use this as `auth_ref_id` in MCP tools.]"
+	return credRefID + " (Credential securely stored for " + purpose + ". You can use this as `auth_ref_id` in MCP tools.)"
 }
