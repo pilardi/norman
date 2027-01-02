@@ -95,16 +95,16 @@ func (l *Loop) dispatchToolCall(ctx context.Context, sessionId string, name stri
 		return l.handleAskContinueOrAbort(sessionId, argsRaw)
 	case "file_diff":
 		return l.handleFileDiff(ctx, sessionId, argsRaw)
+	case "mcp_add_server":
+		return l.handleAddMCPServer(ctx, sessionId, argsRaw)
+	case "mcp_inspect":
+		return l.handleInspectMCP(ctx, sessionId, argsRaw)
+	case "mcp_request_credentials":
+		return l.handleRequestMcpCredentials(ctx, sessionId, argsRaw)
 	case "mcp_list_tools":
 		return l.handleMCPListTools(ctx, sessionId, argsRaw)
 	case "mcp_call":
 		return l.handleMCPCall(ctx, sessionId, argsRaw)
-	case "request_mcp_credentials":
-		return l.handleRequestMcpCredentials(ctx, sessionId, argsRaw)
-	case "add_mcp_server":
-		return l.handleAddMCPServer(ctx, sessionId, argsRaw)
-	case "inspect_mcp":
-		return l.handleInspectMCP(ctx, sessionId, argsRaw)
 	default:
 		// Unknown tool - return an error instead of executing JSON as bash command
 		errMsg := fmt.Sprintf("unknown tool: %s", name)

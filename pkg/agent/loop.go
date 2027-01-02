@@ -1210,6 +1210,95 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 			serversDesc = "No MCP servers are configured."
 		}
 
+		// MCP management tools (discoverable at runtime).
+		tools = append(tools, llm.Tool{
+			Name:        "mcp_add_server",
+			Description: "Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication. You can get credentials from the user using 'mcp_request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"name": map[string]interface{}{
+						"type":        "string",
+						"description": "Name for the MCP server (e.g., 'my-mcp-server')",
+					},
+					"endpoint": map[string]interface{}{
+						"type":        "string",
+						"description": "MCP server endpoint URI (e.g., 'http://localhost:3001/sse')",
+					},
+					"transport_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
+					},
+					"command": map[string]interface{}{
+						"type":        "string",
+						"description": "Command to execute for stdio transport. Required if transport_type is 'stdio' or 'command'.",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
+					},
+					"auth_ref_id": map[string]interface{}{
+						"type":        "string",
+						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Required if auth_type is not 'none'.",
+					},
+					"oauth_app_name": map[string]interface{}{
+						"type":        "string",
+						"description": "OAuth app name to use for OAuth authentication. Required if auth_type is 'oauth'.",
+					},
+				},
+				"required":             []string{"name", "endpoint"},
+				"additionalProperties": false,
+			}),
+		})
+
+		tools = append(tools, llm.Tool{
+			Name:        "mcp_inspect",
+			Description: "Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides and whether it needs authentication. If authentication is required, you can get credentials from the user using 'mcp_request_credentials' and use the returned credential reference ID as auth_ref_id.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"endpoint": map[string]interface{}{
+						"type":        "string",
+						"description": "MCP server endpoint URI to inspect (e.g., 'http://localhost:3001/sse')",
+					},
+					"transport_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication to test (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
+					},
+					"auth_ref_id": map[string]interface{}{
+						"type":        "string",
+						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Optional, only if auth_type requires credentials.",
+					},
+				},
+				"required":             []string{"endpoint"},
+				"additionalProperties": false,
+			}),
+		})
+
+		tools = append(tools, llm.Tool{
+			Name:        "mcp_request_credentials",
+			Description: "Request MCP credentials from the user when an MCP server requires authentication. Returns a credential reference ID that can be used with 'mcp_add_server' or 'mcp_inspect'.",
+			Parameters: makeSchema(map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"purpose": map[string]interface{}{
+						"type":        "string",
+						"description": "Description of what the credentials are for (e.g., 'YouTube API access', 'GitHub MCP server authentication')",
+					},
+					"auth_type": map[string]interface{}{
+						"type":        "string",
+						"description": "Type of authentication required (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth')",
+					},
+				},
+				"required":             []string{"purpose", "auth_type"},
+				"additionalProperties": false,
+			}),
+		})
+
 		tools = append(tools, llm.Tool{
 			Name:        "mcp_list_tools",
 			Description: "List available tools from a specific MCP server. IMPORTANT: You MUST specify either 'server_name' or 'endpoint'. " + serversDesc,
@@ -1262,95 +1351,6 @@ func (l *Loop) buildTools(skills *[]string, excludeSkills *[]string) []llm.Tool 
 		// The LLM should only use 'mcp_list_tools' to discover tools for a specific MCP server,
 		// and 'mcp_call' to invoke those tools with the appropriate 'server_name' and 'tool_name' parameters.
 		// This prevents the LLM from trying to call MCP tools directly by name as if they were native tools.
-
-		// MCP management tools (discoverable at runtime).
-		tools = append(tools, llm.Tool{
-			Name:        "add_mcp_server",
-			Description: "Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication. You can get credentials from the user using 'request_mcp_credentials' and use the returned credential reference ID as auth_ref_id.",
-			Parameters: makeSchema(map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"name": map[string]interface{}{
-						"type":        "string",
-						"description": "Name for the MCP server (e.g., 'my-mcp-server')",
-					},
-					"endpoint": map[string]interface{}{
-						"type":        "string",
-						"description": "MCP server endpoint URI (e.g., 'http://localhost:3001/sse')",
-					},
-					"transport_type": map[string]interface{}{
-						"type":        "string",
-						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
-					},
-					"command": map[string]interface{}{
-						"type":        "string",
-						"description": "Command to execute for stdio transport. Required if transport_type is 'stdio' or 'command'.",
-					},
-					"auth_type": map[string]interface{}{
-						"type":        "string",
-						"description": "Type of authentication (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
-					},
-					"auth_ref_id": map[string]interface{}{
-						"type":        "string",
-						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Required if auth_type is not 'none'.",
-					},
-					"oauth_app_name": map[string]interface{}{
-						"type":        "string",
-						"description": "OAuth app name to use for OAuth authentication. Required if auth_type is 'oauth'.",
-					},
-				},
-				"required":             []string{"name", "endpoint"},
-				"additionalProperties": false,
-			}),
-		})
-
-		tools = append(tools, llm.Tool{
-			Name:        "inspect_mcp",
-			Description: "Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides and whether it needs authentication. If authentication is required, you can get credentials from the user using 'request_mcp_credentials' and use the returned credential reference ID as auth_ref_id.",
-			Parameters: makeSchema(map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"endpoint": map[string]interface{}{
-						"type":        "string",
-						"description": "MCP server endpoint URI to inspect (e.g., 'http://localhost:3001/sse')",
-					},
-					"transport_type": map[string]interface{}{
-						"type":        "string",
-						"description": "Transport type for the MCP server (e.g., 'sse', 'streamable', 'stdio', 'command'). Optional.",
-					},
-					"auth_type": map[string]interface{}{
-						"type":        "string",
-						"description": "Type of authentication to test (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth', 'none').",
-					},
-					"auth_ref_id": map[string]interface{}{
-						"type":        "string",
-						"description": "Credential reference ID from the temporary store (format: NORM_XXXXXXXX_XXXXXXXX_XXXXXXXX_XXXXXXXX). Optional, only if auth_type requires credentials.",
-					},
-				},
-				"required":             []string{"endpoint"},
-				"additionalProperties": false,
-			}),
-		})
-
-		tools = append(tools, llm.Tool{
-			Name:        "request_mcp_credentials",
-			Description: "Request MCP credentials from the user when an MCP server requires authentication. Returns a credential reference ID that can be used with 'add_mcp_server' or 'inspect_mcp'.",
-			Parameters: makeSchema(map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"purpose": map[string]interface{}{
-						"type":        "string",
-						"description": "Description of what the credentials are for (e.g., 'YouTube API access', 'GitHub MCP server authentication')",
-					},
-					"auth_type": map[string]interface{}{
-						"type":        "string",
-						"description": "Type of authentication required (e.g., 'bearer', 'api_key', 'tls_client_cert', 'oauth')",
-					},
-				},
-				"required":             []string{"purpose", "auth_type"},
-				"additionalProperties": false,
-			}),
-		})
 	}
 
 	if l.activator == nil {
