@@ -797,7 +797,7 @@ func TestBuildMessagesWorkspaceBootstrap(t *testing.T) {
 		SessionId: "session-1",
 	}
 
-	messages, _, _ := loop.buildMessages(task)
+	messages, _, _ := loop.buildMessages(context.Background(), task)
 
 	// Find the workspace bootstrap message
 	var foundBootstrap bool
@@ -840,7 +840,7 @@ func TestBuildMessagesNoWorkspaceDefinition(t *testing.T) {
 		SessionId: "session-1",
 	}
 
-	messages, _, _ := loop.buildMessages(task)
+	messages, _, _ := loop.buildMessages(context.Background(), task)
 
 	// Should NOT contain workspace bootstrap section
 	for _, msg := range messages {

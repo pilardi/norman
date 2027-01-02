@@ -2144,6 +2144,8 @@ components:
             - item_completed
             - turn_completed
             - turn_failed
+            - credential_request
+            - credential_response
         task_id:
           type: string
           nullable: true
@@ -2177,6 +2179,32 @@ components:
           $ref: "#/components/schemas/RichOutput"
           nullable: true
           description: Structured metadata about the output (content type, render hint, structured data)
+
+    CredentialRequestEvent:
+      type: object
+      properties:
+        cred_ref_id:
+          type: string
+          description: Credential reference ID for the credential request
+        purpose:
+          type: string
+          description: Purpose of the credential request
+        auth_type:
+          type: string
+          description: Type of authentication required (e.g., bearer, api_key, tls_client_cert)
+        timeout_seconds:
+          type: integer
+          description: Timeout in seconds for the credential request
+
+    CredentialResponseEvent:
+      type: object
+      properties:
+        cred_ref_id:
+          type: string
+          description: Credential reference ID for the credential response
+        secret:
+          type: string
+          description: The secret/credential value
 
     ArchiveTaskRequest:
       type: object

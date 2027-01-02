@@ -521,6 +521,8 @@ func (e VerifyResultStatus) Valid() bool {
 const (
 	AgentStep            WebSocketEventEvent = "agent_step"
 	ContextBudgetWarning WebSocketEventEvent = "context_budget_warning"
+	CredentialRequest    WebSocketEventEvent = "credential_request"
+	CredentialResponse   WebSocketEventEvent = "credential_response"
 	ItemCompleted        WebSocketEventEvent = "item_completed"
 	ItemStarted          WebSocketEventEvent = "item_started"
 	Notification         WebSocketEventEvent = "notification"
@@ -542,6 +544,10 @@ func (e WebSocketEventEvent) Valid() bool {
 	case AgentStep:
 		return true
 	case ContextBudgetWarning:
+		return true
+	case CredentialRequest:
+		return true
+	case CredentialResponse:
 		return true
 	case ItemCompleted:
 		return true
@@ -830,6 +836,30 @@ type CompressionResult struct {
 
 	// TokensSaved Estimated tokens saved by compression
 	TokensSaved *int `json:"tokens_saved,omitempty"`
+}
+
+// CredentialRequestEvent defines model for CredentialRequestEvent.
+type CredentialRequestEvent struct {
+	// AuthType Type of authentication required (e.g., bearer, api_key, tls_client_cert)
+	AuthType *string `json:"auth_type,omitempty"`
+
+	// CredRefId Credential reference ID for the credential request
+	CredRefId *string `json:"cred_ref_id,omitempty"`
+
+	// Purpose Purpose of the credential request
+	Purpose *string `json:"purpose,omitempty"`
+
+	// TimeoutSeconds Timeout in seconds for the credential request
+	TimeoutSeconds *int `json:"timeout_seconds,omitempty"`
+}
+
+// CredentialResponseEvent defines model for CredentialResponseEvent.
+type CredentialResponseEvent struct {
+	// CredRefId Credential reference ID for the credential response
+	CredRefId *string `json:"cred_ref_id,omitempty"`
+
+	// Secret The secret/credential value
+	Secret *string `json:"secret,omitempty"`
 }
 
 // DeferTaskRequest defines model for DeferTaskRequest.

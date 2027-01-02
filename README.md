@@ -132,7 +132,7 @@ The `files` command allows you to list, upload, and download files to and from a
 ./dist/norman files download <workspace> <workspace-path> --out
 ```
 
-**7. Manage MCP servers and skills:**
+**8. Manage MCP servers and skills:**
 ```bash
 # List registered MCP servers
 ./dist/norman mcp list
@@ -200,7 +200,23 @@ The `files` command allows you to list, upload, and download files to and from a
 ./dist/norman oauth remove <name>
 ```
 
-**8. API reference docs:**
+**9. Dynamic MCP server management via the LLM:**
+
+Instead of using the CLI to add MCP servers, you can simply ask Norman to discover and add MCP servers for you. Norman supports dynamic MCP server management through the following tools:
+
+- **`mcp_inspect`**: Inspect an MCP server endpoint to understand its type, authentication requirements, and available tools. Use this before creating an MCP server to understand what it provides.
+- **`mcp_add_server`**: Dynamically register a new MCP server endpoint. You can optionally provide credentials for MCP servers that require authentication.
+- **`mcp_request_credentials`**: If an MCP server requires authentication, Norman will automatically use this tool to securely request credentials from you via a WebSocket popup in the TUI or Web UI. The LLM never sees the raw secret—only a credential reference ID (`auth_ref_id`) that is used securely by the server.
+
+**Example workflow:**
+1. Ask Norman: *"I have an MCP server running at http://localhost:3001/sse that provides file search capabilities. Can you inspect it and add it?"*
+2. Norman will use `mcp_inspect` to understand the server's capabilities and authentication requirements.
+3. If authentication is required, Norman will prompt you via a secure WebSocket popup to enter the credentials.
+4. Norman will then use `mcp_add_server` to register the MCP server and make its tools available for your tasks.
+
+This approach ensures that sensitive credentials are never exposed to the LLM's context window, maintaining security while providing a seamless, interactive experience.
+
+**10. API reference docs:**
 The server exposes a live Scalar-powered API reference at `http://localhost:8080/docs`. You can also generate a static HTML file with `make generate-docs`.
 
 **CLI flags (global):**

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -275,13 +276,44 @@ func (s *server) ConnectWebSocket(c echo.Context, params protocol.ConnectWebSock
 			return nil // client disconnected
 		}
 
-		// Parse incoming message to check for user_response events
-		var event map[string]interface{}
-		if err := json.Unmarshal(msg, &event); err == nil {
-			if ev, ok := event["event"].(string); ok && ev == "user_response" {
-				if msgStr, ok := event["message"].(string); ok {
-					// Route user_response to the session response channel
-					s.wsHub.BroadcastSessionMessage(sessionID, msgStr)
+		// Parse incoming message to check for event types
+		var eventMap map[string]interface{}
+		if err := json.Unmarshal(msg, &eventMap); err == nil {
+			if evStr, ok := eventMap["event"].(string); ok {
+				ev := protocol.WebSocketEventEvent(evStr)
+				switch ev {
+				case protocol.UserResponse:
+					if msgStr, ok := eventMap["message"].(string); ok {
+						// Route user_response to the session response channel
+						s.wsHub.BroadcastSessionMessage(sessionID, msgStr)
+					}
+				case protocol.CredentialResponse:
+					// Handle credential response
+					credRefID, _ := eventMap["cred_ref_id"].(string)
+					if credRefID == "" {
+						continue
+					}
+
+					// Resolve workspace from session ID
+					workspaceID := s.loop.ResolveWorkspace(sessionID)
+
+					// Check if cancelled
+					if cancelled, ok := eventMap["cancelled"].(bool); ok && cancelled {
+						// Handle cancellation: remove the credential entry
+						_ = s.loop.CredentialStore().CancelCredential(context.Background(), workspaceID, credRefID)
+						continue
+					}
+
+					// Handle secret
+					secret, _ := eventMap["secret"].(string)
+					if secret != "" {
+						// Set the secret in the credential store
+						_ = s.loop.CredentialStore().SetSecret(context.Background(), workspaceID, credRefID, secret)
+					}
+				default:
+					if !ev.Valid() {
+						logging.Warn(context.Background(), "ws: unrecognized event type", slog.String("event", evStr))
+					}
 				}
 			}
 		}
