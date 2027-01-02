@@ -222,12 +222,12 @@ if req.EnableParallelToolCalls != nil {
 5. Integrated guardrail validation into `pkg/agent/loop.go` after JSON validation
 6. Synthetic tool responses are added to messages for capped/skipped tool calls
 
-### Phase 3: Duplicate Call Detection
+### Phase 3: Duplicate Call Detection ✅ COMPLETED
 
-1. Add duplicate call tracking state to the `Loop` struct
-2. Implement `isDuplicateCall()` function
-3. Integrate duplicate detection into the tool execution loop
-4. Generate synthetic responses for duplicate call violations
+1. Added `consecutiveDuplicateCalls` and `lastToolCallSignature` to the `Loop` struct for duplicate call tracking state
+2. Implemented `IsDuplicateCall()` method on `Guardrails` struct
+3. Integrated duplicate detection into the tool execution loop in `pkg/agent/loop.go`
+4. Generate synthetic responses for duplicate call violations: `"Skipped: duplicate tool call detected (same tool and arguments called N times consecutively). Please change approach or abort."`
 
 ### Phase 4: Step/Turn Limit Tracking
 
