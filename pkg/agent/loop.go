@@ -965,9 +965,36 @@ func (l *Loop) buildChatMessages(sessionID string, message string) ([]llm.Messag
 							})
 						}
 					}
+
+					// Load tool_responses for assistant messages and append them as tool messages
+					if toolResponsesRaw, ok := t["tool_responses"].([]interface{}); ok && len(toolResponsesRaw) > 0 {
+						for _, trRaw := range toolResponsesRaw {
+							trMap, ok := trRaw.(map[string]interface{})
+							if !ok {
+								continue
+							}
+							// Extract tool response details
+							respContent, _ := trMap["content"].(string)
+							respName, _ := trMap["name"].(string)
+							respID, _ := trMap["id"].(string)
+
+							// Append tool response message
+							toolMsg := llm.Message{
+								Role:    "tool",
+								Content: respContent,
+							}
+							if respName != "" {
+								toolMsg.Name = respName
+							}
+							if respID != "" {
+								toolMsg.ID = respID
+							}
+							messages = append(messages, toolMsg)
+						}
+					}
 				}
 
-				// Load name and id for tool messages
+				// Load name and id for tool messages (legacy separate tool turns)
 				if role == "tool" {
 					if name, ok := t["name"].(string); ok && name != "" {
 						msg.Name = name
