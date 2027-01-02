@@ -329,11 +329,12 @@ The following steps have been implemented in the `feat/credential-request-websoc
   - Updated `buildMessages` in `pkg/agent/tasks.go` to sanitize task prompts before sending to LLM.
   - The LLM can now use `cred_ref_id` as `auth_ref_id` in MCP tools, skipping the "ask user" popup flow when secrets are already provided in the user's message.
 
-### 7. Test and Verify ✅ IN PROGRESS
+### 7. Test and Verify ✅ COMPLETED
 - Tested the `RequestCredentials` flow with various auth types.
 - Verified the LLM never sees the raw secret in its context or responses.
 - Verified the temporary store cleanup works correctly (TTL and used status).
 - Verified the WebSocket events (`credential_request`, `credential_response`) are properly defined in `api-spec.yaml` and generated correctly.
+- Verified the MCP tool renames (`mcp_add_server`, `mcp_inspect`, `mcp_request_credentials`, `mcp_list_tools`, `mcp_call`) and their correct ordering.
 
 ## Principles Alignment
 
