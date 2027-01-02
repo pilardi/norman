@@ -649,13 +649,20 @@ func (l *Loop) processChatMessage(ctx context.Context, sessionID string, workspa
 			})
 		}
 
-		// Validate accumulated args; filter out tool calls with missing names or IDs.
+		// Validate accumulated args; filter out tool calls with missing names, IDs, or invalid JSON arguments.
 		validCalls := []llm.ToolCall{}
 		for _, tc := range toolCalls {
 			// Skip tool calls with no name or ID
 			if tc.Name == "" && tc.ID == "" {
 				logging.Warn(ctx, "skipping tool call with no name or id", slog.String("tool_call_args", string(tc.Arguments)))
 				continue
+			}
+			// Validate that accumulated arguments form a valid JSON object
+			if len(tc.Arguments) > 0 {
+				if !json.Valid(tc.Arguments) {
+					logging.Warn(ctx, "skipping tool call with invalid JSON arguments", slog.String("tool_call_id", tc.ID), slog.String("tool_call_name", tc.Name), slog.String("tool_call_args", string(tc.Arguments)))
+					continue
+				}
 			}
 			validCalls = append(validCalls, tc)
 		}
