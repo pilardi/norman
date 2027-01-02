@@ -204,6 +204,38 @@ if req.EnableParallelToolCalls != nil {
 }
 ```
 
+### 7. Stalled Stream Detection (Consecutive Empty-Chunk Cap)
+
+Track consecutive empty chunks to detect stalled LLM streams (e.g., when the server is busy or unhealthy and keeps returning empty chunks like `{"choices":[{"finish_reason":null,"index":0,"delta":{"tool_calls":[]}}]...}`):
+
+```go
+// In pkg/agent/loop.go stream processing loop
+
+// Track consecutive empty chunks to detect stalled generation
+consecutiveEmptyChunks := 0
+maxConsecutiveEmptyChunks := 100 // Threshold for stalled generation
+
+for !done {
+	// ... stream.Next() and usage tracking ...
+	
+	// Check for stalled generation: consecutive empty chunks
+	// A chunk is considered empty if Delta == "", ReasoningContent == "", no ToolCalls, and no Usage, and not [done]
+	isEmptyChunk := chunk.Delta == "" && chunk.ReasoningContent == "" && len(chunk.ToolCalls) == 0 && chunk.Usage == nil && chunk.FinishReason != "[done]"
+	if isEmptyChunk {
+		consecutiveEmptyChunks++
+		if consecutiveEmptyChunks >= maxConsecutiveEmptyChunks {
+			logging.Warn(ctx, "stalled generation detected: consecutive empty chunks", slog.Int("consecutive_empty_chunks", consecutiveEmptyChunks))
+			_ = stream.Close()
+			return nil, fmt.Errorf("streaming stalled: received %d consecutive empty chunks without payload progress", consecutiveEmptyChunks)
+		}
+	} else {
+		consecutiveEmptyChunks = 0 // Reset counter on meaningful chunk
+	}
+	
+	// ... rest of loop ...
+}
+```
+
 ## Implementation Status
 
 ### Phase 1: Configuration and Detection Utilities ✅ COMPLETED
@@ -229,7 +261,14 @@ if req.EnableParallelToolCalls != nil {
 3. Integrated duplicate detection into the tool execution loop in `pkg/agent/loop.go`
 4. Generate synthetic responses for duplicate call violations: `"Skipped: duplicate tool call detected (same tool and arguments called N times consecutively). Please change approach or abort."`
 
-### Phase 4: Step/Turn Limit Tracking
+### Phase 4: Stalled Stream Detection (Consecutive Empty-Chunk Cap) ✅ COMPLETED
+
+1. Added `consecutiveEmptyChunks` counter and `maxConsecutiveEmptyChunks` threshold (default 100) to the stream processing loop in `pkg/agent/loop.go`
+2. Implemented empty chunk detection logic: a chunk is considered empty if `Delta == ""`, `ReasoningContent == ""`, `len(ToolCalls) == 0`, `Usage == nil`, and `FinishReason != "[done]"`
+3. Added guardrail check that aborts the stream and returns an error when the threshold is reached: `"streaming stalled: received N consecutive empty chunks without payload progress"`
+4. Added logging warning for stalled generation detection: `"stalled generation detected: consecutive empty chunks"`
+
+### Phase 5: Step/Turn Limit Tracking
 
 1. Extend the existing `maxTurnsLimit` mechanism to support interactive vs autonomous step categories
 2. Add step counting and tracking across turns
